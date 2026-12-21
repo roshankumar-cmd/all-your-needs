@@ -1,0 +1,297 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Check, Eye, FileText, Image as ImageIcon, Loader2, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { ModalDialog } from "@/components/ui/dialog";
+import { approvePendingEditAction, rejectPendingEditAction } from "@/lib/actions/admin";
+import { ENTITY_LABELS, isImageMimeType } from "@/lib/constants";
+import { formatFileSize, formatShortDate } from "@/lib/utils";
+import type { Branch, PendingEdit, PendingFileMeta } from "@/types/database";
+
+export function ApprovalsQueue({
+  edits,
+  liveMap,
+  branches = [],
+}: {
+  edits: PendingEdit[];
+  liveMap: Record<string, Record<string, unknown>>;
+  branches?: Branch[];
+}) {
+  const router = useRouter();
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [previewPdf, setPreviewPdf] = useState<PendingFileMeta | null>(null);
+  const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
+
+  const handleApprove = async (editId: string) => {
+    setBusyId(editId);
+    setFeedback(null);
+    try {
+      const res = await approvePendingEditAction(editId, notes[editId]);
+      setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+      router.refresh();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleReject = async (editId: string) => {
+    setBusyId(editId);
+    setFeedback(null);
+    try {
+      const res = await rejectPendingEditAction(editId, notes[editId] ?? "");
+      setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+      router.refresh();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  if (edits.length === 0) {
+    return (
+      <div className="surface-card px-6 py-12 text-center">
+        <p className="text-sm font-medium">Approval queue is clear.</p>
+        <p className="mt-1 text-xs" style={{ color: "var(--fg-muted)" }}>
+          Any new submissions or edits from sub-admins will appear here for review.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {feedback && (
+        <div
+          role="status"
+          className="rounded-lg border px-4 py-2.5 text-sm font-medium"
+          style={{
+            backgroundColor:
+              feedback.tone === "success" ? "var(--status-success-bg)" : "var(--status-danger-bg)",
+            borderColor:
+              feedback.tone === "success"
+                ? "color-mix(in srgb, var(--status-success) 25%, transparent)"
+                : "color-mix(in srgb, var(--status-danger) 25%, transparent)",
+            color:
+              feedback.tone === "success" ? "var(--status-success)" : "var(--status-danger)",
+          }}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      {edits.map((edit) => {
+        const currentLive = edit.target_id ? liveMap[edit.target_id] : null;
+        const payload = edit.payload ?? {};
+        const pendingFiles = edit.pending_files ?? [];
+        const hiddenKeys = new Set([
+          "session_id",
+          "semester_id",
+          "branch_id",
+          "branch_ids",
+          "subject_id",
+        ]);
+        const displayKeys = Object.keys(payload).filter((k) => !hiddenKeys.has(k));
+        const branchLabel =
+          Array.isArray(edit.branch_ids) && edit.branch_ids.length > 0
+            ? edit.branch_ids
+                .map((id) => branches.find((b) => b.id === id)?.short_label)
+                .filter(Boolean)
+                .join(" · ") || "Selected branches"
+            : edit.branch?.short_label ?? "All branches";
+
+        return (
+          <article key={edit.id} className="surface-card p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone={edit.action === "delete" ? "danger" : edit.action === "update" ? "warn" : "accent"}>
+                    {edit.action.toUpperCase()}
+                  </Badge>
+                  <Badge tone="neutral">{ENTITY_LABELS[edit.entity_type]}</Badge>
+                  {edit.subject?.short_name && (
+                    <Badge tone="neutral">{edit.subject.short_name}</Badge>
+                  )}
+                  <Badge tone="neutral">{branchLabel}</Badge>
+                  {edit.semester?.label && <Badge tone="neutral">{edit.semester.label}</Badge>}
+                </div>
+                <p className="mt-2 text-xs" style={{ color: "var(--fg-muted)" }}>
+                  Submitted by{" "}
+                  <strong style={{ color: "var(--fg)" }}>
+                    {edit.submitter?.full_name ?? "Sub-Admin"}
+                  </strong>{" "}
+                  ({edit.submitter?.email ?? ""}) · {formatShortDate(edit.submitted_at ?? edit.created_at)}
+                </p>
+                {edit.summary_note && (
+                  <p className="mt-1 text-sm font-medium">{edit.summary_note}</p>
+                )}
+              </div>
+            </div>
+
+            {edit.action === "delete" ? (
+              <div
+                className="mt-4 rounded-lg border p-3.5 text-sm"
+                style={{
+                  backgroundColor: "var(--status-danger-bg)",
+                  borderColor: "color-mix(in srgb, var(--status-danger) 25%, transparent)",
+                  color: "var(--status-danger)",
+                }}
+              >
+                Sub-admin requests deleting the live record:{" "}
+                <strong>{String(payload._delete_label ?? edit.target_id)}</strong>
+              </div>
+            ) : (
+              <div className="mt-4 grid gap-3 lg:grid-cols-2">
+                {currentLive && (
+                  <div
+                    className="rounded-lg border p-3.5 text-xs"
+                    style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+                  >
+                    <p className="mb-2 font-semibold tracking-wider uppercase" style={{ color: "var(--fg-muted)" }}>
+                      Currently Live
+                    </p>
+                    <dl className="space-y-1.5">
+                      {displayKeys.map((key) => (
+                        <div key={key}>
+                          <dt className="font-mono text-[10px] uppercase" style={{ color: "var(--fg-muted)" }}>
+                            {key.replace(/_/g, " ")}
+                          </dt>
+                          <dd className="whitespace-pre-wrap break-words">
+                            {typeof currentLive[key] === "object" && currentLive[key] !== null
+                              ? JSON.stringify(currentLive[key])
+                              : String(currentLive[key] ?? "—")}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                )}
+
+                <div
+                  className={`rounded-lg border p-3.5 text-xs ${currentLive ? "" : "lg:col-span-2"}`}
+                  style={{ backgroundColor: "var(--accent-soft)", borderColor: "var(--accent-border)" }}
+                >
+                  <p className="mb-2 font-semibold tracking-wider uppercase" style={{ color: "var(--accent)" }}>
+                    Proposed Content
+                  </p>
+                  <dl className="space-y-1.5">
+                    {displayKeys.map((key) => (
+                      <div key={key}>
+                        <dt className="font-mono text-[10px] uppercase" style={{ color: "var(--fg-muted)" }}>
+                          {key.replace(/_/g, " ")}
+                        </dt>
+                        <dd className="whitespace-pre-wrap break-words">
+                          {typeof payload[key] === "object" && payload[key] !== null
+                            ? JSON.stringify(payload[key])
+                            : String(payload[key] ?? "—")}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              </div>
+            )}
+
+            {pendingFiles.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {pendingFiles.map((file) => (
+                  <button
+                    key={file.storage_path}
+                    type="button"
+                    onClick={() => setPreviewPdf(file)}
+                    className="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-[var(--surface-muted)]"
+                    style={{ borderColor: "var(--border)" }}
+                  >
+                    {isImageMimeType(file.mime_type) ? (
+                      <ImageIcon className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+                    ) : (
+                      <FileText className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+                    )}
+                    <span>{file.file_name}</span>
+                    <span className="font-mono text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                      {formatFileSize(file.size_bytes)}
+                    </span>
+                    <Eye className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {edit.removed_document_ids?.length > 0 && (
+              <p className="mt-3 text-xs font-medium" style={{ color: "var(--status-danger)" }}>
+                Will remove {edit.removed_document_ids.length} existing live PDF(s) upon approval.
+              </p>
+            )}
+
+            <div className="mt-4 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center" style={{ borderColor: "var(--border)" }}>
+              <input
+                type="text"
+                value={notes[edit.id] ?? ""}
+                onChange={(e) => setNotes((prev) => ({ ...prev, [edit.id]: e.target.value }))}
+                placeholder="Optional review note (shown to sub-admin if rejected)"
+                aria-label="Review note"
+                className="field-input flex-1 text-sm"
+              />
+              <div className="flex shrink-0 gap-2">
+                <button
+                  type="button"
+                  disabled={busyId === edit.id}
+                  onClick={() => handleReject(edit.id)}
+                  className="btn-danger"
+                >
+                  <X className="h-4 w-4" />
+                  Reject
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === edit.id}
+                  onClick={() => handleApprove(edit.id)}
+                  className="btn-primary"
+                >
+                  {busyId === edit.id ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Check className="h-4 w-4" />
+                  )}
+                  Approve & Publish
+                </button>
+              </div>
+            </div>
+          </article>
+        );
+      })}
+
+      <ModalDialog
+        open={Boolean(previewPdf)}
+        onClose={() => setPreviewPdf(null)}
+        title={previewPdf?.file_name ?? "Pending Attachment Preview"}
+        description="Private preview — accessible only to admins until approved."
+        maxWidthClass="max-w-4xl"
+      >
+        {previewPdf &&
+          (isImageMimeType(previewPdf.mime_type) ? (
+            <div
+              className="flex justify-center rounded-lg border p-2"
+              style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={`/api/admin/pending-pdf?path=${encodeURIComponent(previewPdf.storage_path)}`}
+                alt={previewPdf.file_name}
+                className="max-h-[70vh] w-auto rounded object-contain"
+              />
+            </div>
+          ) : (
+            <iframe
+              src={`/api/admin/pending-pdf?path=${encodeURIComponent(previewPdf.storage_path)}`}
+              title={previewPdf.file_name}
+              className="h-[68vh] w-full rounded-lg border"
+              style={{ borderColor: "var(--border)" }}
+            />
+          ))}
+      </ModalDialog>
+    </div>
+  );
+}
+

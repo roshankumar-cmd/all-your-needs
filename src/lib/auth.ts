@@ -1,0 +1,144 @@
+import { redirect } from "next/navigation";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import type { AdminProfile, AdminScope, ContentEntityType } from "@/types/database";
+
+export interface AuthenticatedAdmin {
+  userId: string;
+  email: string;
+  profile: AdminProfile;
+  scopes: AdminScope[];
+}
+
+export async function getCurrentAdmin(): Promise<AuthenticatedAdmin | null> {
+  if (!isSupabaseConfigured()) return null;
+
+  const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) return null;
+
+  const { data: profile } = await supabase
+    .from("admin_profiles")
+    .select("*")
+    .eq("user_id", user.id)
+    .eq("is_active", true)
+    .maybeSingle();
+
+  if (!profile) return null;
+
+  const { data: scopes } = await supabase
+    .from("admin_scopes")
+    .select("*, branch:branches(*), semester:semesters(*), subject:subjects(*)")
+    .eq("user_id", user.id);
+
+  return {
+    userId: user.id,
+    email: profile.email,
+    profile: profile as AdminProfile,
+    scopes: (scopes ?? []) as AdminScope[],
+  };
+}
+
+export async function requireAdmin(): Promise<AuthenticatedAdmin> {
+  const admin = await getCurrentAdmin();
+  if (!admin) {
+    redirect("/admin/login");
+  }
+  return admin;
+}
+
+export async function requireMainAdmin(): Promise<AuthenticatedAdmin> {
+  const admin = await requireAdmin();
+  if (admin.profile.role !== "main_admin") {
+    redirect("/admin");
+  }
+  return admin;
+}
+
+export function canAdminManageScope(
+  admin: AuthenticatedAdmin,
+  entityType: ContentEntityType,
+  branchId: string | null,
+  semesterId: string | null,
+  subjectId: string | null
+): boolean {
+  if (admin.profile.role === "main_admin") return true;
+  if (admin.profile.has_all_access) return true;
+
+  return admin.scopes.some((scope) => {
+    const branchOk = !scope.branch_id || scope.branch_id === branchId;
+    const semOk = !scope.semester_id || scope.semester_id === semesterId;
+    const subjOk =
+      entityType === "opportunities" ||
+      entityType === "announcements" ||
+      !scope.subject_id ||
+      scope.subject_id === subjectId;
+    if (!branchOk || !semOk || !subjOk) return false;
+
+    switch (entityType) {
+      case "daily_updates":
+        return scope.can_manage_daily;
+      case "class_notes":
+        return scope.can_manage_notes;
+      case "assignments":
+        return scope.can_manage_assignments;
+      case "syllabus_topics":
+        return scope.can_manage_syllabus;
+      case "important_questions":
+        return scope.can_manage_questions;
+      case "exams":
+        return scope.can_manage_exams;
+      case "opportunities":
+        return scope.can_manage_opportunities;
+      case "announcements":
+        return scope.can_manage_announcements;
+    }
+  });
+}
+
+export function canAdminManageBranches(
+  admin: AuthenticatedAdmin,
+  entityType: ContentEntityType,
+  branchIds: string[] | null,
+  semesterId: string | null,
+  subjectId: string | null
+): boolean {
+  if (!branchIds || branchIds.length === 0) {
+    return canAdminManageScope(admin, entityType, null, semesterId, subjectId);
+  }
+  return branchIds.every((id) =>
+    canAdminManageScope(admin, entityType, id, semesterId, subjectId)
+  );
+}
+
+export function canAdminSeeEntitySection(
+  admin: AuthenticatedAdmin,
+  entityType: ContentEntityType
+): boolean {
+  if (admin.profile.role === "main_admin") return true;
+  if (admin.profile.has_all_access) return true;
+  return admin.scopes.some((scope) => {
+    switch (entityType) {
+      case "daily_updates":
+        return scope.can_manage_daily;
+      case "class_notes":
+        return scope.can_manage_notes;
+      case "assignments":
+        return scope.can_manage_assignments;
+      case "syllabus_topics":
+        return scope.can_manage_syllabus;
+      case "important_questions":
+        return scope.can_manage_questions;
+      case "exams":
+        return scope.can_manage_exams;
+      case "opportunities":
+        return scope.can_manage_opportunities;
+      case "announcements":
+        return scope.can_manage_announcements;
+    }
+  });
+}
+

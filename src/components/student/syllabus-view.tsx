@@ -1,0 +1,267 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import { CheckCircle2, Circle, Clock } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { SYLLABUS_STATUS_LABELS } from "@/lib/constants";
+import type { Subject, SyllabusStatus, SyllabusTopic } from "@/types/database";
+
+export function SyllabusView({
+  topics,
+  subjects,
+}: {
+  topics: SyllabusTopic[];
+  subjects: Subject[];
+}) {
+  const [statusTab, setStatusTab] = useState<"all" | SyllabusStatus>("all");
+  const [subjectId, setSubjectId] = useState("all");
+  const detailsRef = useRef<HTMLDivElement>(null);
+
+  const handleSelectSubjectTile = (id: string) => {
+    const next = subjectId === id ? "all" : id;
+    setSubjectId(next);
+    if (next !== "all") {
+      requestAnimationFrame(() => {
+        const prefersReduced =
+          typeof window !== "undefined" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        detailsRef.current?.scrollIntoView({
+          behavior: prefersReduced ? "auto" : "smooth",
+          block: "start",
+        });
+      });
+    }
+  };
+
+  const statsBySubject = useMemo(() => {
+    const map = new Map<
+      string,
+      { total: number; completed: number; ongoing: number; upcoming: number }
+    >();
+    for (const s of subjects) {
+      map.set(s.id, { total: 0, completed: 0, ongoing: 0, upcoming: 0 });
+    }
+    for (const t of topics) {
+      const entry = map.get(t.subject_id) ?? {
+        total: 0,
+        completed: 0,
+        ongoing: 0,
+        upcoming: 0,
+      };
+      entry.total += 1;
+      entry[t.status] += 1;
+      map.set(t.subject_id, entry);
+    }
+    return map;
+  }, [topics, subjects]);
+
+  const filteredSubjects = useMemo(() => {
+    if (subjectId === "all") return subjects;
+    return subjects.filter((s) => s.id === subjectId);
+  }, [subjects, subjectId]);
+
+  return (
+    <div className="space-y-6">
+      {/* Progress overview strip */}
+      {subjects.length > 0 && (
+        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {subjects.map((subject) => {
+            const st = statsBySubject.get(subject.id) ?? {
+              total: 0,
+              completed: 0,
+              ongoing: 0,
+              upcoming: 0,
+            };
+            const pct = st.total > 0 ? Math.round((st.completed / st.total) * 100) : 0;
+            const active = subjectId === subject.id;
+            return (
+              <button
+                key={subject.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleSelectSubjectTile(subject.id)}
+                className="surface-card p-4 text-left transition-colors hover:bg-[var(--surface-muted)]"
+                style={{
+                  borderColor: active ? "var(--accent)" : "var(--border)",
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold">{subject.short_name}</span>
+                  <span className="font-mono text-xs font-semibold" style={{ color: "var(--accent)" }}>
+                    {pct}%
+                  </span>
+                </div>
+                <p className="mt-0.5 font-mono text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                  {st.completed}/{st.total} done · {st.ongoing} ongoing
+                </p>
+                <progress
+                  value={pct}
+                  max={100}
+                  className="mt-3 h-2 w-full overflow-hidden rounded-full"
+                />
+              </button>
+            );
+          })}
+        </section>
+      )}
+
+      {/* Filter tabs & details scroll anchor */}
+      <div
+        ref={detailsRef}
+        className="flex scroll-mt-32 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div
+          className="inline-flex flex-wrap rounded-lg border p-1"
+          style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+        >
+          {(
+            [
+              ["all", "All Topics"],
+              ["ongoing", "Ongoing"],
+              ["completed", "Completed"],
+              ["upcoming", "Upcoming"],
+            ] as const
+          ).map(([key, label]) => {
+            const active = statusTab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setStatusTab(key)}
+                className="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+                style={{
+                  backgroundColor: active ? "var(--surface)" : "transparent",
+                  color: active ? "var(--accent)" : "var(--fg-muted)",
+                  boxShadow: active ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="sm:w-56">
+          <label htmlFor="syllabus-subject" className="visually-hidden">
+            Filter syllabus by subject
+          </label>
+          <select
+            id="syllabus-subject"
+            value={subjectId}
+            onChange={(e) => setSubjectId(e.target.value)}
+            className="field-input"
+          >
+            <option value="all">All subjects</option>
+            {subjects.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.short_name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {filteredSubjects.length === 0 || topics.length === 0 ? (
+        <div className="surface-card px-6 py-12 text-center">
+          <p className="text-sm font-medium">No syllabus topics posted yet.</p>
+        </div>
+      ) : (
+        <div key={`${statusTab}-${subjectId}`} className="page-enter space-y-6">
+          {filteredSubjects.map((subject) => {
+            const list = topics.filter(
+              (t) =>
+                t.subject_id === subject.id &&
+                (statusTab === "all" || t.status === statusTab)
+            );
+            if (list.length === 0) return null;
+
+            const units = new Map<string, SyllabusTopic[]>();
+            for (const item of list) {
+              const key = `Unit ${item.unit_number} — ${item.unit_title}`;
+              const arr = units.get(key) ?? [];
+              arr.push(item);
+              units.set(key, arr);
+            }
+
+            return (
+              <section key={subject.id} className="surface-card overflow-hidden">
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5"
+                  style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+                >
+                  <div>
+                    <h2 className="text-sm font-semibold">{subject.name}</h2>
+                    {subject.code && (
+                      <p className="font-mono text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                        {subject.code}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="divide-y" style={{ borderColor: "var(--border)" }}>
+                  {Array.from(units.entries()).map(([unitLabel, unitTopics]) => (
+                    <div key={unitLabel} className="p-5">
+                      <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: "var(--fg-muted)" }}>
+                        {unitLabel}
+                      </h3>
+                      <ul className="mt-3 space-y-2.5">
+                        {unitTopics.map((topic) => (
+                          <li
+                            key={topic.id}
+                            className="flex flex-wrap items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5"
+                            style={{ borderColor: "var(--border)" }}
+                          >
+                            <div className="flex min-w-0 items-start gap-2.5">
+                              {topic.status === "completed" ? (
+                                <CheckCircle2
+                                  className="mt-0.5 h-4 w-4 shrink-0"
+                                  style={{ color: "var(--status-success)" }}
+                                />
+                              ) : topic.status === "ongoing" ? (
+                                <Clock
+                                  className="mt-0.5 h-4 w-4 shrink-0"
+                                  style={{ color: "var(--status-warn)" }}
+                                />
+                              ) : (
+                                <Circle
+                                  className="mt-0.5 h-4 w-4 shrink-0"
+                                  style={{ color: "var(--fg-muted)" }}
+                                />
+                              )}
+                              <div>
+                                <p className="text-sm font-medium">{topic.topic_title}</p>
+                                {topic.notes && (
+                                  <p className="mt-0.5 text-xs" style={{ color: "var(--fg-muted)" }}>
+                                    {topic.notes}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <Badge
+                              tone={
+                                topic.status === "completed"
+                                  ? "success"
+                                  : topic.status === "ongoing"
+                                    ? "warn"
+                                    : "neutral"
+                              }
+                            >
+                              {SYLLABUS_STATUS_LABELS[topic.status]}
+                            </Badge>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+

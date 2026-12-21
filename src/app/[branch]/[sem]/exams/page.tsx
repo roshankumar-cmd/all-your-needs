@@ -1,0 +1,34 @@
+import { notFound } from "next/navigation";
+import { ExamsView } from "@/components/student/exams-view";
+import { getExams, getStudentContext } from "@/lib/queries/student";
+import { buildStudentHref } from "@/lib/utils";
+
+export const dynamic = "force-dynamic";
+
+export default async function ExamsPage({
+  params,
+}: {
+  params: Promise<{ branch: string; sem: string }>;
+}) {
+  const { branch, sem } = await params;
+  const ctx = await getStudentContext(branch, sem);
+  if (!ctx) notFound();
+
+  const exams = await getExams(ctx);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Examinations</h1>
+        <p className="mt-1 text-sm" style={{ color: "var(--fg-muted)" }}>
+          Upcoming schedule, timings, rooms, syllabus covered, and exam instructions.
+        </p>
+      </div>
+      <ExamsView
+        exams={exams}
+        basePath={buildStudentHref(ctx.branch.code, ctx.semester.number)}
+      />
+    </div>
+  );
+}
+

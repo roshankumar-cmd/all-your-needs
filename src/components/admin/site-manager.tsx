@@ -1,0 +1,941 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useRef, useState, useTransition } from "react";
+import {
+  Check,
+  ExternalLink,
+  ImagePlus,
+  Mail,
+  MailOpen,
+  Pencil,
+  Plus,
+  Save,
+  Trash2,
+  UserCircle2,
+  X,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import {
+  deleteContactMessageAction,
+  deleteTeamMemberAction,
+  markContactMessageReadAction,
+  updateSiteSettingsAction,
+  uploadTeamPhotoAction,
+  upsertTeamMemberAction,
+} from "@/lib/actions/site";
+import { formatShortDate } from "@/lib/utils";
+import type { ContactMessage, SiteSettings, TeamMember } from "@/types/database";
+
+type ActiveTab = "about" | "contact" | "messages";
+
+interface MemberFormState {
+  id: string | null;
+  full_name: string;
+  role_title: string;
+  branch_label: string;
+  bio: string;
+  photo_path: string | null;
+  photo_url: string | null;
+  is_creator: boolean;
+  email: string;
+  github_url: string;
+  linkedin_url: string;
+  instagram_url: string;
+  sort_order: number;
+  is_visible: boolean;
+}
+
+const EMPTY_MEMBER: MemberFormState = {
+  id: null,
+  full_name: "",
+  role_title: "Contributor",
+  branch_label: "",
+  bio: "",
+  photo_path: null,
+  photo_url: null,
+  is_creator: false,
+  email: "",
+  github_url: "",
+  linkedin_url: "",
+  instagram_url: "",
+  sort_order: 1,
+  is_visible: true,
+};
+
+export function SiteManager({
+  initialSettings,
+  initialTeam,
+  initialMessages,
+}: {
+  initialSettings: SiteSettings;
+  initialTeam: TeamMember[];
+  initialMessages: ContactMessage[];
+}) {
+  const router = useRouter();
+  const [tab, setTab] = useState<ActiveTab>("about");
+  const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  // Site settings state
+  const [tagline, setTagline] = useState(initialSettings.about_tagline);
+  const [story, setStory] = useState(initialSettings.about_story);
+  const [contactEmail, setContactEmail] = useState(initialSettings.contact_email ?? "");
+  const [contactPhone, setContactPhone] = useState(initialSettings.contact_phone ?? "");
+  const [contactLocation, setContactLocation] = useState(initialSettings.contact_location ?? "");
+  const [responseHours, setResponseHours] = useState(initialSettings.response_hours ?? "");
+  const [githubUrl, setGithubUrl] = useState(initialSettings.github_url ?? "");
+  const [linkedinUrl, setLinkedinUrl] = useState(initialSettings.linkedin_url ?? "");
+  const [instagramUrl, setInstagramUrl] = useState(initialSettings.instagram_url ?? "");
+  const [websiteUrl, setWebsiteUrl] = useState(initialSettings.website_url ?? "");
+
+  // Team member form state
+  const [memberOpen, setMemberOpen] = useState(false);
+  const [memberForm, setMemberForm] = useState<MemberFormState>(EMPTY_MEMBER);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const unreadCount = initialMessages.filter((m) => !m.is_read).length;
+
+  const saveSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await updateSiteSettingsAction({
+        about_tagline: tagline,
+        about_story: story,
+        contact_email: contactEmail,
+        contact_phone: contactPhone,
+        contact_location: contactLocation,
+        response_hours: responseHours,
+        github_url: githubUrl,
+        linkedin_url: linkedinUrl,
+        instagram_url: instagramUrl,
+        website_url: websiteUrl,
+      });
+      setFeedback(res);
+      if (res.ok) router.refresh();
+    });
+  };
+
+  const openNewMember = () => {
+    setFeedback(null);
+    setMemberForm({
+      ...EMPTY_MEMBER,
+      sort_order: initialTeam.length,
+    });
+    setMemberOpen(true);
+  };
+
+  const openEditMember = (m: TeamMember) => {
+    setFeedback(null);
+    setMemberForm({
+      id: m.id,
+      full_name: m.full_name,
+      role_title: m.role_title,
+      branch_label: m.branch_label ?? "",
+      bio: m.bio ?? "",
+      photo_path: m.photo_path,
+      photo_url: m.photo_url,
+      is_creator: m.is_creator,
+      email: m.email ?? "",
+      github_url: m.github_url ?? "",
+      linkedin_url: m.linkedin_url ?? "",
+      instagram_url: m.instagram_url ?? "",
+      sort_order: m.sort_order,
+      is_visible: m.is_visible,
+    });
+    setMemberOpen(true);
+  };
+
+  const handlePhotoUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setFeedback(null);
+    setUploadingPhoto(true);
+    try {
+      const fd = new FormData();
+      fd.set("file", file);
+      const res = await uploadTeamPhotoAction(fd);
+      if (res.ok && res.photo_path && res.photo_url) {
+        setMemberForm((prev) => ({
+          ...prev,
+          photo_path: res.photo_path ?? null,
+          photo_url: res.photo_url ?? null,
+        }));
+        setFeedback({ ok: true, message: "Photo uploaded. Click Save Member to publish it." });
+      } else {
+        setFeedback({ ok: false, message: res.message });
+      }
+    } finally {
+      setUploadingPhoto(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const saveMember = (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await upsertTeamMemberAction(memberForm);
+      setFeedback(res);
+      if (res.ok) {
+        setMemberOpen(false);
+        router.refresh();
+      }
+    });
+  };
+
+  const removeMember = (m: TeamMember) => {
+    if (!confirm(`Remove "${m.full_name}" from the About page?`)) return;
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await deleteTeamMemberAction(m.id);
+      setFeedback(res);
+      if (res.ok) router.refresh();
+    });
+  };
+
+  const toggleRead = (m: ContactMessage) => {
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await markContactMessageReadAction(m.id, !m.is_read);
+      setFeedback(res);
+      if (res.ok) router.refresh();
+    });
+  };
+
+  const removeMessage = (m: ContactMessage) => {
+    if (!confirm(`Delete message from "${m.sender_name}"?`)) return;
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await deleteContactMessageAction(m.id);
+      setFeedback(res);
+      if (res.ok) router.refresh();
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div>
+          <p
+            className="font-mono text-xs font-medium tracking-wider uppercase"
+            style={{ color: "var(--accent)" }}
+          >
+            Site Pages
+          </p>
+          <h1 className="mt-1 text-3xl font-semibold">About &amp; Contact</h1>
+          <p className="mt-1 text-sm" style={{ color: "var(--fg-muted)" }}>
+            Upload your photo and other team members, edit your story and contact details, and read student messages.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Link href="/about" target="_blank" className="btn-secondary text-xs">
+            View About
+            <ExternalLink className="h-3.5 w-3.5" />
+          </Link>
+          <Link href="/contact" target="_blank" className="btn-secondary text-xs">
+            View Contact
+            <ExternalLink className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      </div>
+
+      {/* Section switcher */}
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            { key: "about", label: "About & Photos" },
+            { key: "contact", label: "Contact Details" },
+            {
+              key: "messages",
+              label: "Messages",
+              badge: unreadCount > 0 ? unreadCount : undefined,
+            },
+          ] as { key: ActiveTab; label: string; badge?: number }[]
+        ).map((item) => {
+          const active = tab === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => {
+                setTab(item.key);
+                setFeedback(null);
+              }}
+              className="inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors"
+              style={{
+                backgroundColor: active ? "var(--accent)" : "var(--surface)",
+                borderColor: active ? "var(--accent)" : "var(--border)",
+                color: active ? "var(--accent-fg)" : "var(--fg-muted)",
+              }}
+            >
+              <span>{item.label}</span>
+              {item.badge !== undefined && (
+                <Badge tone="warn" className="font-mono">
+                  {item.badge}
+                </Badge>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {feedback && (
+        <div
+          role={feedback.ok ? "status" : "alert"}
+          className="rounded-lg border px-3.5 py-2.5 text-xs font-medium"
+          style={{
+            backgroundColor: feedback.ok
+              ? "var(--status-success-bg)"
+              : "var(--status-danger-bg)",
+            borderColor: feedback.ok
+              ? "color-mix(in srgb, var(--status-success) 30%, transparent)"
+              : "color-mix(in srgb, var(--status-danger) 30%, transparent)",
+            color: feedback.ok ? "var(--status-success)" : "var(--status-danger)",
+          }}
+        >
+          {feedback.message}
+        </div>
+      )}
+
+      {/* TAB 1: About & Team Photos */}
+      {tab === "about" && (
+        <div className="space-y-6">
+          <form onSubmit={saveSettings} className="surface-card space-y-4 p-6">
+            <h2 className="text-xl font-semibold">About Page Intro</h2>
+            <div>
+              <label htmlFor="about-tagline" className="field-label">
+                Heading / Tagline *
+              </label>
+              <input
+                id="about-tagline"
+                type="text"
+                required
+                maxLength={180}
+                value={tagline}
+                onChange={(e) => setTagline(e.target.value)}
+                className="field-input"
+              />
+            </div>
+            <div>
+              <label htmlFor="about-story" className="field-label">
+                About Description *
+              </label>
+              <textarea
+                id="about-story"
+                required
+                rows={4}
+                maxLength={3000}
+                value={story}
+                onChange={(e) => setStory(e.target.value)}
+                className="field-input resize-y"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button type="submit" disabled={isPending} className="btn-primary text-xs">
+                <Save className="h-3.5 w-3.5" />
+                {isPending ? "Saving..." : "Save Intro"}
+              </button>
+            </div>
+          </form>
+
+          {/* Team Members & Photos */}
+          <div className="surface-card p-6">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div>
+                <h2 className="text-xl font-semibold">You &amp; Team Members</h2>
+                <p className="mt-0.5 text-xs" style={{ color: "var(--fg-muted)" }}>
+                  Add yourself (marked as Creator / Lead) and any other contributors with photos and bios.
+                </p>
+              </div>
+              <button type="button" onClick={openNewMember} className="btn-primary shrink-0 text-xs">
+                <Plus className="h-3.5 w-3.5" />
+                Add Person
+              </button>
+            </div>
+
+            {memberOpen && (
+              <form
+                onSubmit={saveMember}
+                className="mt-5 space-y-4 rounded-lg border p-5"
+                style={{
+                  backgroundColor: "var(--surface-muted)",
+                  borderColor: "var(--border-strong)",
+                }}
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold">
+                    {memberForm.id ? "Edit Person" : "Add Person"}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setMemberOpen(false)}
+                    aria-label="Close form"
+                    className="rounded-md p-1 hover:bg-[var(--surface)]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {/* Photo upload */}
+                <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+                  {memberForm.photo_url ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={memberForm.photo_url}
+                      alt={memberForm.full_name || "Preview"}
+                      className="h-24 w-24 rounded-xl border object-cover object-top"
+                      style={{ borderColor: "var(--border)" }}
+                    />
+                  ) : (
+                    <div
+                      className="flex h-24 w-24 items-center justify-center rounded-xl border"
+                      style={{
+                        backgroundColor: "var(--surface)",
+                        borderColor: "var(--border)",
+                        color: "var(--fg-muted)",
+                      }}
+                    >
+                      <UserCircle2 className="h-10 w-10" />
+                    </div>
+                  )}
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        className="sr-only"
+                        onChange={(e) => void handlePhotoUpload(e.target.files?.[0])}
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingPhoto}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="btn-secondary text-xs"
+                      >
+                        <ImagePlus className="h-3.5 w-3.5" />
+                        {uploadingPhoto
+                          ? "Uploading..."
+                          : memberForm.photo_url
+                          ? "Change Photo"
+                          : "Upload Photo"}
+                      </button>
+                      {memberForm.photo_url && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMemberForm((prev) => ({
+                              ...prev,
+                              photo_path: null,
+                              photo_url: null,
+                            }))
+                          }
+                          className="btn-secondary text-xs"
+                          style={{ color: "var(--status-danger)" }}
+                        >
+                          Remove Photo
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                      JPEG, PNG, WebP, or GIF · max 5 MB. Square or portrait photos look best.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="member-name" className="field-label">
+                      Full Name *
+                    </label>
+                    <input
+                      id="member-name"
+                      type="text"
+                      required
+                      maxLength={120}
+                      value={memberForm.full_name}
+                      onChange={(e) =>
+                        setMemberForm((prev) => ({ ...prev, full_name: e.target.value }))
+                      }
+                      className="field-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="member-role" className="field-label">
+                      Role Title *
+                    </label>
+                    <input
+                      id="member-role"
+                      type="text"
+                      required
+                      maxLength={100}
+                      placeholder="e.g. Creator & Main Admin"
+                      value={memberForm.role_title}
+                      onChange={(e) =>
+                        setMemberForm((prev) => ({ ...prev, role_title: e.target.value }))
+                      }
+                      className="field-input"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div>
+                    <label htmlFor="member-branch" className="field-label">
+                      Branch / Batch
+                    </label>
+                    <input
+                      id="member-branch"
+                      type="text"
+                      maxLength={60}
+                      placeholder="e.g. B.Tech CSE"
+                      value={memberForm.branch_label}
+                      onChange={(e) =>
+                        setMemberForm((prev) => ({ ...prev, branch_label: e.target.value }))
+                      }
+                      className="field-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="member-email" className="field-label">
+                      Email (optional)
+                    </label>
+                    <input
+                      id="member-email"
+                      type="email"
+                      maxLength={160}
+                      value={memberForm.email}
+                      onChange={(e) =>
+                        setMemberForm((prev) => ({ ...prev, email: e.target.value }))
+                      }
+                      className="field-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="member-order" className="field-label">
+                      Display Order
+                    </label>
+                    <input
+                      id="member-order"
+                      type="number"
+                      min={0}
+                      max={999}
+                      value={memberForm.sort_order}
+                      onChange={(e) =>
+                        setMemberForm((prev) => ({
+                          ...prev,
+                          sort_order: Number(e.target.value) || 0,
+                        }))
+                      }
+                      className="field-input"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="member-bio" className="field-label">
+                    Short Bio
+                  </label>
+                  <textarea
+                    id="member-bio"
+                    rows={3}
+                    maxLength={1000}
+                    placeholder="Write a short introduction..."
+                    value={memberForm.bio}
+                    onChange={(e) =>
+                      setMemberForm((prev) => ({ ...prev, bio: e.target.value }))
+                    }
+                    className="field-input resize-y"
+                  />
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div>
+                    <label htmlFor="member-github" className="field-label">
+                      GitHub URL
+                    </label>
+                    <input
+                      id="member-github"
+                      type="url"
+                      placeholder="https://github.com/..."
+                      value={memberForm.github_url}
+                      onChange={(e) =>
+                        setMemberForm((prev) => ({ ...prev, github_url: e.target.value }))
+                      }
+                      className="field-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="member-linkedin" className="field-label">
+                      LinkedIn URL
+                    </label>
+                    <input
+                      id="member-linkedin"
+                      type="url"
+                      placeholder="https://linkedin.com/in/..."
+                      value={memberForm.linkedin_url}
+                      onChange={(e) =>
+                        setMemberForm((prev) => ({ ...prev, linkedin_url: e.target.value }))
+                      }
+                      className="field-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="member-instagram" className="field-label">
+                      Instagram URL
+                    </label>
+                    <input
+                      id="member-instagram"
+                      type="url"
+                      placeholder="https://instagram.com/..."
+                      value={memberForm.instagram_url}
+                      onChange={(e) =>
+                        setMemberForm((prev) => ({ ...prev, instagram_url: e.target.value }))
+                      }
+                      className="field-input"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-5">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
+                    <input
+                      type="checkbox"
+                      checked={memberForm.is_creator}
+                      onChange={(e) =>
+                        setMemberForm((prev) => ({ ...prev, is_creator: e.target.checked }))
+                      }
+                    />
+                    Feature as Creator / Project Lead
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
+                    <input
+                      type="checkbox"
+                      checked={memberForm.is_visible}
+                      onChange={(e) =>
+                        setMemberForm((prev) => ({ ...prev, is_visible: e.target.checked }))
+                      }
+                    />
+                    Visible on public About page
+                  </label>
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMemberOpen(false)}
+                    className="btn-secondary text-xs"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isPending || uploadingPhoto}
+                    className="btn-primary text-xs"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    {isPending ? "Saving..." : "Save Member"}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="mt-5 divide-y" style={{ borderColor: "var(--border)" }}>
+              {initialTeam.length === 0 ? (
+                <p className="py-6 text-center text-sm" style={{ color: "var(--fg-muted)" }}>
+                  No team members added yet. Click &quot;Add Person&quot; to add yourself and others.
+                </p>
+              ) : (
+                initialTeam.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex flex-col justify-between gap-4 py-4 sm:flex-row sm:items-center"
+                    style={{ borderColor: "var(--border)" }}
+                  >
+                    <div className="flex items-center gap-3.5">
+                      {m.photo_url ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={m.photo_url}
+                          alt={m.full_name}
+                          className="h-14 w-14 shrink-0 rounded-lg border object-cover object-top"
+                          style={{ borderColor: "var(--border)" }}
+                        />
+                      ) : (
+                        <div
+                          className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border font-serif text-lg font-semibold"
+                          style={{
+                            backgroundColor: "var(--accent-soft)",
+                            borderColor: "var(--accent-border)",
+                            color: "var(--accent)",
+                          }}
+                        >
+                          {m.full_name.slice(0, 1).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium">{m.full_name}</span>
+                          {m.is_creator && <Badge tone="accent">Creator</Badge>}
+                          {!m.is_visible && <Badge tone="neutral">Hidden</Badge>}
+                        </div>
+                        <p className="text-xs" style={{ color: "var(--fg-muted)" }}>
+                          {m.role_title}
+                          {m.branch_label ? ` · ${m.branch_label}` : ""}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEditMember(m)}
+                        className="btn-secondary text-xs"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeMember(m)}
+                        className="btn-secondary text-xs"
+                        style={{ color: "var(--status-danger)" }}
+                        aria-label={`Remove ${m.full_name}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: Contact Details */}
+      {tab === "contact" && (
+        <form onSubmit={saveSettings} className="surface-card space-y-4 p-6">
+          <h2 className="text-xl font-semibold">Public Contact Details</h2>
+          <p className="text-xs" style={{ color: "var(--fg-muted)" }}>
+            Leave any field blank to hide it on the public Contact page.
+          </p>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="contact-email-cfg" className="field-label">
+                Contact Email
+              </label>
+              <input
+                id="contact-email-cfg"
+                type="email"
+                value={contactEmail}
+                onChange={(e) => setContactEmail(e.target.value)}
+                className="field-input"
+              />
+            </div>
+            <div>
+              <label htmlFor="contact-phone-cfg" className="field-label">
+                Phone / WhatsApp
+              </label>
+              <input
+                id="contact-phone-cfg"
+                type="text"
+                maxLength={40}
+                placeholder="e.g. +91 98765 43210"
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.target.value)}
+                className="field-input"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="contact-location-cfg" className="field-label">
+                Campus / Location
+              </label>
+              <input
+                id="contact-location-cfg"
+                type="text"
+                maxLength={160}
+                placeholder="e.g. Block A, Engineering Campus"
+                value={contactLocation}
+                onChange={(e) => setContactLocation(e.target.value)}
+                className="field-input"
+              />
+            </div>
+            <div>
+              <label htmlFor="contact-hours-cfg" className="field-label">
+                Response Time
+              </label>
+              <input
+                id="contact-hours-cfg"
+                type="text"
+                maxLength={120}
+                placeholder="e.g. Usually replies within 24 hours"
+                value={responseHours}
+                onChange={(e) => setResponseHours(e.target.value)}
+                className="field-input"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="site-github" className="field-label">
+                GitHub URL
+              </label>
+              <input
+                id="site-github"
+                type="url"
+                placeholder="https://github.com/..."
+                value={githubUrl}
+                onChange={(e) => setGithubUrl(e.target.value)}
+                className="field-input"
+              />
+            </div>
+            <div>
+              <label htmlFor="site-linkedin" className="field-label">
+                LinkedIn URL
+              </label>
+              <input
+                id="site-linkedin"
+                type="url"
+                placeholder="https://linkedin.com/in/..."
+                value={linkedinUrl}
+                onChange={(e) => setLinkedinUrl(e.target.value)}
+                className="field-input"
+              />
+            </div>
+            <div>
+              <label htmlFor="site-instagram" className="field-label">
+                Instagram URL
+              </label>
+              <input
+                id="site-instagram"
+                type="url"
+                placeholder="https://instagram.com/..."
+                value={instagramUrl}
+                onChange={(e) => setInstagramUrl(e.target.value)}
+                className="field-input"
+              />
+            </div>
+            <div>
+              <label htmlFor="site-website" className="field-label">
+                Website URL
+              </label>
+              <input
+                id="site-website"
+                type="url"
+                placeholder="https://..."
+                value={websiteUrl}
+                onChange={(e) => setWebsiteUrl(e.target.value)}
+                className="field-input"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <button type="submit" disabled={isPending} className="btn-primary text-xs">
+              <Save className="h-3.5 w-3.5" />
+              {isPending ? "Saving..." : "Save Contact Details"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* TAB 3: Messages Inbox */}
+      {tab === "messages" && (
+        <div className="space-y-3">
+          {initialMessages.length === 0 ? (
+            <div className="surface-card p-8 text-center">
+              <Mail className="mx-auto h-6 w-6" style={{ color: "var(--fg-muted)" }} />
+              <p className="mt-2 text-sm font-medium">No messages yet</p>
+              <p className="mt-1 text-xs" style={{ color: "var(--fg-muted)" }}>
+                Messages sent from the public Contact page will appear here.
+              </p>
+            </div>
+          ) : (
+            initialMessages.map((msg) => (
+              <article
+                key={msg.id}
+                className="surface-card p-5"
+                style={{
+                  borderColor: msg.is_read ? "var(--border)" : "var(--accent-border)",
+                }}
+              >
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!msg.is_read && <Badge tone="warn">New</Badge>}
+                      <h3 className="font-semibold">{msg.subject}</h3>
+                      {msg.batch_label && (
+                        <Badge tone="neutral" className="font-mono">
+                          {msg.batch_label}
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs" style={{ color: "var(--fg-muted)" }}>
+                      From <strong style={{ color: "var(--fg)" }}>{msg.sender_name}</strong>
+                      {msg.sender_email ? ` · ${msg.sender_email}` : ""} ·{" "}
+                      {formatShortDate(msg.created_at)}
+                    </p>
+                    <p className="mt-3 text-sm leading-relaxed whitespace-pre-line">
+                      {msg.message}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {msg.sender_email && (
+                      <a
+                        href={`mailto:${msg.sender_email}?subject=${encodeURIComponent(
+                          `Re: ${msg.subject}`
+                        )}`}
+                        className="btn-secondary text-xs"
+                      >
+                        Reply
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleRead(msg)}
+                      disabled={isPending}
+                      className="btn-secondary text-xs"
+                    >
+                      {msg.is_read ? (
+                        <>
+                          <Mail className="h-3.5 w-3.5" />
+                          Unread
+                        </>
+                      ) : (
+                        <>
+                          <MailOpen className="h-3.5 w-3.5" />
+                          Mark Read
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeMessage(msg)}
+                      disabled={isPending}
+                      className="btn-secondary text-xs"
+                      style={{ color: "var(--status-danger)" }}
+                      aria-label={`Delete message from ${msg.sender_name}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

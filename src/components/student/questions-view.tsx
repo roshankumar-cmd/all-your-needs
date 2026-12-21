@@ -1,0 +1,163 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Bookmark, Search } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { AttachmentList } from "@/components/ui/pdf-preview";
+import type { ImportantQuestion, Subject } from "@/types/database";
+
+export function QuestionsView({
+  questions,
+  subjects,
+}: {
+  questions: ImportantQuestion[];
+  subjects: Subject[];
+  basePath?: string;
+}) {
+  const [subjectId, setSubjectId] = useState("all");
+  const [onlyProfMarked, setOnlyProfMarked] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return questions.filter((item) => {
+      if (subjectId !== "all" && item.subject_id !== subjectId) return false;
+      if (onlyProfMarked && !item.is_professor_marked) return false;
+      if (
+        q &&
+        !item.question_text.toLowerCase().includes(q) &&
+        !(item.answer_hint ?? "").toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [questions, subjectId, onlyProfMarked, query]);
+
+  const profCount = useMemo(
+    () => questions.filter((q) => q.is_professor_marked).length,
+    [questions]
+  );
+
+  return (
+    <div className="space-y-5">
+      <search className="surface-card grid gap-3 p-4 sm:grid-cols-3">
+        <div className="relative">
+          <label htmlFor="q-search" className="visually-hidden">
+            Search important questions
+          </label>
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
+            style={{ color: "var(--fg-muted)" }}
+          />
+          <input
+            id="q-search"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search question keywords..."
+            className="field-input field-input-search"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="q-subject" className="visually-hidden">
+            Filter questions by subject
+          </label>
+          <select
+            id="q-subject"
+            value={subjectId}
+            onChange={(e) => setSubjectId(e.target.value)}
+            className="field-input"
+          >
+            <option value="all">All subjects</option>
+            {subjects.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.short_name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <button
+          type="button"
+          aria-pressed={onlyProfMarked}
+          onClick={() => setOnlyProfMarked((v) => !v)}
+          className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors"
+          style={{
+            borderColor: onlyProfMarked ? "var(--status-warn)" : "var(--border-strong)",
+            backgroundColor: onlyProfMarked ? "var(--status-warn-bg)" : "var(--surface)",
+            color: onlyProfMarked ? "var(--status-warn)" : "var(--fg)",
+          }}
+        >
+          <Bookmark className="h-4 w-4" />
+          Professor Marked ({profCount})
+        </button>
+      </search>
+
+      {filtered.length === 0 ? (
+        <div className="surface-card px-6 py-12 text-center">
+          <p className="text-sm font-medium">No important questions match your filters.</p>
+        </div>
+      ) : (
+        <div className="grid gap-4">
+          {filtered.map((q) => (
+            <article key={q.id} className="surface-card p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone="accent">{q.subject?.short_name ?? "Subject"}</Badge>
+                  {q.unit_number && <Badge tone="neutral">Unit {q.unit_number}</Badge>}
+                  {q.marks && (
+                    <Badge tone="neutral" className="font-mono">
+                      {q.marks}
+                    </Badge>
+                  )}
+                  {q.is_professor_marked && (
+                    <Badge tone="warn">
+                      <Bookmark className="h-3 w-3" />
+                      Marked by Professor
+                    </Badge>
+                  )}
+                </div>
+              </div>
+
+              <h2 className="mt-3 text-base leading-snug font-medium">
+                {q.question_text}
+              </h2>
+
+              {q.professor_note && (
+                <p
+                  className="mt-2.5 rounded-lg border px-3 py-2 text-xs"
+                  style={{
+                    backgroundColor: "var(--status-warn-bg)",
+                    borderColor: "color-mix(in srgb, var(--status-warn) 25%, transparent)",
+                    color: "var(--status-warn)",
+                  }}
+                >
+                  <strong>Professor note:</strong> {q.professor_note}
+                </p>
+              )}
+
+              {q.answer_hint && (
+                <p
+                  className="mt-2.5 rounded-lg border px-3 py-2 text-xs leading-relaxed"
+                  style={{
+                    backgroundColor: "var(--surface-muted)",
+                    borderColor: "var(--border)",
+                    color: "var(--fg-muted)",
+                  }}
+                >
+                  <strong style={{ color: "var(--fg)" }}>Hint / Key points:</strong>{" "}
+                  {q.answer_hint}
+                </p>
+              )}
+
+              <AttachmentList documents={q.documents} />
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+

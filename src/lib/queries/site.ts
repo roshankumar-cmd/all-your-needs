@@ -1,0 +1,120 @@
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import type { ContactMessage, SiteSettings, TeamMember } from "@/types/database";
+
+export const DEFAULT_SITE_SETTINGS: SiteSettings = {
+  id: "default",
+  about_tagline: "Built by students, for every lecture day.",
+  about_story:
+    "All Your Needs was created to keep daily class overviews, notes, homework, assignments, syllabus progress, important questions, exams, hackathons, and announcements in one calm, organized place.",
+  contact_email: "krroshan24122008@gmail.com",
+  contact_phone: null,
+  contact_location: null,
+  response_hours: "Usually replies within 24 hours",
+  github_url: null,
+  linkedin_url: null,
+  instagram_url: null,
+  website_url: null,
+  updated_at: new Date(0).toISOString(),
+};
+
+export const DEFAULT_TEAM_MEMBERS: TeamMember[] = [
+  {
+    id: "preview-creator",
+    full_name: "Roshan Kumar",
+    role_title: "Creator & Main Admin",
+    branch_label: "B.Tech CSE",
+    bio: "Creator of All Your Needs. Update this bio and upload your photo anytime from Admin -> About & Contact.",
+    photo_path: null,
+    photo_url: null,
+    is_creator: true,
+    email: "krroshan24122008@gmail.com",
+    github_url: null,
+    linkedin_url: null,
+    instagram_url: null,
+    sort_order: 0,
+    is_visible: true,
+    created_at: new Date(0).toISOString(),
+    updated_at: new Date(0).toISOString(),
+  },
+];
+
+function resolveTeamPhotoUrl(
+  member: TeamMember,
+  supabasePublicBase: string | null
+): TeamMember {
+  if (member.photo_path && supabasePublicBase) {
+    return {
+      ...member,
+      photo_url: `${supabasePublicBase}/${member.photo_path}`,
+    };
+  }
+  return member;
+}
+
+export async function getSiteSettings(): Promise<SiteSettings> {
+  if (!isSupabaseConfigured()) return DEFAULT_SITE_SETTINGS;
+
+  const supabase = await createServerSupabaseClient();
+  const { data } = await supabase
+    .from("site_settings")
+    .select("*")
+    .eq("id", "default")
+    .maybeSingle();
+
+  if (!data) return DEFAULT_SITE_SETTINGS;
+  return data as SiteSettings;
+}
+
+export async function getPublicTeamMembers(): Promise<TeamMember[]> {
+  if (!isSupabaseConfigured()) return DEFAULT_TEAM_MEMBERS;
+
+  const supabase = await createServerSupabaseClient();
+  const { data } = await supabase
+    .from("team_members")
+    .select("*")
+    .eq("is_visible", true)
+    .order("is_creator", { ascending: false })
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: true });
+
+  if (!data || data.length === 0) return [];
+
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL
+    ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/public-docs`
+    : null;
+
+  return (data as TeamMember[]).map((m) => resolveTeamPhotoUrl(m, base));
+}
+
+export async function getAllTeamMembers(): Promise<TeamMember[]> {
+  if (!isSupabaseConfigured()) return DEFAULT_TEAM_MEMBERS;
+
+  const supabase = await createServerSupabaseClient();
+  const { data } = await supabase
+    .from("team_members")
+    .select("*")
+    .order("is_creator", { ascending: false })
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: true });
+
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL
+    ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/public-docs`
+    : null;
+
+  return ((data ?? []) as TeamMember[]).map((m) => resolveTeamPhotoUrl(m, base));
+}
+
+export async function getContactMessages(): Promise<ContactMessage[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const supabase = await createServerSupabaseClient();
+  const { data } = await supabase
+    .from("contact_messages")
+    .select("*")
+    .order("is_read", { ascending: true })
+    .order("created_at", { ascending: false })
+    .limit(200);
+
+  return (data ?? []) as ContactMessage[];
+}
