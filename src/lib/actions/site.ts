@@ -5,15 +5,6 @@ import { z } from "zod";
 import { requireMainAdmin } from "@/lib/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import { sanitizeFileName } from "@/lib/utils";
-
-const ALLOWED_PHOTO_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-] as const;
-const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB
 
 const optionalUrl = z
   .string()
@@ -155,54 +146,8 @@ export async function updateSiteSettingsAction(input: {
 }
 
 // ----------------------------------------------------------------------------
-// Main Admin: Team Member Photo Upload (public-docs/site/team/...)
-// ----------------------------------------------------------------------------
-export async function uploadTeamPhotoAction(formData: FormData): Promise<{
-  ok: boolean;
-  message: string;
-  photo_path?: string;
-  photo_url?: string;
-}> {
-  await requireMainAdmin();
-  const file = formData.get("file");
-  if (!(file instanceof File)) {
-    return { ok: false, message: "Please select an image file." };
-  }
-  if (!ALLOWED_PHOTO_TYPES.includes(file.type as (typeof ALLOWED_PHOTO_TYPES)[number])) {
-    return {
-      ok: false,
-      message: "Only JPEG, PNG, WebP, or GIF images are allowed.",
-    };
-  }
-  if (file.size > MAX_PHOTO_BYTES) {
-    return { ok: false, message: "Photo must be 5 MB or smaller." };
-  }
-
-  const safeName = sanitizeFileName(file.name, file.type);
-  const path = `site/team/${crypto.randomUUID()}-${safeName}`;
-  const buffer = Buffer.from(await file.arrayBuffer());
-
-  const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.storage
-    .from("public-docs")
-    .upload(path, buffer, {
-      contentType: file.type,
-      upsert: false,
-    });
-
-  if (error) return { ok: false, message: error.message };
-
-  const { data: pub } = supabase.storage.from("public-docs").getPublicUrl(path);
-  return {
-    ok: true,
-    message: "Photo uploaded.",
-    photo_path: path,
-    photo_url: pub.publicUrl,
-  };
-}
-
-// ----------------------------------------------------------------------------
 // Main Admin: Create / Update / Delete Team Members
+// (Photos upload directly from browser -> public-docs/site/team/...)
 // ----------------------------------------------------------------------------
 const teamMemberSchema = z.object({
   id: z.string().uuid().optional().nullable(),

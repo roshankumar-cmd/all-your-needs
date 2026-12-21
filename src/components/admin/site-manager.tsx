@@ -22,11 +22,19 @@ import {
   deleteTeamMemberAction,
   markContactMessageReadAction,
   updateSiteSettingsAction,
-  uploadTeamPhotoAction,
   upsertTeamMemberAction,
 } from "@/lib/actions/site";
-import { formatShortDate } from "@/lib/utils";
+import { createClient } from "@/lib/supabase/client";
+import { formatShortDate, sanitizeFileName } from "@/lib/utils";
 import type { ContactMessage, SiteSettings, TeamMember } from "@/types/database";
+
+const ALLOWED_PHOTO_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+const MAX_TEAM_PHOTO_BYTES = 10 * 1024 * 1024; // 10 MB (direct browser upload)
 
 type ActiveTab = "about" | "contact" | "messages";
 
@@ -152,21 +160,55 @@ export function SiteManager({
   const handlePhotoUpload = async (file: File | undefined) => {
     if (!file) return;
     setFeedback(null);
+    if (!ALLOWED_PHOTO_TYPES.has(file.type)) {
+      setFeedback({
+        ok: false,
+        message: "Only JPEG, PNG, WebP, or GIF images are allowed.",
+      });
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+    if (file.size > MAX_TEAM_PHOTO_BYTES) {
+      setFeedback({
+        ok: false,
+        message: "Photo must be 10 MB or smaller.",
+      });
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
     setUploadingPhoto(true);
     try {
-      const fd = new FormData();
-      fd.set("file", file);
-      const res = await uploadTeamPhotoAction(fd);
-      if (res.ok && res.photo_path && res.photo_url) {
-        setMemberForm((prev) => ({
-          ...prev,
-          photo_path: res.photo_path ?? null,
-          photo_url: res.photo_url ?? null,
-        }));
-        setFeedback({ ok: true, message: "Photo uploaded. Click Save Member to publish it." });
-      } else {
-        setFeedback({ ok: false, message: res.message });
+      const supabase = createClient();
+      const safeName = sanitizeFileName(file.name, file.type);
+      const uniqueId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const path = `site/team/${uniqueId}-${safeName}`;
+
+      const { error } = await supabase.storage
+        .from("public-docs")
+        .upload(path, file, {
+          contentType: file.type,
+          upsert: false,
+        });
+
+      if (error) {
+        setFeedback({ ok: false, message: `Upload failed: ${error.message}` });
+        return;
       }
+
+      const { data: pub } = supabase.storage.from("public-docs").getPublicUrl(path);
+      setMemberForm((prev) => ({
+        ...prev,
+        photo_path: path,
+        photo_url: pub.publicUrl,
+      }));
+      setFeedback({
+        ok: true,
+        message: "Photo uploaded directly to storage. Click Save Member to publish it.",
+      });
     } finally {
       setUploadingPhoto(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -442,7 +484,7 @@ export function SiteManager({
                       )}
                     </div>
                     <p className="text-[11px]" style={{ color: "var(--fg-muted)" }}>
-                      JPEG, PNG, WebP, or GIF · max 5 MB. Square or portrait photos look best.
+                      JPEG, PNG, WebP, or GIF · max 10 MB (direct upload). Square or portrait photos look best.
                     </p>
                   </div>
                 </div>
