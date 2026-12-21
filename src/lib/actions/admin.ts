@@ -138,6 +138,112 @@ async function removeLiveDocuments(documentIds: string[]) {
   }
 }
 
+async function cleanupCascadeDocuments(
+  scopeColumn: "session_id" | "subject_id",
+  scopeId: string
+): Promise<number> {
+  if (!isServiceRoleConfigured()) return 0;
+  const adminClient = createAdminSupabaseClient();
+
+  const tables: ContentEntityType[] =
+    scopeColumn === "session_id"
+      ? VALID_ENTITY_TYPES
+      : [
+          "daily_updates",
+          "class_notes",
+          "assignments",
+          "syllabus_topics",
+          "important_questions",
+          "exams",
+        ];
+
+  let removedCount = 0;
+
+  // 1. Delete live documents & public-docs files linked to child content rows
+  const docIdSet = new Set<string>();
+  const rowsByTable = await Promise.all(
+    tables.map(async (table) => {
+      const { data } = await adminClient
+        .from(table)
+        .select("id")
+        .eq(scopeColumn, scopeId);
+      return { table, ids: (data ?? []).map((r) => r.id as string) };
+    })
+  );
+
+  for (const { table, ids } of rowsByTable) {
+    if (ids.length === 0) continue;
+    const { data: docs } = await adminClient
+      .from("documents")
+      .select("id")
+      .eq("entity_type", table)
+      .in("entity_id", ids);
+    for (const d of docs ?? []) {
+      docIdSet.add(d.id as string);
+    }
+  }
+
+  if (docIdSet.size > 0) {
+    await removeLiveDocuments(Array.from(docIdSet));
+    removedCount += docIdSet.size;
+  }
+
+  // 2. Delete pending-docs staging files referenced by pending_edits in this scope
+  const { data: edits } = await adminClient
+    .from("pending_edits")
+    .select("pending_files")
+    .eq(scopeColumn, scopeId);
+
+  const pendingPaths: string[] = [];
+  for (const edit of edits ?? []) {
+    const files = Array.isArray(edit.pending_files)
+      ? (edit.pending_files as PendingFileMeta[])
+      : [];
+    for (const f of files) {
+      if (f.bucket === "pending-docs" && f.storage_path) {
+        pendingPaths.push(f.storage_path);
+      }
+    }
+  }
+  if (pendingPaths.length > 0) {
+    await adminClient.storage.from("pending-docs").remove(pendingPaths);
+    removedCount += pendingPaths.length;
+  }
+
+  return removedCount;
+}
+
+async function splitActiveAndOrphanDocuments(
+  adminClient: ReturnType<typeof createAdminSupabaseClient>,
+  liveDocs: { id: string; entity_type: string; entity_id: string; bucket: string; storage_path: string }[]
+) {
+  const existingIdsByType = new Map<string, Set<string>>();
+
+  await Promise.all(
+    VALID_ENTITY_TYPES.map(async (table) => {
+      const { data } = await adminClient.from(table).select("id");
+      existingIdsByType.set(
+        table,
+        new Set((data ?? []).map((r) => r.id as string))
+      );
+    })
+  );
+
+  const activeDocs: typeof liveDocs = [];
+  const orphanedDocs: typeof liveDocs = [];
+
+  for (const doc of liveDocs) {
+    const validIds = existingIdsByType.get(doc.entity_type);
+    if (validIds && validIds.has(doc.entity_id)) {
+      activeDocs.push(doc);
+    } else {
+      orphanedDocs.push(doc);
+    }
+  }
+
+  return { activeDocs, orphanedDocs };
+}
+
 export async function saveContentAction(input: {
   entityType: ContentEntityType;
   targetId?: string | null;
@@ -834,6 +940,8 @@ export async function deleteSessionAction(
     };
   }
 
+  const removedFiles = await cleanupCascadeDocuments("session_id", sessionId);
+
   const { error } = await supabase
     .from("academic_sessions")
     .delete()
@@ -846,11 +954,17 @@ export async function deleteSessionAction(
     action: "session_delete",
     entity_type: "academic_sessions",
     entity_id: sessionId,
-    metadata: { label },
+    metadata: { label, removed_files: removedFiles },
   });
 
   revalidatePath("/", "layout");
-  return { ok: true, message: `Deleted session ${label}.` };
+  return {
+    ok: true,
+    message:
+      removedFiles > 0
+        ? `Deleted session ${label} and cleaned up ${removedFiles} linked file(s).`
+        : `Deleted session ${label}.`,
+  };
 }
 
 export async function deleteSubjectAction(
@@ -859,6 +973,8 @@ export async function deleteSubjectAction(
 ): Promise<{ ok: boolean; message: string }> {
   const admin = await requireMainAdmin();
   const supabase = await createServerSupabaseClient();
+
+  const removedFiles = await cleanupCascadeDocuments("subject_id", subjectId);
 
   const { error } = await supabase.from("subjects").delete().eq("id", subjectId);
   if (error) return { ok: false, message: error.message };
@@ -869,11 +985,17 @@ export async function deleteSubjectAction(
     action: "subject_delete",
     entity_type: "subjects",
     entity_id: subjectId,
-    metadata: { label: subjectLabel },
+    metadata: { label: subjectLabel, removed_files: removedFiles },
   });
 
   revalidatePath("/", "layout");
-  return { ok: true, message: `Deleted subject "${subjectLabel}" and its linked items.` };
+  return {
+    ok: true,
+    message:
+      removedFiles > 0
+        ? `Deleted subject "${subjectLabel}" and cleaned up ${removedFiles} linked file(s).`
+        : `Deleted subject "${subjectLabel}" and its linked items.`,
+  };
 }
 
 // ----------------------------------------------------------------------------
@@ -1345,7 +1467,7 @@ export interface StorageObjectSummary {
   path: string;
   size_bytes: number;
   created_at: string | null;
-  reason: "rejected_or_approved" | "unreferenced";
+  reason: "rejected_or_approved" | "orphaned_record" | "unreferenced";
 }
 
 export interface StorageHygieneReport {
@@ -1414,13 +1536,26 @@ export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> 
   ] = await Promise.all([
     listAllBucketFiles(adminClient, "pending-docs"),
     listAllBucketFiles(adminClient, "public-docs"),
-    adminClient.from("documents").select("bucket, storage_path"),
+    adminClient
+      .from("documents")
+      .select("id, entity_type, entity_id, bucket, storage_path"),
     adminClient.from("pending_edits").select("status, pending_files"),
     adminClient.from("team_members").select("photo_path"),
   ]);
 
+  const { activeDocs, orphanedDocs } = await splitActiveAndOrphanDocuments(
+    adminClient,
+    liveDocs ?? []
+  );
+
+  const orphanedPublicPaths = new Set(
+    orphanedDocs
+      .filter((d) => d.bucket === "public-docs")
+      .map((d) => d.storage_path)
+  );
+
   const activePublicPaths = new Set([
-    ...(liveDocs ?? [])
+    ...activeDocs
       .filter((d) => d.bucket === "public-docs")
       .map((d) => d.storage_path),
     ...(teamRows ?? [])
@@ -1465,7 +1600,9 @@ export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> 
         path: obj.path,
         size_bytes: obj.size_bytes,
         created_at: obj.created_at,
-        reason: "unreferenced",
+        reason: orphanedPublicPaths.has(obj.path)
+          ? "orphaned_record"
+          : "unreferenced",
       });
     }
   }
@@ -1515,6 +1652,26 @@ export async function cleanupOrphanStorageAction(
       return { ok: false, message: error.message, removedCount };
     }
     removedCount += data?.length ?? paths.length;
+  }
+
+  // Remove any dangling documents rows whose parent was deleted
+  const { data: allDocs } = await adminClient
+    .from("documents")
+    .select("id, entity_type, entity_id, bucket, storage_path");
+  if (allDocs && allDocs.length > 0) {
+    const { orphanedDocs } = await splitActiveAndOrphanDocuments(
+      adminClient,
+      allDocs
+    );
+    if (orphanedDocs.length > 0) {
+      await adminClient
+        .from("documents")
+        .delete()
+        .in(
+          "id",
+          orphanedDocs.map((d) => d.id)
+        );
+    }
   }
 
   await adminClient.from("audit_logs").insert({

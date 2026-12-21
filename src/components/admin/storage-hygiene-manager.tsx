@@ -180,9 +180,11 @@ export function StorageHygieneManager({
                     {obj.bucket}
                   </Badge>
                   <span className="max-w-md truncate font-mono">{obj.path}</span>
-                  <Badge tone="neutral">
+                  <Badge tone={obj.reason === "orphaned_record" ? "warn" : "neutral"}>
                     {obj.reason === "rejected_or_approved"
                       ? "From finished review"
+                      : obj.reason === "orphaned_record"
+                      ? "Parent deleted"
                       : "Unreferenced"}
                   </Badge>
                 </div>
