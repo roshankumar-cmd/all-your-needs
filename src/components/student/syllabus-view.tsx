@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { CheckCircle2, Circle, Clock } from "lucide-react";
+import { CheckCircle2, ChevronDown, Circle, Clock, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { SYLLABUS_STATUS_LABELS } from "@/lib/constants";
 import type { Subject, SyllabusStatus, SyllabusTopic } from "@/types/database";
@@ -15,11 +15,14 @@ export function SyllabusView({
 }) {
   const [statusTab, setStatusTab] = useState<"all" | SyllabusStatus>("all");
   const [subjectId, setSubjectId] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [manualToggle, setManualToggle] = useState<Record<string, boolean>>({});
   const detailsRef = useRef<HTMLDivElement>(null);
 
   const handleSelectSubjectTile = (id: string) => {
     const next = subjectId === id ? "all" : id;
     setSubjectId(next);
+    setManualToggle({});
     if (next !== "all") {
       requestAnimationFrame(() => {
         const prefersReduced =
@@ -60,6 +63,10 @@ export function SyllabusView({
     return subjects.filter((s) => s.id === subjectId);
   }, [subjects, subjectId]);
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const forceAllOpen =
+    subjectId !== "all" || statusTab !== "all" || normalizedQuery.length > 0;
+
   return (
     <div className="space-y-6">
       {/* Progress overview strip */}
@@ -83,15 +90,22 @@ export function SyllabusView({
                 className="surface-card p-4 text-left transition-colors hover:bg-[var(--surface-muted)]"
                 style={{
                   borderColor: active ? "var(--accent)" : "var(--border)",
+                  backgroundColor: active ? "var(--accent-soft)" : undefined,
                 }}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold">{subject.short_name}</span>
-                  <span className="font-mono text-xs font-semibold" style={{ color: "var(--accent)" }}>
+                  <span
+                    className="font-mono text-xs font-semibold"
+                    style={{ color: "var(--accent)" }}
+                  >
                     {pct}%
                   </span>
                 </div>
-                <p className="mt-0.5 font-mono text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                <p
+                  className="mt-0.5 font-mono text-[11px]"
+                  style={{ color: "var(--fg-muted)" }}
+                >
                   {st.completed}/{st.total} done · {st.ongoing} ongoing
                 </p>
                 <progress
@@ -105,60 +119,74 @@ export function SyllabusView({
         </section>
       )}
 
-      {/* Filter tabs & details scroll anchor */}
-      <div
-        ref={detailsRef}
-        className="flex scroll-mt-32 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-      >
-        <div
-          className="inline-flex flex-wrap rounded-lg border p-1"
-          style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
-        >
-          {(
-            [
-              ["all", "All Topics"],
-              ["ongoing", "Ongoing"],
-              ["completed", "Completed"],
-              ["upcoming", "Upcoming"],
-            ] as const
-          ).map(([key, label]) => {
-            const active = statusTab === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setStatusTab(key)}
-                className="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
-                style={{
-                  backgroundColor: active ? "var(--surface)" : "transparent",
-                  color: active ? "var(--accent)" : "var(--fg-muted)",
-                  boxShadow: active ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="sm:w-56">
-          <label htmlFor="syllabus-subject" className="visually-hidden">
-            Filter syllabus by subject
-          </label>
-          <select
-            id="syllabus-subject"
-            value={subjectId}
-            onChange={(e) => setSubjectId(e.target.value)}
-            className="field-input"
+      {/* Filter tabs, search & details scroll anchor */}
+      <div ref={detailsRef} className="scroll-mt-32 space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div
+            className="inline-flex flex-wrap rounded-lg border p-1"
+            style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
           >
-            <option value="all">All subjects</option>
-            {subjects.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.short_name}
-              </option>
-            ))}
-          </select>
+            {(
+              [
+                ["all", "All Topics"],
+                ["ongoing", "Ongoing"],
+                ["completed", "Completed"],
+                ["upcoming", "Upcoming"],
+              ] as const
+            ).map(([key, label]) => {
+              const active = statusTab === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setStatusTab(key);
+                    setManualToggle({});
+                  }}
+                  className="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+                  style={{
+                    backgroundColor: active ? "var(--surface)" : "transparent",
+                    color: active ? "var(--accent)" : "var(--fg-muted)",
+                    boxShadow: active ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 sm:w-52">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
+                style={{ color: "var(--fg-muted)" }}
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search topics…"
+                aria-label="Search syllabus topics"
+                className="field-input field-input-search"
+              />
+            </div>
+
+            {subjectId !== "all" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSubjectId("all");
+                  setManualToggle({});
+                }}
+                className="btn-secondary shrink-0 px-2.5 py-2 text-xs"
+              >
+                <X className="h-3.5 w-3.5" />
+                All
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -167,94 +195,198 @@ export function SyllabusView({
           <p className="text-sm font-medium">No syllabus topics posted yet.</p>
         </div>
       ) : (
-        <div key={`${statusTab}-${subjectId}`} className="page-enter space-y-6">
+        <div key={`${statusTab}-${subjectId}`} className="page-enter space-y-5">
           {filteredSubjects.map((subject) => {
-            const list = topics.filter(
-              (t) =>
-                t.subject_id === subject.id &&
-                (statusTab === "all" || t.status === statusTab)
-            );
+            const list = topics
+              .filter(
+                (t) =>
+                  t.subject_id === subject.id &&
+                  (statusTab === "all" || t.status === statusTab) &&
+                  (!normalizedQuery ||
+                    `${t.topic_title} ${t.unit_title} ${t.notes ?? ""}`
+                      .toLowerCase()
+                      .includes(normalizedQuery))
+              )
+              .sort(
+                (a, b) =>
+                  a.unit_number - b.unit_number ||
+                  a.sort_order - b.sort_order
+              );
             if (list.length === 0) return null;
 
-            const units = new Map<string, SyllabusTopic[]>();
+            const subjStats = statsBySubject.get(subject.id) ?? {
+              total: 0,
+              completed: 0,
+              ongoing: 0,
+              upcoming: 0,
+            };
+            const subjPct =
+              subjStats.total > 0
+                ? Math.round((subjStats.completed / subjStats.total) * 100)
+                : 0;
+
+            const units = new Map<string, { num: number; title: string; items: SyllabusTopic[] }>();
             for (const item of list) {
-              const key = `Unit ${item.unit_number} — ${item.unit_title}`;
-              const arr = units.get(key) ?? [];
-              arr.push(item);
-              units.set(key, arr);
+              const key = `${subject.id}::${item.unit_number}::${item.unit_title}`;
+              const existing = units.get(key);
+              if (existing) existing.items.push(item);
+              else units.set(key, { num: item.unit_number, title: item.unit_title, items: [item] });
             }
+            const unitEntries = Array.from(units.entries());
+            const anyOngoingUnit = unitEntries.some(([, u]) =>
+              u.items.some((t) => t.status === "ongoing")
+            );
 
             return (
               <section key={subject.id} className="surface-card overflow-hidden">
                 <div
                   className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5"
-                  style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+                  style={{
+                    backgroundColor: "var(--surface-muted)",
+                    borderColor: "var(--border)",
+                  }}
                 >
                   <div>
-                    <h2 className="text-sm font-semibold">{subject.name}</h2>
+                    <h2 className="text-base font-semibold">{subject.name}</h2>
                     {subject.code && (
-                      <p className="font-mono text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                      <p
+                        className="font-mono text-[11px]"
+                        style={{ color: "var(--fg-muted)" }}
+                      >
                         {subject.code}
                       </p>
                     )}
                   </div>
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="font-mono text-[11px]"
+                      style={{ color: "var(--fg-muted)" }}
+                    >
+                      {subjStats.completed}/{subjStats.total} done
+                    </span>
+                    <Badge tone="accent" className="font-mono">
+                      {subjPct}%
+                    </Badge>
+                  </div>
                 </div>
 
                 <div className="divide-y" style={{ borderColor: "var(--border)" }}>
-                  {Array.from(units.entries()).map(([unitLabel, unitTopics]) => (
-                    <div key={unitLabel} className="p-5">
-                      <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: "var(--fg-muted)" }}>
-                        {unitLabel}
-                      </h3>
-                      <ul className="mt-3 space-y-2.5">
-                        {unitTopics.map((topic) => (
-                          <li
-                            key={topic.id}
-                            className="flex flex-wrap items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5"
-                            style={{ borderColor: "var(--border)" }}
-                          >
-                            <div className="flex min-w-0 items-start gap-2.5">
-                              {topic.status === "completed" ? (
-                                <CheckCircle2
-                                  className="mt-0.5 h-4 w-4 shrink-0"
-                                  style={{ color: "var(--status-success)" }}
-                                />
-                              ) : topic.status === "ongoing" ? (
-                                <Clock
-                                  className="mt-0.5 h-4 w-4 shrink-0"
-                                  style={{ color: "var(--status-warn)" }}
-                                />
-                              ) : (
-                                <Circle
-                                  className="mt-0.5 h-4 w-4 shrink-0"
-                                  style={{ color: "var(--fg-muted)" }}
-                                />
-                              )}
-                              <div>
-                                <p className="text-sm font-medium">{topic.topic_title}</p>
-                                {topic.notes && (
-                                  <p className="mt-0.5 text-xs" style={{ color: "var(--fg-muted)" }}>
-                                    {topic.notes}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                            <Badge
-                              tone={
-                                topic.status === "completed"
-                                  ? "success"
-                                  : topic.status === "ongoing"
-                                    ? "warn"
-                                    : "neutral"
-                              }
+                  {unitEntries.map(([unitKey, unit], idx) => {
+                    const doneCount = unit.items.filter(
+                      (t) => t.status === "completed"
+                    ).length;
+                    const ongoingCount = unit.items.filter(
+                      (t) => t.status === "ongoing"
+                    ).length;
+                    const defaultOpen =
+                      forceAllOpen || (anyOngoingUnit ? ongoingCount > 0 : idx === 0);
+                    const isOpen =
+                      manualToggle[unitKey] !== undefined
+                        ? manualToggle[unitKey]
+                        : defaultOpen;
+
+                    return (
+                      <div key={unitKey}>
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={() =>
+                            setManualToggle((prev) => ({
+                              ...prev,
+                              [unitKey]: !isOpen,
+                            }))
+                          }
+                          className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-[var(--surface-muted)]"
+                        >
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <span
+                              className="font-mono text-[11px] font-semibold uppercase"
+                              style={{ color: "var(--accent)" }}
                             >
-                              {SYLLABUS_STATUS_LABELS[topic.status]}
-                            </Badge>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
+                              Unit {unit.num}
+                            </span>
+                            <span className="text-sm font-semibold">
+                              {unit.title}
+                            </span>
+                            {ongoingCount > 0 && (
+                              <Badge tone="warn">Ongoing</Badge>
+                            )}
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-2.5">
+                            <span
+                              className="font-mono text-[11px]"
+                              style={{ color: "var(--fg-muted)" }}
+                            >
+                              {doneCount}/{unit.items.length}
+                            </span>
+                            <ChevronDown
+                              className="h-4 w-4 transition-transform duration-200"
+                              style={{
+                                color: "var(--fg-muted)",
+                                transform: isOpen ? "rotate(180deg)" : "rotate(0deg)",
+                              }}
+                            />
+                          </div>
+                        </button>
+
+                        {isOpen && (
+                          <ul className="space-y-2 px-5 pb-4">
+                            {unit.items.map((topic) => (
+                              <li
+                                key={topic.id}
+                                className="flex flex-wrap items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5"
+                                style={{ borderColor: "var(--border)" }}
+                              >
+                                <div className="flex min-w-0 items-start gap-2.5">
+                                  {topic.status === "completed" ? (
+                                    <CheckCircle2
+                                      className="mt-0.5 h-4 w-4 shrink-0"
+                                      style={{ color: "var(--status-success)" }}
+                                    />
+                                  ) : topic.status === "ongoing" ? (
+                                    <Clock
+                                      className="mt-0.5 h-4 w-4 shrink-0"
+                                      style={{ color: "var(--status-warn)" }}
+                                    />
+                                  ) : (
+                                    <Circle
+                                      className="mt-0.5 h-4 w-4 shrink-0"
+                                      style={{ color: "var(--fg-muted)" }}
+                                    />
+                                  )}
+                                  <div>
+                                    <p className="text-sm font-medium">
+                                      {topic.topic_title}
+                                    </p>
+                                    {topic.notes && (
+                                      <p
+                                        className="mt-0.5 text-xs"
+                                        style={{ color: "var(--fg-muted)" }}
+                                      >
+                                        {topic.notes}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                                <Badge
+                                  tone={
+                                    topic.status === "completed"
+                                      ? "success"
+                                      : topic.status === "ongoing"
+                                        ? "warn"
+                                        : "neutral"
+                                  }
+                                >
+                                  {SYLLABUS_STATUS_LABELS[topic.status]}
+                                </Badge>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             );
@@ -264,4 +396,3 @@ export function SyllabusView({
     </div>
   );
 }
-

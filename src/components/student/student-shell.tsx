@@ -26,6 +26,7 @@ import { buildStudentHref, cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { NavDrawer } from "@/components/ui/nav-drawer";
+import { startNavigationProgress } from "@/components/ui/navigation-progress";
 import { GlobalSearchModal } from "@/components/student/global-search";
 import type { StudentContextData } from "@/types/database";
 
@@ -147,6 +148,7 @@ export function StudentShell({
       ? pathname.slice(basePath.length)
       : "";
     setDrawerOpen(false);
+    startNavigationProgress();
     router.push(buildStudentHref(nextBranch, nextSem, suffix));
   };
 

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, BookOpen } from "lucide-react";
+import { ArrowRight, BookOpen, Loader2 } from "lucide-react";
+import { startNavigationProgress } from "@/components/ui/navigation-progress";
 import { buildStudentHref, cn } from "@/lib/utils";
 import type { Branch, Semester } from "@/types/database";
 
@@ -25,6 +26,7 @@ export function BranchPicker({
   const [selectedBranch, setSelectedBranch] = useState(defaultBranch);
   const [selectedSem, setSelectedSem] = useState(defaultSem);
   const [remembered, setRemembered] = useState<{ branch: string; sem: number } | null>(null);
+  const [isNavigating, startTransition] = useTransition();
 
   useEffect(() => {
     try {
@@ -51,7 +53,10 @@ export function BranchPicker({
     } catch {
       // Ignore
     }
-    router.push(buildStudentHref(branchCode, semNum));
+    startNavigationProgress();
+    startTransition(() => {
+      router.push(buildStudentHref(branchCode, semNum));
+    });
   };
 
   const activeBranchObj = branches.find((b) => b.code === selectedBranch);
@@ -76,12 +81,16 @@ export function BranchPicker({
         {remembered && (
           <button
             type="button"
+            disabled={isNavigating}
             onClick={() => handleOpen(remembered.branch, remembered.sem)}
-            className="hidden items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors hover:bg-[var(--surface-muted)] sm:inline-flex"
+            className="hidden items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors hover:bg-[var(--surface-muted)] disabled:opacity-60 sm:inline-flex"
             style={{ borderColor: "var(--accent-border)", color: "var(--accent)" }}
           >
+            {isNavigating ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : null}
             Resume {remembered.branch.toUpperCase()} · Sem {remembered.sem}
-            <ArrowRight className="h-3 w-3" />
+            {!isNavigating && <ArrowRight className="h-3 w-3" />}
           </button>
         )}
       </div>
@@ -159,11 +168,21 @@ export function BranchPicker({
       <div className="mt-7 flex justify-end">
         <button
           type="button"
+          disabled={isNavigating}
           onClick={() => handleOpen()}
           className="btn-primary w-full sm:w-auto"
         >
-          Open {activeBranchObj?.short_label ?? selectedBranch.toUpperCase()} · Sem {selectedSem}
-          <ArrowRight className="h-4 w-4" />
+          {isNavigating ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Opening…
+            </>
+          ) : (
+            <>
+              Open {activeBranchObj?.short_label ?? selectedBranch.toUpperCase()} · Sem {selectedSem}
+              <ArrowRight className="h-4 w-4" />
+            </>
+          )}
         </button>
       </div>
     </div>

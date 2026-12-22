@@ -96,6 +96,7 @@ export function ContentManager({
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkState, setBulkState] = useState<{
@@ -328,18 +329,24 @@ export function ContentManager({
       : `Send a delete request for "${label}" to Main Admin?`;
     if (!window.confirm(promptMsg)) return;
 
-    const res = await deleteOrRequestDeleteAction({
-      entityType,
-      targetId: item.id,
-      sessionId: item.session_id,
-      semesterId: item.semester_id ?? null,
-      branchId: item.branch_id ?? null,
-      branchIds: item.branch_ids ?? null,
-      subjectId: item.subject_id ?? null,
-      label,
-    });
-    setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
-    router.refresh();
+    setDeletingId(item.id);
+    setFeedback(null);
+    try {
+      const res = await deleteOrRequestDeleteAction({
+        entityType,
+        targetId: item.id,
+        sessionId: item.session_id,
+        semesterId: item.semester_id ?? null,
+        branchId: item.branch_id ?? null,
+        branchIds: item.branch_ids ?? null,
+        subjectId: item.subject_id ?? null,
+        label,
+      });
+      setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+      router.refresh();
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   return (
@@ -559,10 +566,16 @@ export function ContentManager({
                 </button>
                 <button
                   type="button"
+                  disabled={deletingId === item.id}
                   onClick={() => handleDelete(item)}
+                  aria-label={`Delete ${getItemTitle(entityType, item)}`}
                   className="btn-danger px-2.5 py-1.5 text-xs"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  {deletingId === item.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
                 </button>
               </div>
             </div>

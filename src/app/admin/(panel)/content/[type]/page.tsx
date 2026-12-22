@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { ContentManager } from "@/components/admin/content-manager";
+import { SyllabusManager } from "@/components/admin/syllabus-manager";
 import { requireAdmin } from "@/lib/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type {
@@ -56,8 +57,11 @@ export default async function AdminContentPage({
           ? "*, branch:branches(*), semester:semesters(*)"
           : "*, subject:subjects(*), branch:branches(*), semester:semesters(*)"
       )
-      .order("created_at", { ascending: false })
-      .limit(100),
+      .order(
+        entityType === "syllabus_topics" ? "unit_number" : "created_at",
+        { ascending: entityType === "syllabus_topics" }
+      )
+      .limit(entityType === "syllabus_topics" ? 500 : 100),
   ]);
 
   let hydratedItems = (items ?? []) as any[];
@@ -80,6 +84,19 @@ export default async function AdminContentPage({
       ...item,
       documents: grouped.get(item.id) ?? [],
     }));
+  }
+
+  if (entityType === "syllabus_topics") {
+    return (
+      <SyllabusManager
+        role={admin.profile.role}
+        items={hydratedItems}
+        branches={(branches ?? []) as Branch[]}
+        semesters={(semesters ?? []) as Semester[]}
+        sessions={(sessions ?? []) as AcademicSession[]}
+        subjects={(subjects ?? []) as Subject[]}
+      />
+    );
   }
 
   return (
