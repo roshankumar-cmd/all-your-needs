@@ -1,39 +1,42 @@
-# All Your Needs — Academic Portal
+# All Your Needs — Academic Hub
+
+**Live Site:** [https://allyourneeds.site](https://allyourneeds.site)
 
 Clean, minimal academic hub for **CSE, IT, ECE, and MECH** built to scale from **Semester 1** through **Semester 8** and future academic sessions.
 
 ## Features
 - **Public student portal (no student login required):**
-  - Branch & Semester picker (`CSE`, `IT`, `ECE`, `MECH` · Sem `1–8`) with remembered selection and shareable URLs (`/cse/sem-1/...`)
-  - Today's Class Overview, Today's Class Notes (+ inline PDF viewer & date archive)
+  - Branch & Semester picker (`CSE`, `IT`, `ECE`, `MECH` · Sem `1–8`) with remembered selection and clean URLs (`/cse/sem-1/...`)
+  - Responsive navigation: persistent left sidebar on desktop and swipeable three-lines (`≡`) drawer on mobile/tablet
+  - Today's Class Overview, Today's Class Notes (+ inline PDF/image viewer & date archive)
   - Tomorrow's Homework (+ Upcoming / Past archive + private `localStorage` checkboxes)
-  - Assignments (last date countdown, professor's instructions, step-by-step **How to Make It** guide, PDF attachments)
-  - Syllabus Tracker (progress bars, Ongoing / Completed / Upcoming tabs)
+  - Assignments (due countdown, professor's instructions, step-by-step **How to Make It** guide, PDF/image attachments)
+  - Syllabus Tracker (subject progress tiles with smooth auto-scroll, collapsible unit accordions, search, and status tabs)
   - Important Questions (dedicated toggle for **Marked by Professor**)
   - Examinations (countdowns, timings, rooms, syllabus scope, guidelines)
-  - Global Search (`Ctrl/Cmd + K`), Light / Dark theme toggle (follows system default), and WhatsApp share buttons
-- **Admin-only login with Main Admin approval workflow (`/admin`):**
-  - **Main Admin:** publishes live directly, reviews & approves/rejects sub-admin changes with diff view & private PDF preview, manages branches/semesters/sessions/subjects, and manages sub-admin permissions.
-  - **Sub-Admins:** create drafts, submit new entries, propose safe edits to already-live posts (the live version stays untouched until approved), upload PDFs to a private staging bucket, and request deletions.
-  - **Flexible RBAC:** Main Admin can grant All Access or assign any combination of Branch / Semester / Subject / Section rules from `/admin/team`.
-  - **Shared Common Subjects:** Link one subject (e.g., Engineering Maths I) to CSE, IT, ECE, and MECH — upload notes once and every linked branch sees them.
-- **Design System:** Clean warm-paper light/dark surfaces with **Deep Teal** (`#0F766E`) accent — zero purple.
+  - Opportunities (hackathons, internships, workshops, competitions, scholarships & links)
+  - Announcements (priority badges, pinned notices, optional CTA links & attachments)
+  - About (`/about` — creator & team photos/bios) and Contact (`/contact` — direct message inbox)
+  - Global Search (`Ctrl/Cmd + K`), Light / Dark theme toggle (follows system default), seen-aware `"New"` update dots, top loading progress bar with slow-network indicator, and installable PWA support
+- **Admin-only login with Main Admin approval workflow (`≡` → Admin Login → `/admin`):**
+  - **Main Admin:** publishes live directly, reviews & approves/rejects sub-admin changes with diff view & private PDF/image preview, manages branches/semesters/sessions/subjects, manages sub-admin accounts & scopes, edits About/Contact pages & reads student messages (`/admin/site`), and cleans up stale files (`/admin/storage`).
+  - **Sub-Admins:** create drafts, submit new entries, propose safe edits to live posts (the live version stays untouched until approved), upload PDFs/images to a private staging bucket, and request deletions.
+  - **Categorized Syllabus Workspace:** Subject tabs → Unit cards with inline Quick-Add, Bulk Add, and 1-click `Soon | Ongoing | Done` toggles.
+  - **Flexible Multi-Branch & RBAC:** Assign content to any combination of 1, 2, 3, or all branches; grant All Access or specific Branch / Semester / Subject / Section rules from `/admin/team`.
+- **Design System:** Warm Archival Parchment light mode / Espresso Ink dark mode with Deep Oxford Navy accents (`#1E3A5F` / `#93B4E0`), **Newsreader** serif headings, **IBM Plex Sans** body, and **IBM Plex Mono** metadata — zero purple.
 
 ---
 
 ## Setup Guide (Supabase + Next.js)
 
 ### 1. Create a Supabase Project
-1. Go to [supabase.com](https://supabase.com) and create a free project.
-2. Open **SQL Editor** and run the migration files **in order**:
-   1. `supabase/migrations/001_schema.sql`
-   2. `supabase/migrations/002_rls.sql`
-   3. `supabase/migrations/003_storage.sql`
-   4. `supabase/migrations/004_seed.sql`
-   5. *(Optional demo data)* `supabase/migrations/005_optional_demo_data.sql`
+1. Go to [supabase.com](https://supabase.com) and create a project.
+2. Open **SQL Editor** and run the migration files **in order** (`supabase/migrations/`):
+   - `001_schema.sql` through `011_site_about_contact.sql`
+   - *(Optional sample data: `005_optional_demo_data.sql`)*
 
 ### 2. Create Your First Main Admin
-1. In **Supabase → Authentication → Users**, click **Add user** and create your account (email + strong password, check **Auto Confirm User**).
+1. In **Supabase → Authentication → Users**, click **Add user** (email + strong password, check **Auto Confirm User**).
 2. Copy the new user's UUID and run this in **SQL Editor**:
 ```sql
 insert into public.admin_profiles (user_id, email, full_name, role, has_all_access, is_active)
@@ -53,28 +56,24 @@ Copy `.env.local.example` to `.env.local` and fill in your values from **Supabas
 NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
 SUPABASE_SERVICE_ROLE_KEY=YOUR_SUPABASE_SERVICE_ROLE_KEY
+NEXT_PUBLIC_SITE_URL=https://allyourneeds.site
 ```
-> Keep `SUPABASE_SERVICE_ROLE_KEY` server-only (never add `NEXT_PUBLIC_`). It is used strictly to promote approved PDFs from `pending-docs` → `public-docs`, sign private preview URLs, and create sub-admin accounts.
+> Keep `SUPABASE_SERVICE_ROLE_KEY` server-only (never add `NEXT_PUBLIC_`). It is used strictly to promote approved uploads from `pending-docs` → `public-docs`, sign private preview URLs, manage sub-admin accounts, and run Storage Hygiene.
 
 ### 4. Run Locally
 ```bash
 npm install
 npm run dev
 ```
-Open `http://localhost:3000` for the student portal and `http://localhost:3000/admin` for the admin panel.
+Open `http://localhost:3000` for the student portal and open **`≡` → Admin Login** (or `http://localhost:3000/admin`) for the admin panel.
 
-> Even before adding `.env.local`, the student portal opens in **Preview Mode** with sample Semester 1 data so you can explore the full layout right away.
-
-### 5. Deploy to Vercel
-1. Push this repo to GitHub and import it in [vercel.com](https://vercel.com).
-2. Add the same three environment variables (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) in Vercel Project Settings.
-3. Deploy!
+### 5. Production Deployment
+Hosted on **Vercel** (`bom1` Mumbai) with auto-deploy from `main`, serving **`https://allyourneeds.site`** (`www.allyourneeds.site` and `all-your-needs.vercel.app` both permanently 308-redirect to `https://allyourneeds.site`).
 
 ---
 
 ## Moving to Future Semesters
-1. Open `/admin/structure`.
+1. Open **`/admin/structure`**.
 2. Toggle the next semester (e.g. **Semester 2**) to **Active**.
 3. Create and link that semester's subjects across CSE, IT, ECE, and MECH.
-4. When a new academic year starts, add a session (e.g. `2027-28`) and mark it **Current** — all past years remain safely archived.
-
+4. When a new academic year starts, add a session (e.g. `2027-28`) and mark it **Current** — all past years remain safely archived. Deleting an old session automatically cleans up linked attachments.

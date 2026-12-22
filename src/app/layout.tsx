@@ -25,10 +25,21 @@ const ibmPlexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://allyourneeds.site";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: "All Your Needs — Academic Hub",
   description:
-    "Daily class overviews, notes, homework, assignments, syllabus progress, professor-marked questions, exam schedules, and opportunities for CSE, IT, ECE, and MECH.",
+    "Daily class overviews, notes, homework, assignments, syllabus progress, professor-marked questions, exam schedules, opportunities, and announcements for CSE, IT, ECE, and MECH.",
+  openGraph: {
+    title: "All Your Needs — Academic Hub",
+    description:
+      "Daily class overviews, notes, homework, assignments, syllabus progress, important questions, exams, opportunities, and announcements.",
+    url: SITE_URL,
+    siteName: "All Your Needs",
+    type: "website",
+  },
   appleWebApp: {
     capable: true,
     title: "All Your Needs",
