@@ -20,12 +20,12 @@ import {
   Menu,
   NotebookPen,
   Send,
-  Shield,
   Trophy,
   Users,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { Badge } from "@/components/ui/badge";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { NavDrawer } from "@/components/ui/nav-drawer";
 import { signOutAction } from "@/lib/actions/admin";
 import type { AdminProfile } from "@/types/database";
@@ -155,14 +155,7 @@ export function AdminShell({
     router.refresh();
   };
 
-  const brandMark = (
-    <span
-      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
-      style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
-    >
-      <Shield className="h-3.5 w-3.5" />
-    </span>
-  );
+  const brandMark = <BrandLogo size={28} />;
 
   const renderNavLinks = (onNavigate?: () => void, roomy = false) => (
     <div className="space-y-0.5">

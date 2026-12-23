@@ -25,6 +25,7 @@ import { STUDENT_NAV_ITEMS } from "@/lib/constants";
 import { buildStudentHref, cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { Badge } from "@/components/ui/badge";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { NavDrawer } from "@/components/ui/nav-drawer";
 import { startNavigationProgress } from "@/components/ui/navigation-progress";
 import { GlobalSearchModal } from "@/components/student/global-search";
@@ -217,14 +218,7 @@ export function StudentShell({
     </div>
   );
 
-  const brandMark = (
-    <span
-      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
-      style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
-    >
-      <BookOpen className="h-3.5 w-3.5" />
-    </span>
-  );
+  const brandMark = <BrandLogo size={28} />;
 
   return (
     <div className="min-h-screen">

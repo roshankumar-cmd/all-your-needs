@@ -1,3 +1,7 @@
+<p>
+  <img src="public/logo.svg" width="56" height="56" alt="All Your Needs logo" />
+</p>
+
 # All Your Needs — Academic Hub
 
 **Live Site:** [https://allyourneeds.site](https://allyourneeds.site)

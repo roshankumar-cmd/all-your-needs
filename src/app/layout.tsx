@@ -42,6 +42,21 @@ export const metadata: Metadata = {
     url: SITE_URL,
     siteName: "All Your Needs",
     type: "website",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "All Your Needs — Academic Hub",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "All Your Needs — Academic Hub",
+    description:
+      "Daily class overviews, notes, homework, assignments, syllabus progress, exams, opportunities, and announcements.",
+    images: ["/og-image.png"],
   },
   appleWebApp: {
     capable: true,

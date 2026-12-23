@@ -1,17 +1,66 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" rx="14" fill="#1E3A5F" />
-  <path
-    d="M17 20.5c0-1.4 1.1-2.5 2.5-2.5H28c2.2 0 4 1.8 4 4v24.5c0-1.9-1.6-3.5-3.5-3.5h-9c-1.4 0-2.5-1.1-2.5-2.5v-20z"
-    fill="none"
-    stroke="#FCF9F4"
-    stroke-width="3.2"
-    stroke-linejoin="round"
-  />
-  <path
-    d="M47 20.5c0-1.4-1.1-2.5-2.5-2.5H36c-2.2 0-4 1.8-4 4v24.5c0-1.9 1.6-3.5 3.5-3.5h9c1.4 0 2.5-1.1 2.5-2.5v-20z"
-    fill="none"
-    stroke="#FCF9F4"
-    stroke-width="3.2"
-    stroke-linejoin="round"
-  />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="All Your Needs logo">
+  <defs>
+    <linearGradient id="ayn-navy" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#254874" />
+      <stop offset="100%" stop-color="#162C49" />
+    </linearGradient>
+    <clipPath id="ayn-tile">
+      <rect width="64" height="64" rx="15" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#ayn-tile)">
+    <!-- Deep Oxford Navy archival tile -->
+    <rect width="64" height="64" fill="url(#ayn-navy)" />
+
+    <!-- Subtle inner book-cover border -->
+    <rect
+      x="3.5"
+      y="3.5"
+      width="57"
+      height="57"
+      rx="12"
+      fill="none"
+      stroke="#FCF9F4"
+      stroke-opacity="0.14"
+      stroke-width="1"
+    />
+
+    <!-- Terracotta ribbon bookmark hanging from top edge -->
+    <path d="M44.5 0 H52.5 V18 L48.5 14.4 L44.5 18 Z" fill="#D46B2E" />
+
+    <!-- Subtle spine crease accent -->
+    <path
+      d="M32 22 V47.5"
+      stroke="#FCF9F4"
+      stroke-opacity="0.2"
+      stroke-width="1.25"
+      stroke-linecap="round"
+    />
+
+    <!-- Geometric 'A' open-folio monogram -->
+    <path
+      d="M18.2 44.6 L30.3 17.5 C30.9 16.1 33.1 16.1 33.7 17.5 L45.8 44.6"
+      fill="none"
+      stroke="#FCF9F4"
+      stroke-width="4.6"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+
+    <!-- Open-book curved crossbar (double folio page line) -->
+    <path
+      d="M22.2 37.2 Q32 32.8 41.8 37.2"
+      fill="none"
+      stroke="#FCF9F4"
+      stroke-width="3.6"
+      stroke-linecap="round"
+    />
+    <path
+      d="M16.5 49.6 Q24.5 46.6 32 49.6 Q39.5 46.6 47.5 49.6"
+      fill="none"
+      stroke="#D46B2E"
+      stroke-width="2.5"
+      stroke-linecap="round"
+    />
+  </g>
 </svg>

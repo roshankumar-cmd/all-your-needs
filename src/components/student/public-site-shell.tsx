@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { BookOpen, Home, Info, Lock, Mail, Menu } from "lucide-react";
+import { Home, Info, Lock, Mail, Menu } from "lucide-react";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { NavDrawer } from "@/components/ui/nav-drawer";
 
@@ -22,14 +23,7 @@ export function PublicSiteHeader() {
     setDrawerOpen(false);
   }, [pathname]);
 
-  const brandMark = (
-    <span
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
-      style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
-    >
-      <BookOpen className="h-4 w-4" />
-    </span>
-  );
+  const brandMark = <BrandLogo size={32} />;
 
   return (
     <>
@@ -69,14 +63,7 @@ export function PublicSiteHeader() {
         open={drawerOpen}
         onClose={closeDrawer}
         title="All Your Needs"
-        headerIcon={
-          <span
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
-            style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
-          >
-            <BookOpen className="h-3.5 w-3.5" />
-          </span>
-        }
+        headerIcon={<BrandLogo size={28} />}
         footer={
           <Link
             href="/admin"

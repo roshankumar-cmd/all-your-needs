@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { ArrowLeft, Shield } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { LoginForm } from "@/components/admin/login-form";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 
@@ -26,12 +27,7 @@ export default function AdminLoginPage() {
 
       <main className="flex flex-1 items-center justify-center px-4 py-12">
         <div className="surface-card page-enter w-full max-w-md p-6 sm:p-8">
-          <div
-            className="flex h-10 w-10 items-center justify-center rounded-xl"
-            style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
-          >
-            <Shield className="h-5 w-5" />
-          </div>
+          <BrandLogo size={44} />
           <h1 className="mt-4 text-xl font-semibold tracking-tight">Admin Sign In</h1>
           <p className="mt-1 text-sm" style={{ color: "var(--fg-muted)" }}>
             Main Admin &amp; Sub-Admins only. Students do not need to sign in.
