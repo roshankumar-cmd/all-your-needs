@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans, Newsreader } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import { NavigationProgress } from "@/components/ui/navigation-progress";
 import { PwaRegister } from "@/components/ui/pwa-register";
 import "./globals.css";
@@ -83,6 +84,7 @@ export default function RootLayout({
         <NavigationProgress />
         <PwaRegister />
         {children}
+        <Analytics />
       </body>
     </html>
   );
