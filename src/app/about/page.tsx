@@ -5,6 +5,8 @@ import {
   PublicSiteHeader,
 } from "@/components/student/public-site-shell";
 import { Badge } from "@/components/ui/badge";
+import { ArchitecturalBackground } from "@/components/ui/architectural-background";
+import { TiltCard } from "@/components/ui/tilt-card";
 import { getPublicTeamMembers, getSiteSettings } from "@/lib/queries/site";
 import type { TeamMember } from "@/types/database";
 
@@ -91,8 +93,13 @@ export default async function AboutPage() {
   const others = team.filter((m) => !m.is_creator);
 
   return (
-    <div className="flex min-h-screen flex-col" style={{ backgroundColor: "var(--bg)" }}>
-      <PublicSiteHeader />
+    <div
+      className="relative flex min-h-screen flex-col overflow-x-clip"
+      style={{ backgroundColor: "var(--bg)" }}
+    >
+      <ArchitecturalBackground subtle />
+      <div className="relative z-10 flex min-h-screen flex-col">
+        <PublicSiteHeader />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
         <div className="page-enter">
@@ -122,37 +129,38 @@ export default async function AboutPage() {
               </h2>
               <div className="mt-4 space-y-4">
                 {creators.map((member) => (
-                  <article
-                    key={member.id}
-                    className="surface-card flex flex-col gap-6 p-6 sm:flex-row sm:items-start sm:p-8"
-                  >
-                    <MemberAvatar
-                      member={member}
-                      sizeClass="h-36 w-36 sm:h-44 sm:w-44"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="font-serif text-2xl font-semibold tracking-tight">
-                          {member.full_name}
-                        </h3>
-                        <Badge tone="accent">{member.role_title}</Badge>
-                        {member.branch_label && (
-                          <Badge tone="neutral" className="font-mono">
-                            {member.branch_label}
-                          </Badge>
+                  <TiltCard key={member.id} maxTilt={3} className="rounded-lg">
+                    <article
+                      className="surface-card flex flex-col gap-6 p-6 sm:flex-row sm:items-start sm:p-8"
+                    >
+                      <MemberAvatar
+                        member={member}
+                        sizeClass="h-36 w-36 sm:h-44 sm:w-44"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-serif text-2xl font-semibold tracking-tight">
+                            {member.full_name}
+                          </h3>
+                          <Badge tone="accent">{member.role_title}</Badge>
+                          {member.branch_label && (
+                            <Badge tone="neutral" className="font-mono">
+                              {member.branch_label}
+                            </Badge>
+                          )}
+                        </div>
+                        {member.bio && (
+                          <p
+                            className="mt-3 text-sm leading-relaxed whitespace-pre-line sm:text-[15px]"
+                            style={{ color: "var(--fg-muted)" }}
+                          >
+                            {member.bio}
+                          </p>
                         )}
+                        <MemberSocialLinks member={member} />
                       </div>
-                      {member.bio && (
-                        <p
-                          className="mt-3 text-sm leading-relaxed whitespace-pre-line sm:text-[15px]"
-                          style={{ color: "var(--fg-muted)" }}
-                        >
-                          {member.bio}
-                        </p>
-                      )}
-                      <MemberSocialLinks member={member} />
-                    </div>
-                  </article>
+                    </article>
+                  </TiltCard>
                 ))}
               </div>
             </section>
@@ -166,37 +174,39 @@ export default async function AboutPage() {
               </h2>
               <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {others.map((member) => (
-                  <article key={member.id} className="surface-card flex flex-col p-5">
-                    <MemberAvatar
-                      member={member}
-                      sizeClass="h-44 w-full"
-                    />
-                    <div className="mt-4 flex flex-wrap items-center gap-1.5">
-                      <h3 className="font-serif text-lg font-semibold leading-tight">
-                        {member.full_name}
-                      </h3>
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      <Badge tone="neutral">{member.role_title}</Badge>
-                      {member.branch_label && (
-                        <span
-                          className="font-mono text-[11px]"
+                  <TiltCard key={member.id} maxTilt={4.5} className="h-full rounded-lg">
+                    <article className="surface-card flex h-full flex-col p-5">
+                      <MemberAvatar
+                        member={member}
+                        sizeClass="h-44 w-full"
+                      />
+                      <div className="mt-4 flex flex-wrap items-center gap-1.5">
+                        <h3 className="font-serif text-lg font-semibold leading-tight">
+                          {member.full_name}
+                        </h3>
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <Badge tone="neutral">{member.role_title}</Badge>
+                        {member.branch_label && (
+                          <span
+                            className="font-mono text-[11px]"
+                            style={{ color: "var(--fg-muted)" }}
+                          >
+                            {member.branch_label}
+                          </span>
+                        )}
+                      </div>
+                      {member.bio && (
+                        <p
+                          className="mt-2.5 flex-1 text-xs leading-relaxed whitespace-pre-line"
                           style={{ color: "var(--fg-muted)" }}
                         >
-                          {member.branch_label}
-                        </span>
+                          {member.bio}
+                        </p>
                       )}
-                    </div>
-                    {member.bio && (
-                      <p
-                        className="mt-2.5 flex-1 text-xs leading-relaxed whitespace-pre-line"
-                        style={{ color: "var(--fg-muted)" }}
-                      >
-                        {member.bio}
-                      </p>
-                    )}
-                    <MemberSocialLinks member={member} />
-                  </article>
+                      <MemberSocialLinks member={member} />
+                    </article>
+                  </TiltCard>
                 ))}
               </div>
             </section>
@@ -232,6 +242,7 @@ export default async function AboutPage() {
       </main>
 
       <PublicSiteFooter />
+      </div>
     </div>
   );
 }
