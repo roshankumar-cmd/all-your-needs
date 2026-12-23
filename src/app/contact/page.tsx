@@ -1,9 +1,14 @@
-import { Clock, Globe, Mail, MapPin, Phone } from "lucide-react";
+import { Clock, Globe, MapPin, Phone } from "lucide-react";
 import { ContactForm } from "@/components/student/contact-form";
 import {
   PublicSiteFooter,
   PublicSiteHeader,
 } from "@/components/student/public-site-shell";
+import {
+  GmailLogo,
+  SocialIconLinks,
+  type SocialLinkEntry,
+} from "@/components/ui/social-icons";
 import { getSiteSettings } from "@/lib/queries/site";
 
 export const dynamic = "force-dynamic";
@@ -11,12 +16,23 @@ export const dynamic = "force-dynamic";
 export default async function ContactPage() {
   const settings = await getSiteSettings();
 
-  const socialLinks = [
-    settings.github_url ? { label: "GitHub", href: settings.github_url } : null,
-    settings.linkedin_url ? { label: "LinkedIn", href: settings.linkedin_url } : null,
-    settings.instagram_url ? { label: "Instagram", href: settings.instagram_url } : null,
-    settings.website_url ? { label: "Website", href: settings.website_url } : null,
-  ].filter(Boolean) as { label: string; href: string }[];
+  const socialLinks: SocialLinkEntry[] = [
+    settings.contact_email
+      ? { kind: "email", label: "Send email via Gmail / Mail", href: `mailto:${settings.contact_email}` }
+      : null,
+    settings.github_url
+      ? { kind: "github", label: "GitHub", href: settings.github_url }
+      : null,
+    settings.linkedin_url
+      ? { kind: "linkedin", label: "LinkedIn", href: settings.linkedin_url }
+      : null,
+    settings.instagram_url
+      ? { kind: "instagram", label: "Instagram", href: settings.instagram_url }
+      : null,
+    settings.website_url
+      ? { kind: "website", label: "Website", href: settings.website_url }
+      : null,
+  ].filter(Boolean) as SocialLinkEntry[];
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -47,15 +63,18 @@ export default async function ContactPage() {
                 <div className="space-y-3 text-sm">
                   {settings.contact_email && (
                     <div className="flex items-start gap-3">
-                      <span
-                        className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md"
+                      <a
+                        href={`mailto:${settings.contact_email}`}
+                        aria-label="Send email"
+                        title="Send email"
+                        className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-colors hover:bg-[var(--surface-muted)]"
                         style={{
-                          backgroundColor: "var(--accent-soft)",
-                          color: "var(--accent)",
+                          backgroundColor: "var(--surface)",
+                          borderColor: "var(--border)",
                         }}
                       >
-                        <Mail className="h-4 w-4" />
-                      </span>
+                        <GmailLogo className="h-4.5 w-4.5" />
+                      </a>
                       <div className="min-w-0">
                         <p
                           className="font-mono text-[10px] tracking-wider uppercase"
@@ -157,20 +176,7 @@ export default async function ContactPage() {
                       <Globe className="h-3 w-3" />
                       Links
                     </p>
-                    <div className="flex flex-wrap gap-2">
-                      {socialLinks.map((s) => (
-                        <a
-                          key={s.label}
-                          href={s.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--surface-muted)]"
-                          style={{ borderColor: "var(--border)", color: "var(--fg)" }}
-                        >
-                          {s.label}
-                        </a>
-                      ))}
-                    </div>
+                    <SocialIconLinks links={socialLinks} />
                   </div>
                 )}
               </div>

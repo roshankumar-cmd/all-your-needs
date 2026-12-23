@@ -5,6 +5,7 @@ import {
   PublicSiteHeader,
 } from "@/components/student/public-site-shell";
 import { Badge } from "@/components/ui/badge";
+import { SocialIconLinks, type SocialLinkEntry } from "@/components/ui/social-icons";
 import { getPublicTeamMembers, getSiteSettings } from "@/lib/queries/site";
 import type { TeamMember } from "@/types/database";
 
@@ -20,31 +21,22 @@ function getInitials(name: string): string {
 }
 
 function MemberSocialLinks({ member }: { member: TeamMember }) {
-  const links = [
-    member.email ? { label: "Email", href: `mailto:${member.email}`, external: false } : null,
-    member.github_url ? { label: "GitHub", href: member.github_url, external: true } : null,
-    member.linkedin_url ? { label: "LinkedIn", href: member.linkedin_url, external: true } : null,
-    member.instagram_url ? { label: "Instagram", href: member.instagram_url, external: true } : null,
-  ].filter(Boolean) as { label: string; href: string; external: boolean }[];
+  const links: SocialLinkEntry[] = [
+    member.email
+      ? { kind: "email", label: `Email ${member.full_name}`, href: `mailto:${member.email}` }
+      : null,
+    member.github_url
+      ? { kind: "github", label: `${member.full_name} on GitHub`, href: member.github_url }
+      : null,
+    member.linkedin_url
+      ? { kind: "linkedin", label: `${member.full_name} on LinkedIn`, href: member.linkedin_url }
+      : null,
+    member.instagram_url
+      ? { kind: "instagram", label: `${member.full_name} on Instagram`, href: member.instagram_url }
+      : null,
+  ].filter(Boolean) as SocialLinkEntry[];
 
-  if (links.length === 0) return null;
-
-  return (
-    <div className="mt-4 flex flex-wrap gap-2">
-      {links.map((link) => (
-        <a
-          key={link.label}
-          href={link.href}
-          target={link.external ? "_blank" : undefined}
-          rel={link.external ? "noopener noreferrer" : undefined}
-          className="inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--surface-muted)]"
-          style={{ borderColor: "var(--border)", color: "var(--fg)" }}
-        >
-          {link.label}
-        </a>
-      ))}
-    </div>
-  );
+  return <SocialIconLinks links={links} className="mt-4" />;
 }
 
 function MemberAvatar({
