@@ -227,7 +227,7 @@ export function StudentShell({
   );
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: "var(--bg)" }}>
+    <div className="min-h-screen">
       {ctx.isPreviewMode && (
         <div
           className="border-b px-4 py-2 text-center text-xs"
@@ -245,8 +245,11 @@ export function StudentShell({
       <div className="min-h-screen lg:flex">
         {/* Desktop persistent left sidebar */}
         <aside
-          className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-60 lg:shrink-0 lg:flex-col lg:border-r"
-          style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
+          className="hidden backdrop-blur-md lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-60 lg:shrink-0 lg:flex-col lg:border-r"
+          style={{
+            backgroundColor: "color-mix(in srgb, var(--surface) 88%, transparent)",
+            borderColor: "var(--border)",
+          }}
         >
           <div
             className="flex h-14 items-center border-b px-4"

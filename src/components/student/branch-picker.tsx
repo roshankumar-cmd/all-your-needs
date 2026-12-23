@@ -4,7 +4,6 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, BookOpen, Loader2 } from "lucide-react";
 import { startNavigationProgress } from "@/components/ui/navigation-progress";
-import { TiltCard } from "@/components/ui/tilt-card";
 import { buildStudentHref, cn } from "@/lib/utils";
 import type { Branch, Semester } from "@/types/database";
 
@@ -104,31 +103,37 @@ export function BranchPicker({
           {branches.map((branch) => {
             const active = selectedBranch === branch.code;
             return (
-              <TiltCard key={branch.id} maxTilt={5} className="rounded-xl">
-                <button
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setSelectedBranch(branch.code)}
-                  className={cn(
-                    "flex h-full w-full flex-col items-start rounded-xl border px-4 py-3 text-left transition-all",
-                    active ? "shadow-xs" : "hover:bg-[var(--surface-muted)]"
-                  )}
-                  style={{
-                    borderColor: active ? "var(--accent)" : "var(--border)",
-                    backgroundColor: active ? "var(--accent-soft)" : "var(--surface)",
-                  }}
+              <button
+                key={branch.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelectedBranch(branch.code)}
+                className={cn(
+                  "group relative flex flex-col items-start rounded-xl border px-4 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm",
+                  active ? "shadow-xs" : "hover:bg-[var(--surface-muted)]"
+                )}
+                style={{
+                  borderColor: active ? "var(--accent)" : "var(--border)",
+                  backgroundColor: active ? "var(--accent-soft)" : "var(--surface)",
+                }}
+              >
+                <span
+                  className="flex w-full items-center justify-between font-mono text-sm font-semibold"
+                  style={{ color: active ? "var(--accent)" : "var(--fg)" }}
                 >
-                  <span
-                    className="font-mono text-sm font-semibold"
-                    style={{ color: active ? "var(--accent)" : "var(--fg)" }}
-                  >
-                    {branch.short_label}
-                  </span>
-                  <span className="mt-0.5 line-clamp-1 text-xs" style={{ color: "var(--fg-muted)" }}>
-                    {branch.name}
-                  </span>
-                </button>
-              </TiltCard>
+                  <span>{branch.short_label}</span>
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: "var(--accent)" }}
+                    />
+                  )}
+                </span>
+                <span className="mt-0.5 line-clamp-1 text-xs" style={{ color: "var(--fg-muted)" }}>
+                  {branch.name}
+                </span>
+              </button>
             );
           })}
         </div>
@@ -148,8 +153,8 @@ export function BranchPicker({
                 aria-pressed={active}
                 onClick={() => setSelectedSem(sem.number)}
                 className={cn(
-                  "relative flex flex-col items-center justify-center rounded-lg border py-2.5 text-sm font-medium transition-colors",
-                  active ? "" : "hover:bg-[var(--surface-muted)]"
+                  "relative flex flex-col items-center justify-center rounded-lg border py-2.5 text-sm font-medium transition-all duration-200 hover:-translate-y-0.5",
+                  active ? "shadow-xs" : "hover:bg-[var(--surface-muted)]"
                 )}
                 style={{
                   borderColor: active ? "var(--accent)" : "var(--border)",

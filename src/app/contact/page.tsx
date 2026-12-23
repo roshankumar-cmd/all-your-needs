@@ -4,7 +4,6 @@ import {
   PublicSiteFooter,
   PublicSiteHeader,
 } from "@/components/student/public-site-shell";
-import { ArchitecturalBackground } from "@/components/ui/architectural-background";
 import { getSiteSettings } from "@/lib/queries/site";
 
 export const dynamic = "force-dynamic";
@@ -20,13 +19,8 @@ export default async function ContactPage() {
   ].filter(Boolean) as { label: string; href: string }[];
 
   return (
-    <div
-      className="relative flex min-h-screen flex-col overflow-x-clip"
-      style={{ backgroundColor: "var(--bg)" }}
-    >
-      <ArchitecturalBackground subtle />
-      <div className="relative z-10 flex min-h-screen flex-col">
-        <PublicSiteHeader />
+    <div className="flex min-h-screen flex-col">
+      <PublicSiteHeader />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
         <div className="page-enter">
@@ -190,7 +184,6 @@ export default async function ContactPage() {
       </main>
 
       <PublicSiteFooter />
-      </div>
     </div>
   );
 }

@@ -246,11 +246,14 @@ export function AdminShell({
   );
 
   return (
-    <div className="min-h-screen lg:flex" style={{ backgroundColor: "var(--bg)" }}>
+    <div className="min-h-screen lg:flex">
       {/* Desktop persistent left sidebar */}
       <aside
-        className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:border-r"
-        style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
+        className="hidden backdrop-blur-md lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:border-r"
+        style={{
+          backgroundColor: "color-mix(in srgb, var(--surface) 88%, transparent)",
+          borderColor: "var(--border)",
+        }}
       >
         <div
           className="flex h-14 items-center justify-between border-b px-4"

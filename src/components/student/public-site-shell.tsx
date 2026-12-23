@@ -33,27 +33,35 @@ export function PublicSiteHeader() {
 
   return (
     <>
-      <header className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
-        <Link href="/" className="flex items-center gap-2.5">
-          {brandMark}
-          <span className="text-sm font-semibold tracking-tight">
-            All Your Needs
-          </span>
-        </Link>
+      <header
+        className="sticky top-0 z-30 border-b backdrop-blur-md transition-colors"
+        style={{
+          backgroundColor: "color-mix(in srgb, var(--surface) 84%, transparent)",
+          borderColor: "var(--border)",
+        }}
+      >
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
+          <Link href="/" className="flex items-center gap-2.5">
+            {brandMark}
+            <span className="text-sm font-semibold tracking-tight">
+              All Your Needs
+            </span>
+          </Link>
 
-        <div className="flex items-center gap-2">
-          <ThemeToggle />
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="Open menu"
-            aria-expanded={drawerOpen}
-            aria-haspopup="dialog"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors hover:bg-[var(--surface-muted)]"
-            style={{ borderColor: "var(--border)", color: "var(--fg)" }}
-          >
-            <Menu className="h-4.5 w-4.5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open menu"
+              aria-expanded={drawerOpen}
+              aria-haspopup="dialog"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors hover:bg-[var(--surface-muted)]"
+              style={{ borderColor: "var(--border)", color: "var(--fg)" }}
+            >
+              <Menu className="h-4.5 w-4.5" />
+            </button>
+          </div>
         </div>
       </header>
 

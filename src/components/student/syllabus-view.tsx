@@ -3,7 +3,6 @@
 import { useMemo, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, Circle, Clock, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { TiltCard } from "@/components/ui/tilt-card";
 import { SYLLABUS_STATUS_LABELS } from "@/lib/constants";
 import type { Subject, SyllabusStatus, SyllabusTopic } from "@/types/database";
 
@@ -83,39 +82,38 @@ export function SyllabusView({
             const pct = st.total > 0 ? Math.round((st.completed / st.total) * 100) : 0;
             const active = subjectId === subject.id;
             return (
-              <TiltCard key={subject.id} maxTilt={4.5} className="rounded-lg">
-                <button
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => handleSelectSubjectTile(subject.id)}
-                  className="surface-card h-full w-full p-4 text-left transition-colors hover:bg-[var(--surface-muted)]"
-                  style={{
-                    borderColor: active ? "var(--accent)" : "var(--border)",
-                    backgroundColor: active ? "var(--accent-soft)" : undefined,
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold">{subject.short_name}</span>
-                    <span
-                      className="font-mono text-xs font-semibold"
-                      style={{ color: "var(--accent)" }}
-                    >
-                      {pct}%
-                    </span>
-                  </div>
-                  <p
-                    className="mt-0.5 font-mono text-[11px]"
-                    style={{ color: "var(--fg-muted)" }}
+              <button
+                key={subject.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleSelectSubjectTile(subject.id)}
+                className="surface-card p-4 text-left transition-colors hover:bg-[var(--surface-muted)]"
+                style={{
+                  borderColor: active ? "var(--accent)" : "var(--border)",
+                  backgroundColor: active ? "var(--accent-soft)" : undefined,
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold">{subject.short_name}</span>
+                  <span
+                    className="font-mono text-xs font-semibold"
+                    style={{ color: "var(--accent)" }}
                   >
-                    {st.completed}/{st.total} done · {st.ongoing} ongoing
-                  </p>
-                  <progress
-                    value={pct}
-                    max={100}
-                    className="mt-3 h-2 w-full overflow-hidden rounded-full"
-                  />
-                </button>
-              </TiltCard>
+                    {pct}%
+                  </span>
+                </div>
+                <p
+                  className="mt-0.5 font-mono text-[11px]"
+                  style={{ color: "var(--fg-muted)" }}
+                >
+                  {st.completed}/{st.total} done · {st.ongoing} ongoing
+                </p>
+                <progress
+                  value={pct}
+                  max={100}
+                  className="mt-3 h-2 w-full overflow-hidden rounded-full"
+                />
+              </button>
             );
           })}
         </section>

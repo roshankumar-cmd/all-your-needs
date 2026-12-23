@@ -5,7 +5,7 @@ import {
 
 export default function ContactLoading() {
   return (
-    <div className="flex min-h-screen flex-col" style={{ backgroundColor: "var(--bg)" }}>
+    <div className="flex min-h-screen flex-col">
       <PublicSiteHeader />
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-12" aria-busy="true" aria-label="Loading contact page">
         <div className="space-y-3">

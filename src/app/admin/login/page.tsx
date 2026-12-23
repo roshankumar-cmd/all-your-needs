@@ -11,7 +11,7 @@ export default function AdminLoginPage() {
   const configured = isSupabaseConfigured();
 
   return (
-    <div className="flex min-h-screen flex-col" style={{ backgroundColor: "var(--bg)" }}>
+    <div className="flex min-h-screen flex-col">
       <header className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between px-4 sm:px-6">
         <Link
           href="/"
@@ -25,7 +25,7 @@ export default function AdminLoginPage() {
       </header>
 
       <main className="flex flex-1 items-center justify-center px-4 py-12">
-        <div className="surface-card w-full max-w-md p-6 sm:p-8">
+        <div className="surface-card page-enter w-full max-w-md p-6 sm:p-8">
           <div
             className="flex h-10 w-10 items-center justify-center rounded-xl"
             style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
