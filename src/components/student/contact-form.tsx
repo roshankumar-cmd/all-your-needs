@@ -10,6 +10,7 @@ export function ContactForm() {
   const [batch, setBatch] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
+  const [website, setWebsite] = useState(""); // honeypot anti-spam field
   const [feedback, setFeedback] = useState<{
     ok: boolean;
     message: string;
@@ -26,6 +27,7 @@ export function ContactForm() {
         batch_label: batch,
         subject,
         message,
+        website,
       });
       setFeedback(res);
       if (res.ok) {
@@ -144,6 +146,19 @@ export function ContactForm() {
           onChange={(e) => setMessage(e.target.value)}
           placeholder="Write your question, suggestion, or feedback here..."
           className="field-input resize-y"
+        />
+      </div>
+
+      {/* Invisible anti-spam honeypot field */}
+      <div className="visually-hidden" aria-hidden="true">
+        <label htmlFor="contact-website">Leave this field empty</label>
+        <input
+          id="contact-website"
+          type="text"
+          tabIndex={-1}
+          autoComplete="off"
+          value={website}
+          onChange={(e) => setWebsite(e.target.value)}
         />
       </div>
 

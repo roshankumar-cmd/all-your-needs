@@ -1,10 +1,38 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { z } from "zod";
 import { requireMainAdmin } from "@/lib/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+
+// Lightweight sliding-window rate limiter for public contact submissions
+// (complements Vercel WAF edge rate limiting across regions).
+const CONTACT_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
+const CONTACT_MAX_PER_WINDOW = 5;
+const contactHits = new Map<string, number[]>();
+
+function isContactRateLimited(ipKey: string): boolean {
+  const now = Date.now();
+  const recent = (contactHits.get(ipKey) ?? []).filter(
+    (ts) => now - ts < CONTACT_WINDOW_MS
+  );
+  if (recent.length >= CONTACT_MAX_PER_WINDOW) {
+    contactHits.set(ipKey, recent);
+    return true;
+  }
+  recent.push(now);
+  contactHits.set(ipKey, recent);
+  if (contactHits.size > 2000) {
+    for (const [k, list] of contactHits.entries()) {
+      if (list.every((ts) => now - ts >= CONTACT_WINDOW_MS)) {
+        contactHits.delete(k);
+      }
+    }
+  }
+  return false;
+}
 
 const optionalUrl = z
   .string()
@@ -54,11 +82,32 @@ export async function submitContactMessageAction(input: {
   batch_label?: string;
   subject: string;
   message: string;
+  website?: string;
 }): Promise<{ ok: boolean; message: string }> {
   if (!isSupabaseConfigured()) {
     return {
       ok: false,
-      message: "Contact form is unavailable in Preview Mode.",
+      message: "Contact form is unavailable right now.",
+    };
+  }
+
+  // Silent honeypot trap for automated spam bots
+  if (input.website && input.website.trim().length > 0) {
+    return {
+      ok: true,
+      message: "Message sent! We will get back to you soon.",
+    };
+  }
+
+  const hdrs = await headers();
+  const clientIp =
+    hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    hdrs.get("x-real-ip")?.trim() ||
+    "unknown";
+  if (isContactRateLimited(clientIp)) {
+    return {
+      ok: false,
+      message: "Too many messages sent recently. Please wait a few minutes and try again.",
     };
   }
 

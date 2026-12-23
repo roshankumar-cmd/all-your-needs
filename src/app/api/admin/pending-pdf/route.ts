@@ -9,9 +9,23 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const path = request.nextUrl.searchParams.get("path");
-  if (!path || path.includes("..") || path.startsWith("/")) {
-    return NextResponse.json({ error: "Invalid storage path" }, { status: 400 });
+  const rawPath = request.nextUrl.searchParams.get("path") ?? "";
+  let path = rawPath;
+  try {
+    path = decodeURIComponent(rawPath);
+  } catch {
+    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+  }
+
+  if (
+    !path ||
+    path.length > 300 ||
+    path.includes("..") ||
+    path.includes("\\") ||
+    path.includes("\0") ||
+    path.startsWith("/")
+  ) {
+    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
 
   const isMain = admin.profile.role === "main_admin";
@@ -22,8 +36,8 @@ export async function GET(request: NextRequest) {
 
   if (!isServiceRoleConfigured()) {
     return NextResponse.json(
-      { error: "SUPABASE_SERVICE_ROLE_KEY is required to preview private pending PDFs." },
-      { status: 500 }
+      { error: "Preview service is temporarily unavailable." },
+      { status: 503 }
     );
   }
 
@@ -33,9 +47,8 @@ export async function GET(request: NextRequest) {
     .createSignedUrl(path, 300);
 
   if (error || !data?.signedUrl) {
-    return NextResponse.json({ error: error?.message ?? "Failed to sign URL" }, { status: 404 });
+    return NextResponse.json({ error: "File not found" }, { status: 404 });
   }
 
   return NextResponse.redirect(data.signedUrl);
 }
-
