@@ -199,6 +199,7 @@ export async function updateSiteSettingsAction(input: {
 // (QR images upload directly from browser -> public-docs/site/support/...)
 // ----------------------------------------------------------------------------
 const supportSettingsSchema = z.object({
+  support_enabled: z.boolean().default(true),
   support_account_name: optionalText(120),
   support_upi_id: optionalText(120),
   support_qr_path: optionalText(300),
@@ -206,6 +207,7 @@ const supportSettingsSchema = z.object({
 });
 
 export async function updateSupportSettingsAction(input: {
+  support_enabled: boolean;
   support_account_name?: string;
   support_upi_id?: string;
   support_qr_path?: string | null;
@@ -213,6 +215,7 @@ export async function updateSupportSettingsAction(input: {
 }): Promise<{ ok: boolean; message: string }> {
   await requireMainAdmin();
   const parsed = supportSettingsSchema.safeParse({
+    support_enabled: input.support_enabled,
     support_account_name: input.support_account_name ?? "",
     support_upi_id: input.support_upi_id ?? "",
     support_qr_path: input.support_qr_path ?? "",
@@ -261,9 +264,15 @@ export async function updateSupportSettingsAction(input: {
     await supabase.storage.from("public-docs").remove([existing.support_qr_path]);
   }
 
+  revalidatePath("/", "layout");
   revalidatePath("/support");
   revalidatePath("/admin/site");
-  return { ok: true, message: "Support (UPI) details saved." };
+  return {
+    ok: true,
+    message: fields.support_enabled
+      ? "Support (UPI) details saved and visible on the public site."
+      : "Support (UPI) details saved and hidden from the public site.",
+  };
 }
 
 // ----------------------------------------------------------------------------

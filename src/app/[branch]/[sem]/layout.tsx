@@ -11,6 +11,7 @@ import {
   getStudentContext,
   getSyllabusTopics,
 } from "@/lib/queries/student";
+import { getSupportEnabled } from "@/lib/queries/site";
 import { buildStudentHref, formatShortDate } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -26,17 +27,27 @@ export default async function StudentLayout({
   const ctx = await getStudentContext(branch, sem);
   if (!ctx) notFound();
 
-  const [daily, notes, assignments, opportunities, announcements, syllabus, questions, exams] =
-    await Promise.all([
-      getDailyUpdates(ctx),
-      getClassNotes(ctx),
-      getAssignments(ctx),
-      getOpportunities(ctx),
-      getAnnouncements(ctx),
-      getSyllabusTopics(ctx),
-      getImportantQuestions(ctx),
-      getExams(ctx),
-    ]);
+  const [
+    daily,
+    notes,
+    assignments,
+    opportunities,
+    announcements,
+    syllabus,
+    questions,
+    exams,
+    supportEnabled,
+  ] = await Promise.all([
+    getDailyUpdates(ctx),
+    getClassNotes(ctx),
+    getAssignments(ctx),
+    getOpportunities(ctx),
+    getAnnouncements(ctx),
+    getSyllabusTopics(ctx),
+    getImportantQuestions(ctx),
+    getExams(ctx),
+    getSupportEnabled(),
+  ]);
 
   const basePath = buildStudentHref(ctx.branch.code, ctx.semester.number);
 
@@ -131,7 +142,12 @@ export default async function StudentLayout({
   ];
 
   return (
-    <StudentShell ctx={ctx} searchItems={searchItems} freshByTab={freshByTab}>
+    <StudentShell
+      ctx={ctx}
+      searchItems={searchItems}
+      freshByTab={freshByTab}
+      supportEnabled={supportEnabled}
+    >
       {children}
     </StudentShell>
   );

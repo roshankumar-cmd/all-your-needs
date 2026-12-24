@@ -101,6 +101,9 @@ export function SiteManager({
   const [websiteUrl, setWebsiteUrl] = useState(initialSettings.website_url ?? "");
 
   // Support (UPI) state
+  const [supportEnabled, setSupportEnabled] = useState(
+    initialSettings.support_enabled ?? true
+  );
   const [supportAccountName, setSupportAccountName] = useState(
     initialSettings.support_account_name ?? ""
   );
@@ -203,11 +206,30 @@ export function SiteManager({
     setFeedback(null);
     startTransition(async () => {
       const res = await updateSupportSettingsAction({
+        support_enabled: supportEnabled,
         support_account_name: supportAccountName,
         support_upi_id: supportUpiId,
         support_qr_path: supportQrPath,
         support_qr_url: supportQrUrl,
       });
+      setFeedback(res);
+      if (res.ok) router.refresh();
+    });
+  };
+
+  const toggleSupportEnabled = () => {
+    const next = !supportEnabled;
+    setSupportEnabled(next);
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await updateSupportSettingsAction({
+        support_enabled: next,
+        support_account_name: supportAccountName,
+        support_upi_id: supportUpiId,
+        support_qr_path: supportQrPath,
+        support_qr_url: supportQrUrl,
+      });
+      if (!res.ok) setSupportEnabled(!next);
       setFeedback(res);
       if (res.ok) router.refresh();
     });
@@ -985,11 +1007,55 @@ export function SiteManager({
       {/* TAB 3: Support (UPI QR & ID) */}
       {tab === "support" && (
         <form onSubmit={saveSupportSettings} className="surface-card space-y-5 p-6">
-          <div>
-            <h2 className="text-xl font-semibold">Support (UPI QR &amp; UPI ID)</h2>
-            <p className="mt-0.5 text-xs" style={{ color: "var(--fg-muted)" }}>
-              Shown on the public Support page linked from the left sidebar. Main Admin only.
-            </p>
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-xl font-semibold">Support (UPI QR &amp; UPI ID)</h2>
+                <Badge tone={supportEnabled ? "success" : "neutral"}>
+                  {supportEnabled ? "Visible on site" : "Hidden"}
+                </Badge>
+              </div>
+              <p className="mt-0.5 text-xs" style={{ color: "var(--fg-muted)" }}>
+                Shown on the public Support page linked from the left sidebar. Main Admin only.
+              </p>
+            </div>
+          </div>
+
+          {/* Public visibility toggle */}
+          <div
+            className="flex items-center justify-between gap-4 rounded-lg border px-4 py-3"
+            style={{
+              backgroundColor: "var(--surface-muted)",
+              borderColor: "var(--border)",
+            }}
+          >
+            <div>
+              <p className="text-sm font-medium">Show Support section on public site</p>
+              <p className="text-xs" style={{ color: "var(--fg-muted)" }}>
+                When turned off, Support is hidden from the left sidebar and /support is unavailable.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={supportEnabled}
+              aria-label="Show Support section on public site"
+              disabled={isPending || uploadingQr}
+              onClick={toggleSupportEnabled}
+              className="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:opacity-50"
+              style={{
+                backgroundColor: supportEnabled ? "var(--status-success)" : "var(--border-strong)",
+                borderColor: supportEnabled ? "var(--status-success)" : "var(--border-strong)",
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className="inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform"
+                style={{
+                  transform: supportEnabled ? "translateX(1.375rem)" : "translateX(0.1875rem)",
+                }}
+              />
+            </button>
           </div>
 
           {/* QR Code upload */}

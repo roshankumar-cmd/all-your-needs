@@ -84,7 +84,7 @@ export default async function AboutPage() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <PublicSiteHeader />
+      <PublicSiteHeader supportEnabled={settings.support_enabled} />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
         <div className="page-enter">

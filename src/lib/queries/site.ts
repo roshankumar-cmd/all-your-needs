@@ -15,6 +15,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   linkedin_url: null,
   instagram_url: null,
   website_url: null,
+  support_enabled: true,
   support_account_name: "Roshan Kumar",
   support_upi_id: null,
   support_qr_path: null,
@@ -67,7 +68,12 @@ export async function getSiteSettings(): Promise<SiteSettings> {
     .maybeSingle();
 
   if (!data) return DEFAULT_SITE_SETTINGS;
-  const settings = data as SiteSettings;
+  const raw = data as Partial<SiteSettings>;
+  const settings: SiteSettings = {
+    ...DEFAULT_SITE_SETTINGS,
+    ...raw,
+    support_enabled: raw.support_enabled ?? true,
+  };
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL
     ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/public-docs`
     : null;
@@ -79,6 +85,20 @@ export async function getSiteSettings(): Promise<SiteSettings> {
     };
   }
   return settings;
+}
+
+export async function getSupportEnabled(): Promise<boolean> {
+  if (!isSupabaseConfigured()) return DEFAULT_SITE_SETTINGS.support_enabled;
+
+  const supabase = await createServerSupabaseClient();
+  const { data } = await supabase
+    .from("site_settings")
+    .select("support_enabled")
+    .eq("id", "default")
+    .maybeSingle();
+
+  if (!data || typeof data.support_enabled !== "boolean") return true;
+  return data.support_enabled;
 }
 
 export async function getPublicTeamMembers(): Promise<TeamMember[]> {

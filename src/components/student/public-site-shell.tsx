@@ -15,10 +15,17 @@ const PUBLIC_LINKS = [
   { href: "/support", label: "Support", icon: Heart },
 ] as const;
 
-export function PublicSiteHeader() {
+export function PublicSiteHeader({
+  supportEnabled = false,
+}: {
+  supportEnabled?: boolean;
+} = {}) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  const visibleLinks = supportEnabled
+    ? PUBLIC_LINKS
+    : PUBLIC_LINKS.filter((item) => item.href !== "/support");
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -84,7 +91,7 @@ export function PublicSiteHeader() {
           Menu
         </p>
         <div className="space-y-0.5">
-          {PUBLIC_LINKS.map((item) => {
+          {visibleLinks.map((item) => {
             const Icon = item.icon;
             const active =
               item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);

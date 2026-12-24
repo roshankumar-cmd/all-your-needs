@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import {
   PublicSiteFooter,
   PublicSiteHeader,
@@ -15,10 +16,11 @@ export const metadata: Metadata = {
 
 export default async function SupportPage() {
   const settings = await getSiteSettings();
+  if (!settings.support_enabled) notFound();
 
   return (
     <div className="flex min-h-screen flex-col">
-      <PublicSiteHeader />
+      <PublicSiteHeader supportEnabled={settings.support_enabled} />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
         <div className="page-enter">

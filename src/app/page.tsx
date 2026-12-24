@@ -4,15 +4,17 @@ import {
   PublicSiteHeader,
 } from "@/components/student/public-site-shell";
 import { getDirectoryOverview } from "@/lib/queries/student";
+import { getSupportEnabled } from "@/lib/queries/site";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const { branches, semesters, session, isPreviewMode } = await getDirectoryOverview();
+  const [{ branches, semesters, session, isPreviewMode }, supportEnabled] =
+    await Promise.all([getDirectoryOverview(), getSupportEnabled()]);
 
   return (
     <div className="flex min-h-screen flex-col">
-      <PublicSiteHeader />
+      <PublicSiteHeader supportEnabled={supportEnabled} />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-10 sm:px-6 sm:py-16">
         {isPreviewMode && (
