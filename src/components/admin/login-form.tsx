@@ -1,18 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Eye, EyeOff, Loader2, Lock } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 export function LoginForm({ isConfigured }: { isConfigured: boolean }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const rawNext = searchParams.get("next") || "";
   const nextPath =
     rawNext.startsWith("/admin") &&
     !rawNext.startsWith("//") &&
-    !rawNext.includes("\\")
+    !rawNext.includes("\\") &&
+    rawNext !== "/admin/login"
       ? rawNext
       : "/admin";
 
@@ -44,7 +44,9 @@ export function LoginForm({ isConfigured }: { isConfigured: boolean }) {
         return;
       }
 
-      router.replace(nextPath);
+      // Hard navigation bypasses Next.js's client Router Cache (which can cache
+      // a pre-login /admin -> /admin/login redirect) in a single server request.
+      window.location.assign(nextPath);
     } catch (err: any) {
       setError(err?.message ?? "Could not sign in.");
       setLoading(false);
