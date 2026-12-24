@@ -6,6 +6,8 @@ import {
   ArrowDown,
   ArrowUp,
   Bookmark,
+  BookOpenCheck,
+  Calendar,
   GripVertical,
   ListPlus,
   Loader2,
@@ -112,13 +114,29 @@ export function ContentManager({
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
+  const [notesTab, setNotesTab] = useState<"daily" | "chapters">("daily");
   const [bulkOpen, setBulkOpen] = useState(false);
 
   useEffect(() => {
     setOrderedItems(items);
   }, [items]);
 
-  const canReorder = isMain && entityType !== "syllabus_topics" && orderedItems.length > 1;
+  const dailyNoteItems =
+    entityType === "class_notes"
+      ? orderedItems.filter((entry) => !entry.is_chapter_complete)
+      : [];
+  const chapterNoteItems =
+    entityType === "class_notes"
+      ? orderedItems.filter((entry) => Boolean(entry.is_chapter_complete))
+      : [];
+  const visibleItems =
+    entityType === "class_notes"
+      ? notesTab === "chapters"
+        ? chapterNoteItems
+        : dailyNoteItems
+      : orderedItems;
+
+  const canReorder = isMain && entityType !== "syllabus_topics" && visibleItems.length > 1;
 
   const commitReorder = async (nextItems: any[]) => {
     const previousItems = orderedItems;
@@ -145,25 +163,37 @@ export function ContentManager({
     }
   };
 
+  const applyVisibleOrder = (nextVisible: any[]) => {
+    if (entityType !== "class_notes") {
+      void commitReorder(nextVisible);
+      return;
+    }
+    const combined =
+      notesTab === "chapters"
+        ? [...dailyNoteItems, ...nextVisible]
+        : [...nextVisible, ...chapterNoteItems];
+    void commitReorder(combined);
+  };
+
   const moveItemByIds = (sourceId: string, targetId: string) => {
     if (reordering || sourceId === targetId) return;
-    const fromIdx = orderedItems.findIndex((entry) => entry.id === sourceId);
-    const toIdx = orderedItems.findIndex((entry) => entry.id === targetId);
+    const fromIdx = visibleItems.findIndex((entry) => entry.id === sourceId);
+    const toIdx = visibleItems.findIndex((entry) => entry.id === targetId);
     if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
-    const next = [...orderedItems];
+    const next = [...visibleItems];
     const [moved] = next.splice(fromIdx, 1);
     next.splice(toIdx, 0, moved);
-    void commitReorder(next);
+    applyVisibleOrder(next);
   };
 
   const moveItemByDelta = (index: number, delta: -1 | 1) => {
     if (reordering) return;
     const targetIdx = index + delta;
-    if (targetIdx < 0 || targetIdx >= orderedItems.length) return;
-    const next = [...orderedItems];
+    if (targetIdx < 0 || targetIdx >= visibleItems.length) return;
+    const next = [...visibleItems];
     const [moved] = next.splice(index, 1);
     next.splice(targetIdx, 0, moved);
-    void commitReorder(next);
+    applyVisibleOrder(next);
   };
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkState, setBulkState] = useState<{
@@ -257,7 +287,11 @@ export function ContentManager({
       .join(" · ");
   };
 
-  const openCreate = () => {
+  const openCreate = (presetChapterComplete?: boolean) => {
+    const isChapterMode =
+      entityType === "class_notes"
+        ? (presetChapterComplete ?? notesTab === "chapters")
+        : false;
     setEditingItem(null);
     setUploadedFiles([]);
     setRemovedDocIds([]);
@@ -282,7 +316,7 @@ export function ContentManager({
       priority: "important",
       is_pinned: false,
       is_professor_marked: false,
-      is_chapter_complete: false,
+      is_chapter_complete: isChapterMode,
       chapter_status: "ongoing",
     });
     setModalOpen(true);
@@ -447,12 +481,76 @@ export function ContentManager({
               Bulk Add
             </button>
           )}
-          <button type="button" onClick={openCreate} className="btn-primary">
+          <button type="button" onClick={() => openCreate()} className="btn-primary">
             <Plus className="h-4 w-4" />
-            Add New
+            {entityType === "class_notes"
+              ? notesTab === "chapters"
+                ? "Add Complete Notes"
+                : "Add Daily Note"
+              : "Add New"}
           </button>
         </div>
       </div>
+
+      {entityType === "class_notes" && (
+        <div
+          role="tablist"
+          aria-label="Class Notes section"
+          className="inline-flex max-w-full flex-wrap rounded-lg border p-1"
+          style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={notesTab === "daily"}
+            onClick={() => setNotesTab("daily")}
+            className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+            style={{
+              backgroundColor: notesTab === "daily" ? "var(--surface)" : "transparent",
+              color: notesTab === "daily" ? "var(--accent)" : "var(--fg-muted)",
+              boxShadow: notesTab === "daily" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+            }}
+          >
+            <Calendar className="h-3.5 w-3.5" />
+            Today&apos;s / Daily Notes
+            <span
+              className="rounded-full px-1.5 py-0.5 font-mono text-[10px]"
+              style={{
+                backgroundColor:
+                  notesTab === "daily" ? "var(--accent-soft)" : "var(--surface)",
+                color: notesTab === "daily" ? "var(--accent)" : "var(--fg-muted)",
+              }}
+            >
+              {dailyNoteItems.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={notesTab === "chapters"}
+            onClick={() => setNotesTab("chapters")}
+            className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+            style={{
+              backgroundColor: notesTab === "chapters" ? "var(--surface)" : "transparent",
+              color: notesTab === "chapters" ? "var(--accent)" : "var(--fg-muted)",
+              boxShadow: notesTab === "chapters" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+            }}
+          >
+            <BookOpenCheck className="h-3.5 w-3.5" />
+            Complete Chapter Notes
+            <span
+              className="rounded-full px-1.5 py-0.5 font-mono text-[10px]"
+              style={{
+                backgroundColor:
+                  notesTab === "chapters" ? "var(--accent-soft)" : "var(--surface)",
+                color: notesTab === "chapters" ? "var(--accent)" : "var(--fg-muted)",
+              }}
+            >
+              {chapterNoteItems.length}
+            </span>
+          </button>
+        </div>
+      )}
 
       {feedback && (
         <div
@@ -484,16 +582,26 @@ export function ContentManager({
         </div>
       )}
 
-      {orderedItems.length === 0 ? (
+      {visibleItems.length === 0 ? (
         <div className="surface-card px-6 py-12 text-center">
-          <p className="text-sm font-medium">No entries yet.</p>
+          <p className="text-sm font-medium">
+            {entityType === "class_notes"
+              ? notesTab === "chapters"
+                ? "No complete chapter notes yet."
+                : "No daily lecture notes yet."
+              : "No entries yet."}
+          </p>
           <p className="mt-1 text-xs" style={{ color: "var(--fg-muted)" }}>
-            Click &ldquo;Add New&rdquo; to create the first entry.
+            {entityType === "class_notes"
+              ? notesTab === "chapters"
+                ? "Click \"Add Complete Notes\" to upload a compiled PDF for an ongoing or completed chapter."
+                : "Click \"Add Daily Note\" to post today's lecture notes."
+              : "Click \"Add New\" to create the first entry."}
           </p>
         </div>
       ) : (
         <div className="surface-card divide-y" style={{ borderColor: "var(--border)" }}>
-          {orderedItems.map((item, idx) => {
+          {visibleItems.map((item, idx) => {
             const isDragging = draggedId === item.id;
             const isDropTarget = dragOverId === item.id && draggedId !== null && draggedId !== item.id;
             return (
@@ -673,7 +781,7 @@ export function ContentManager({
                     </button>
                     <button
                       type="button"
-                      disabled={reordering || idx === orderedItems.length - 1}
+                      disabled={reordering || idx === visibleItems.length - 1}
                       onClick={() => moveItemByDelta(idx, 1)}
                       aria-label={`Move ${getItemTitle(entityType, item)} down`}
                       title="Move down"
@@ -762,7 +870,13 @@ export function ContentManager({
       <ModalDialog
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={`${editingItem ? (isMain ? "Edit" : "Propose Edit —") : "New"} ${ENTITY_LABELS[entityType]}`}
+        title={`${editingItem ? (isMain ? "Edit" : "Propose Edit —") : "New"} ${
+          entityType === "class_notes"
+            ? formState.is_chapter_complete
+              ? "Complete Chapter Notes"
+              : "Daily Lecture Note"
+            : ENTITY_LABELS[entityType]
+        }`}
         description={
           isMain
             ? "Publish immediately to the student site."
@@ -972,64 +1086,28 @@ export function ContentManager({
 
           {entityType === "class_notes" && (
             <>
-              <div
-                className="rounded-lg border p-3"
-                style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
-              >
-                <p className="mb-2 text-xs font-medium">Note Type</p>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={!formState.is_chapter_complete}
-                    onClick={() => updateField("is_chapter_complete", false)}
-                    className="rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors"
-                    style={{
-                      backgroundColor: !formState.is_chapter_complete ? "var(--surface)" : "transparent",
-                      borderColor: !formState.is_chapter_complete ? "var(--accent)" : "var(--border)",
-                      color: !formState.is_chapter_complete ? "var(--accent)" : "var(--fg-muted)",
-                    }}
+              {formState.is_chapter_complete && (
+                <div
+                  className="rounded-lg border p-3"
+                  style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+                >
+                  <label htmlFor="f-chapter-status" className="mb-1 block text-xs font-medium">
+                    Chapter Status *
+                  </label>
+                  <select
+                    id="f-chapter-status"
+                    value={formState.chapter_status ?? "ongoing"}
+                    onChange={(e) => updateField("chapter_status", e.target.value)}
+                    className="field-input"
                   >
-                    Daily Lecture Note
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={Boolean(formState.is_chapter_complete)}
-                    onClick={() => {
-                      updateField("is_chapter_complete", true);
-                      if (!formState.chapter_status) updateField("chapter_status", "ongoing");
-                      if (!formState.unit_number) updateField("unit_number", 1);
-                    }}
-                    className="rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors"
-                    style={{
-                      backgroundColor: formState.is_chapter_complete ? "var(--surface)" : "transparent",
-                      borderColor: formState.is_chapter_complete ? "var(--accent)" : "var(--border)",
-                      color: formState.is_chapter_complete ? "var(--accent)" : "var(--fg-muted)",
-                    }}
-                  >
-                    Complete Chapter Notes
-                  </button>
+                    <option value="ongoing">Ongoing (Complete notes till date)</option>
+                    <option value="completed">Completed (Full chapter notes)</option>
+                  </select>
+                  <p className="mt-1 text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                    Attach the compiled chapter PDF below. You can replace the PDF anytime as new lectures are added.
+                  </p>
                 </div>
-
-                {formState.is_chapter_complete && (
-                  <div className="mt-3">
-                    <label htmlFor="f-chapter-status" className="mb-1 block text-xs font-medium">
-                      Chapter Status *
-                    </label>
-                    <select
-                      id="f-chapter-status"
-                      value={formState.chapter_status ?? "ongoing"}
-                      onChange={(e) => updateField("chapter_status", e.target.value)}
-                      className="field-input"
-                    >
-                      <option value="ongoing">Ongoing (Complete notes till date)</option>
-                      <option value="completed">Completed (Full chapter notes)</option>
-                    </select>
-                    <p className="mt-1 text-[11px]" style={{ color: "var(--fg-muted)" }}>
-                      Attach the compiled chapter PDF below. You can replace the PDF anytime as new lectures are added.
-                    </p>
-                  </div>
-                )}
-              </div>
+              )}
 
               <div>
                 <label htmlFor="f-title" className="mb-1 block text-xs font-medium">
