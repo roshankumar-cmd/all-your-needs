@@ -12,7 +12,7 @@ export function UpdateNote({
 
   return (
     <p
-      className={`flex items-start gap-2 rounded-lg border text-xs leading-relaxed ${
+      className={`flex min-w-0 items-start gap-2 rounded-lg border text-xs leading-relaxed ${
         compact ? "mt-2 px-2.5 py-1.5" : "mt-3 px-3 py-2"
       }`}
       style={{
@@ -25,7 +25,7 @@ export function UpdateNote({
         className="mt-0.5 h-3.5 w-3.5 shrink-0"
         style={{ color: "var(--accent)" }}
       />
-      <span className="min-w-0 whitespace-pre-wrap">
+      <span className="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
         <strong style={{ color: "var(--accent)" }}>Update note:</strong>{" "}
         {text}
       </span>

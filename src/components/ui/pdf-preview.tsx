@@ -107,21 +107,23 @@ export function AttachmentList({
             return (
               <div
                 key={doc.id}
-                className="inline-flex max-w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs"
+                className="flex w-full min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs sm:inline-flex sm:w-auto sm:gap-2"
                 style={{
                   backgroundColor: "var(--surface-muted)",
                   borderColor: "var(--border)",
                 }}
               >
                 <FileText className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
-                <span className="max-w-[180px] truncate font-medium">{doc.file_name}</span>
-                <span className="font-mono text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                <span className="min-w-0 flex-1 truncate font-medium sm:max-w-[180px] sm:flex-initial">
+                  {doc.file_name}
+                </span>
+                <span className="shrink-0 font-mono text-[11px]" style={{ color: "var(--fg-muted)" }}>
                   {formatFileSize(doc.size_bytes)}
                 </span>
                 <button
                   type="button"
                   onClick={() => setActiveDoc(doc)}
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium transition-colors hover:bg-[var(--surface)]"
+                  className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium transition-colors hover:bg-[var(--surface)]"
                   style={{ color: "var(--accent)" }}
                 >
                   <Eye className="h-3 w-3" />
@@ -133,7 +135,7 @@ export function AttachmentList({
                   rel="noopener noreferrer"
                   aria-label={`Open ${doc.file_name} in new tab`}
                   title="Open in new tab"
-                  className="rounded p-1 transition-colors hover:bg-[var(--surface)]"
+                  className="shrink-0 rounded p-1 transition-colors hover:bg-[var(--surface)]"
                   style={{ color: "var(--fg-muted)" }}
                 >
                   <ExternalLink className="h-3 w-3" />
@@ -143,7 +145,7 @@ export function AttachmentList({
                   download={doc.file_name}
                   aria-label={`Download ${doc.file_name}`}
                   title="Download PDF"
-                  className="rounded p-1 transition-colors hover:bg-[var(--surface)]"
+                  className="shrink-0 rounded p-1 transition-colors hover:bg-[var(--surface)]"
                   style={{ color: "var(--accent)" }}
                 >
                   <Download className="h-3 w-3" />

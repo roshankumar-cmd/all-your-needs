@@ -35,10 +35,10 @@ function ExpandableText({ text }: { text: string }) {
   }, [text, expanded]);
 
   return (
-    <div>
+    <div className="min-w-0">
       <p
         ref={textRef}
-        className={`mt-2 whitespace-pre-wrap text-sm leading-relaxed ${
+        className={`mt-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-sm leading-relaxed ${
           expanded ? "" : "line-clamp-3"
         }`}
       >
@@ -146,7 +146,7 @@ export function AssignmentsView({
           </p>
         </div>
       ) : (
-        <div key={`${statusFilter}-${subjectId}`} className="page-enter grid gap-5">
+        <div key={`${statusFilter}-${subjectId}`} className="page-enter grid min-w-0 grid-cols-1 gap-5">
           {filtered.map((a) => {
             const due = getDueMeta(a.due_at);
             const dueTone =
@@ -159,7 +159,7 @@ export function AssignmentsView({
                     : "accent";
 
             return (
-              <article key={a.id} className="surface-card p-5 sm:p-6">
+              <article key={a.id} className="surface-card min-w-0 overflow-hidden p-4 sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -177,7 +177,7 @@ export function AssignmentsView({
                         </Badge>
                       )}
                     </div>
-                    <h2 className="mt-2.5 text-lg font-semibold tracking-tight">
+                    <h2 className="mt-2.5 break-words [overflow-wrap:anywhere] text-lg font-semibold tracking-tight">
                       {a.title}
                     </h2>
                     <p className="mt-0.5 text-xs" style={{ color: "var(--fg-muted)" }}>
@@ -189,9 +189,9 @@ export function AssignmentsView({
                   </div>
                 </div>
 
-                <div className="mt-5 grid items-start gap-4 md:grid-cols-2">
+                <div className="mt-5 grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-2">
                   <div
-                    className="rounded-xl border p-4"
+                    className="min-w-0 overflow-hidden rounded-xl border p-3.5 sm:p-4"
                     style={{
                       backgroundColor: "var(--surface-muted)",
                       borderColor: "var(--border)",
@@ -201,7 +201,7 @@ export function AssignmentsView({
                       className="flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase"
                       style={{ color: "var(--fg-muted)" }}
                     >
-                      <Info className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+                      <Info className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
                       Professor&apos;s Instructions
                     </h3>
                     <ExpandableText
@@ -210,7 +210,7 @@ export function AssignmentsView({
                   </div>
 
                   <div
-                    className="rounded-xl border p-4"
+                    className="min-w-0 overflow-hidden rounded-xl border p-3.5 sm:p-4"
                     style={{
                       backgroundColor: "var(--accent-soft)",
                       borderColor: "var(--accent-border)",
@@ -220,7 +220,7 @@ export function AssignmentsView({
                       className="flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase"
                       style={{ color: "var(--accent)" }}
                     >
-                      <ClipboardList className="h-3.5 w-3.5" />
+                      <ClipboardList className="h-3.5 w-3.5 shrink-0" />
                       How to Make It
                     </h3>
                     <ExpandableText
