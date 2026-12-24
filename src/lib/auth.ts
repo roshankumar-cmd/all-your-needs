@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -10,7 +11,7 @@ export interface AuthenticatedAdmin {
   scopes: AdminScope[];
 }
 
-export async function getCurrentAdmin(): Promise<AuthenticatedAdmin | null> {
+export const getCurrentAdmin = cache(async (): Promise<AuthenticatedAdmin | null> => {
   if (!isSupabaseConfigured()) return null;
 
   const supabase = await createServerSupabaseClient();
@@ -20,27 +21,39 @@ export async function getCurrentAdmin(): Promise<AuthenticatedAdmin | null> {
 
   if (!user) return null;
 
-  const { data: profile } = await supabase
-    .from("admin_profiles")
-    .select("*")
-    .eq("user_id", user.id)
-    .eq("is_active", true)
-    .maybeSingle();
+  const [{ data: profile }, { data: scopes }] = await Promise.all([
+    supabase
+      .from("admin_profiles")
+      .select("*")
+      .eq("user_id", user.id)
+      .eq("is_active", true)
+      .maybeSingle(),
+    supabase
+      .from("admin_scopes")
+      .select("*")
+      .eq("user_id", user.id),
+  ]);
 
   if (!profile) return null;
 
-  const { data: scopes } = await supabase
-    .from("admin_scopes")
-    .select("*, branch:branches(*), semester:semesters(*), subject:subjects(*)")
-    .eq("user_id", user.id);
+  const isUnrestricted = profile.role === "main_admin" || profile.has_all_access;
 
   return {
     userId: user.id,
     email: profile.email,
     profile: profile as AdminProfile,
-    scopes: (scopes ?? []) as AdminScope[],
+    scopes: isUnrestricted ? [] : ((scopes ?? []) as AdminScope[]),
   };
-}
+});
+
+export const getPendingApprovalsCount = cache(async (): Promise<number> => {
+  const supabase = await createServerSupabaseClient();
+  const { count } = await supabase
+    .from("pending_edits")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "pending");
+  return count ?? 0;
+});
 
 export async function requireAdmin(): Promise<AuthenticatedAdmin> {
   const admin = await getCurrentAdmin();

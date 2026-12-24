@@ -9,6 +9,30 @@ export async function updateSession(request: NextRequest) {
     return supabaseResponse;
   }
 
+  const pathname = request.nextUrl.pathname;
+  const isLoginRoute = pathname === "/admin/login";
+
+  // Login page doesn't require an auth check (avoids wasted round-trips and
+  // prevents redirect loops if a deactivated account holds an auth cookie).
+  if (isLoginRoute) {
+    return supabaseResponse;
+  }
+
+  const hasAuthCookie = request.cookies
+    .getAll()
+    .some((cookie) => cookie.name.startsWith("sb-"));
+
+  // Skip Supabase network round-trip when there is no session cookie.
+  if (!hasAuthCookie) {
+    if (pathname.startsWith("/admin")) {
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = "/admin/login";
+      loginUrl.searchParams.set("next", pathname);
+      return NextResponse.redirect(loginUrl);
+    }
+    return supabaseResponse;
+  }
+
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -35,8 +59,7 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const pathname = request.nextUrl.pathname;
-  if (pathname.startsWith("/admin") && pathname !== "/admin/login" && !user) {
+  if (pathname.startsWith("/admin") && !user) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/admin/login";
     loginUrl.searchParams.set("next", pathname);

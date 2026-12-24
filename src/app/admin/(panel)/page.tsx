@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, CheckSquare, FolderKanban, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { requireAdmin } from "@/lib/auth";
+import { getPendingApprovalsCount, requireAdmin } from "@/lib/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { ENTITY_LABELS } from "@/lib/constants";
 import { formatShortDate } from "@/lib/utils";
@@ -19,18 +19,21 @@ export default async function AdminDashboardPage() {
     { count: assignCount },
     { count: qCount },
     { count: examCount },
-    { count: pendingCount },
+    pendingCount,
     { data: recentLogs },
   ] = await Promise.all([
     supabase.from("class_notes").select("id", { count: "exact", head: true }),
     supabase.from("assignments").select("id", { count: "exact", head: true }),
     supabase.from("important_questions").select("id", { count: "exact", head: true }),
     supabase.from("exams").select("id", { count: "exact", head: true }),
-    supabase
-      .from("pending_edits")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "pending")
-      .match(isMain ? {} : { submitted_by: admin.userId }),
+    isMain
+      ? getPendingApprovalsCount()
+      : supabase
+          .from("pending_edits")
+          .select("id", { count: "exact", head: true })
+          .eq("status", "pending")
+          .eq("submitted_by", admin.userId)
+          .then((res) => res.count ?? 0),
     isMain
       ? supabase
           .from("audit_logs")

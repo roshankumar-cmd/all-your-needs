@@ -40,14 +40,13 @@ export function LoginForm({ isConfigured }: { isConfigured: boolean }) {
 
       if (signInErr) {
         setError(signInErr.message);
+        setLoading(false);
         return;
       }
 
-      router.push(nextPath);
-      router.refresh();
+      router.replace(nextPath);
     } catch (err: any) {
       setError(err?.message ?? "Could not sign in.");
-    } finally {
       setLoading(false);
     }
   };
