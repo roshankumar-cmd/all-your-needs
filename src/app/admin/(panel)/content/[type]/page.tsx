@@ -50,18 +50,22 @@ export default async function AdminContentPage({
     supabase.from("semesters").select("*").order("number"),
     supabase.from("academic_sessions").select("*").order("is_current", { ascending: false }),
     supabase.from("subjects").select("*").order("code"),
-    supabase
-      .from(entityType)
-      .select(
-        entityType === "opportunities" || entityType === "announcements"
-          ? "*, branch:branches(*), semester:semesters(*)"
-          : "*, subject:subjects(*), branch:branches(*), semester:semesters(*)"
-      )
-      .order(
-        entityType === "syllabus_topics" ? "unit_number" : "created_at",
-        { ascending: entityType === "syllabus_topics" }
-      )
-      .limit(entityType === "syllabus_topics" ? 500 : 100),
+    entityType === "syllabus_topics"
+      ? supabase
+          .from(entityType)
+          .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)")
+          .order("unit_number", { ascending: true })
+          .limit(500)
+      : supabase
+          .from(entityType)
+          .select(
+            entityType === "opportunities" || entityType === "announcements"
+              ? "*, branch:branches(*), semester:semesters(*)"
+              : "*, subject:subjects(*), branch:branches(*), semester:semesters(*)"
+          )
+          .order("sort_order", { ascending: true, nullsFirst: true })
+          .order("created_at", { ascending: false })
+          .limit(100),
   ]);
 
   let hydratedItems = (items ?? []) as any[];

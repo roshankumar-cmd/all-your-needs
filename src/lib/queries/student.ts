@@ -168,6 +168,7 @@ export async function getDailyUpdates(ctx: StudentContextData): Promise<DailyUpd
     .eq("semester_id", ctx.semester.id)
     .in("subject_id", subjectIds)
     .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
+    .order("sort_order", { ascending: true, nullsFirst: true })
     .order("update_date", { ascending: false })
     .order("created_at", { ascending: false });
 
@@ -189,6 +190,7 @@ export async function getClassNotes(ctx: StudentContextData): Promise<ClassNote[
     .eq("semester_id", ctx.semester.id)
     .in("subject_id", subjectIds)
     .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
+    .order("sort_order", { ascending: true, nullsFirst: true })
     .order("topic_date", { ascending: false })
     .order("created_at", { ascending: false });
 
@@ -210,6 +212,7 @@ export async function getAssignments(ctx: StudentContextData): Promise<Assignmen
     .eq("semester_id", ctx.semester.id)
     .in("subject_id", subjectIds)
     .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
+    .order("sort_order", { ascending: true, nullsFirst: true })
     .order("created_at", { ascending: false });
 
   return attachDocuments("assignments", (data ?? []) as Assignment[]);
@@ -253,6 +256,7 @@ export async function getImportantQuestions(
     .eq("semester_id", ctx.semester.id)
     .in("subject_id", subjectIds)
     .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
+    .order("sort_order", { ascending: true, nullsFirst: true })
     .order("is_professor_marked", { ascending: false })
     .order("unit_number", { ascending: true, nullsFirst: false })
     .order("created_at", { ascending: false });
@@ -275,6 +279,7 @@ export async function getExams(ctx: StudentContextData): Promise<Exam[]> {
     .eq("semester_id", ctx.semester.id)
     .in("subject_id", subjectIds)
     .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
+    .order("sort_order", { ascending: true, nullsFirst: true })
     .order("exam_date", { ascending: true });
 
   return attachDocuments("exams", (data ?? []) as Exam[]);
@@ -292,6 +297,7 @@ export async function getOpportunities(ctx: StudentContextData): Promise<Opportu
     .eq("session_id", ctx.session.id)
     .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
     .or(`semester_id.is.null,semester_id.eq.${ctx.semester.id}`)
+    .order("sort_order", { ascending: true, nullsFirst: true })
     .order("registration_deadline", { ascending: true, nullsFirst: false })
     .order("event_start_date", { ascending: true, nullsFirst: false });
 
@@ -311,6 +317,7 @@ export async function getAnnouncements(ctx: StudentContextData): Promise<Announc
     .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
     .or(`semester_id.is.null,semester_id.eq.${ctx.semester.id}`)
     .order("is_pinned", { ascending: false })
+    .order("sort_order", { ascending: true, nullsFirst: true })
     .order("announcement_date", { ascending: false })
     .order("created_at", { ascending: false });
 

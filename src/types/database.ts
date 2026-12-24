@@ -108,6 +108,7 @@ export interface DailyUpdate {
   homework_text: string | null;
   homework_due_date: string | null;
   highlights: string | null;
+  sort_order?: number | null;
   update_note?: string | null;
   subject?: Subject;
   documents?: DocumentAttachment[];
@@ -127,6 +128,7 @@ export interface ClassNote {
   summary: string | null;
   content_markdown: string | null;
   unit_number: number | null;
+  sort_order?: number | null;
   update_note?: string | null;
   subject?: Subject;
   documents?: DocumentAttachment[];
@@ -147,6 +149,7 @@ export interface Assignment {
   how_to_make: string | null;
   submission_mode: string | null;
   max_marks: number | null;
+  sort_order?: number | null;
   update_note?: string | null;
   subject?: Subject;
   documents?: DocumentAttachment[];
@@ -186,6 +189,7 @@ export interface ImportantQuestion {
   marks: string | null;
   is_professor_marked: boolean;
   professor_note: string | null;
+  sort_order?: number | null;
   update_note?: string | null;
   subject?: Subject;
   documents?: DocumentAttachment[];
@@ -208,6 +212,7 @@ export interface Exam {
   room: string | null;
   syllabus_scope: string | null;
   instructions: string | null;
+  sort_order?: number | null;
   update_note?: string | null;
   subject?: Subject;
   documents?: DocumentAttachment[];
@@ -239,6 +244,7 @@ export interface Opportunity {
   details: string | null;
   registration_url: string | null;
   external_links: ExternalLink[];
+  sort_order?: number | null;
   update_note?: string | null;
   branch?: Branch | null;
   semester?: Semester | null;
@@ -255,6 +261,7 @@ export interface Announcement {
   branch_ids?: string[] | null;
   title: string;
   body: string;
+  sort_order?: number | null;
   update_note?: string | null;
   priority: AnnouncementPriority;
   is_pinned: boolean;

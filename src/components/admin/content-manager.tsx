@@ -1,8 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bookmark, ListPlus, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Bookmark,
+  GripVertical,
+  ListPlus,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { ModalDialog } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { PdfUploader } from "@/components/admin/pdf-uploader";
@@ -10,6 +20,7 @@ import {
   bulkCreateSyllabusTopicsAction,
   deleteOrRequestDeleteAction,
   quickUpdateSyllabusStatusAction,
+  reorderContentItemsAction,
   saveContentAction,
 } from "@/lib/actions/admin";
 import {
@@ -97,7 +108,63 @@ export function ContentManager({
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [orderedItems, setOrderedItems] = useState<any[]>(items);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
+
+  useEffect(() => {
+    setOrderedItems(items);
+  }, [items]);
+
+  const canReorder = isMain && entityType !== "syllabus_topics" && orderedItems.length > 1;
+
+  const commitReorder = async (nextItems: any[]) => {
+    const previousItems = orderedItems;
+    setOrderedItems(nextItems);
+    setReordering(true);
+    setFeedback(null);
+    try {
+      const res = await reorderContentItemsAction({
+        entityType,
+        orderedIds: nextItems.map((entry) => entry.id),
+      });
+      if (!res.ok) {
+        setOrderedItems(previousItems);
+        setFeedback({ tone: "danger", text: res.message });
+        return;
+      }
+      setFeedback({ tone: "success", text: res.message });
+      router.refresh();
+    } catch {
+      setOrderedItems(previousItems);
+      setFeedback({ tone: "danger", text: "Could not save the new order." });
+    } finally {
+      setReordering(false);
+    }
+  };
+
+  const moveItemByIds = (sourceId: string, targetId: string) => {
+    if (reordering || sourceId === targetId) return;
+    const fromIdx = orderedItems.findIndex((entry) => entry.id === sourceId);
+    const toIdx = orderedItems.findIndex((entry) => entry.id === targetId);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+    const next = [...orderedItems];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    void commitReorder(next);
+  };
+
+  const moveItemByDelta = (index: number, delta: -1 | 1) => {
+    if (reordering) return;
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= orderedItems.length) return;
+    const next = [...orderedItems];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIdx, 0, moved);
+    void commitReorder(next);
+  };
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkState, setBulkState] = useState<{
     session_id: string;
@@ -358,7 +425,9 @@ export function ContentManager({
           </h1>
           <p className="mt-1 text-sm" style={{ color: "var(--fg-muted)" }}>
             {isMain
-              ? "Changes you publish go live immediately for students."
+              ? canReorder
+                ? "Changes go live immediately. Drag any tile (or use the arrows) to change its display order."
+                : "Changes you publish go live immediately for students."
               : "Your edits stay safely queued in Pending Approvals until Main Admin approves them."}
           </p>
         </div>
@@ -400,7 +469,18 @@ export function ContentManager({
         </div>
       )}
 
-      {items.length === 0 ? (
+      {reordering && (
+        <div
+          role="status"
+          className="inline-flex items-center gap-2 text-xs font-medium"
+          style={{ color: "var(--fg-muted)" }}
+        >
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Saving new order…
+        </div>
+      )}
+
+      {orderedItems.length === 0 ? (
         <div className="surface-card px-6 py-12 text-center">
           <p className="text-sm font-medium">No entries yet.</p>
           <p className="mt-1 text-xs" style={{ color: "var(--fg-muted)" }}>
@@ -409,11 +489,58 @@ export function ContentManager({
         </div>
       ) : (
         <div className="surface-card divide-y" style={{ borderColor: "var(--border)" }}>
-          {items.map((item) => (
+          {orderedItems.map((item, idx) => {
+            const isDragging = draggedId === item.id;
+            const isDropTarget = dragOverId === item.id && draggedId !== null && draggedId !== item.id;
+            return (
             <div
               key={item.id}
-              className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+              draggable={canReorder && !reordering}
+              onDragStart={(e) => {
+                if (!canReorder || reordering) return;
+                setDraggedId(item.id);
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", item.id);
+              }}
+              onDragOver={(e) => {
+                if (!canReorder || !draggedId) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                if (dragOverId !== item.id) { setDragOverId(item.id); }
+              }}
+              onDragLeave={() => {
+                if (dragOverId === item.id) setDragOverId(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const sourceId = draggedId || e.dataTransfer.getData("text/plain");
+                setDraggedId(null);
+                setDragOverId(null);
+                if (sourceId && sourceId !== item.id) {
+                  moveItemByIds(sourceId, item.id);
+                }
+              }}
+              onDragEnd={() => {
+                setDraggedId(null);
+                setDragOverId(null);
+              }}
+              className={`flex flex-col gap-3 p-4 transition-colors sm:flex-row sm:items-center sm:justify-between ${isDragging ? "opacity-50" : ""} ${canReorder && !reordering ? "cursor-grab active:cursor-grabbing" : ""}`}
+              style={{
+                backgroundColor: isDropTarget ? "var(--accent-soft)" : undefined,
+                boxShadow: isDropTarget ? "inset 0 2px 0 0 var(--accent)" : undefined,
+              }}
             >
+              <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                {canReorder && (
+                  <span
+                    aria-hidden="true"
+                    title="Drag to reorder"
+                    className="mt-0.5 shrink-0 select-none"
+                    style={{ color: "var(--fg-subtle)" }}
+                  >
+                    <GripVertical className="h-4 w-4" />
+                  </span>
+                )}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {entityType === "opportunities" ? (
@@ -511,8 +638,43 @@ export function ContentManager({
                   </p>
                 )}
               </div>
+              </div>
 
               <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {canReorder && (
+                  <div
+                    role="group"
+                    aria-label={`Reorder ${getItemTitle(entityType, item)}`}
+                    className="inline-flex items-center rounded-md border"
+                    style={{ borderColor: "var(--border-strong)" }}
+                  >
+                    <button
+                      type="button"
+                      disabled={reordering || idx === 0}
+                      onClick={() => moveItemByDelta(idx, -1)}
+                      aria-label={`Move ${getItemTitle(entityType, item)} up`}
+                      title="Move up"
+                      className="p-1.5 transition-colors disabled:opacity-35"
+                      style={{ color: "var(--fg-muted)" }}
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reordering || idx === orderedItems.length - 1}
+                      onClick={() => moveItemByDelta(idx, 1)}
+                      aria-label={`Move ${getItemTitle(entityType, item)} down`}
+                      title="Move down"
+                      className="border-l p-1.5 transition-colors disabled:opacity-35"
+                      style={{
+                        borderColor: "var(--border-strong)",
+                        color: "var(--fg-muted)",
+                      }}
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
                 {entityType === "syllabus_topics" && (
                   <div
                     role="group"
@@ -579,7 +741,8 @@ export function ContentManager({
                 </button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

@@ -1587,6 +1587,68 @@ export async function bulkCreateSyllabusTopicsAction(input: {
 }
 
 // ----------------------------------------------------------------------------
+// Custom Tile Reordering (Main Admin only)
+// ----------------------------------------------------------------------------
+
+const REORDERABLE_ENTITY_TYPES = new Set<ContentEntityType>([
+  "daily_updates",
+  "class_notes",
+  "assignments",
+  "important_questions",
+  "exams",
+  "opportunities",
+  "announcements",
+]);
+
+export async function reorderContentItemsAction(input: {
+  entityType: ContentEntityType;
+  orderedIds: string[];
+}): Promise<{ ok: boolean; message: string }> {
+  try {
+    await requireMainAdmin();
+
+    if (!REORDERABLE_ENTITY_TYPES.has(input.entityType)) {
+      return { ok: false, message: "Reordering is not supported for this section." };
+    }
+
+    const parsed = z
+      .object({
+        orderedIds: z.array(z.string().uuid()).min(1).max(200),
+      })
+      .safeParse({ orderedIds: input.orderedIds });
+
+    if (!parsed.success) {
+      return { ok: false, message: "Invalid item order payload." };
+    }
+
+    const uniqueIds = Array.from(new Set(parsed.data.orderedIds));
+    const supabase = await createServerSupabaseClient();
+
+    const results = await Promise.all(
+      uniqueIds.map((id, index) =>
+        supabase
+          .from(input.entityType)
+          .update({ sort_order: index })
+          .eq("id", id)
+      )
+    );
+
+    const firstError = results.find((r) => r.error)?.error;
+    if (firstError) {
+      return { ok: false, message: firstError.message };
+    }
+
+    revalidatePath("/", "layout");
+    return { ok: true, message: "Order updated." };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : "Could not save order.",
+    };
+  }
+}
+
+// ----------------------------------------------------------------------------
 // Storage Hygiene (Main Admin only)
 // ----------------------------------------------------------------------------
 
