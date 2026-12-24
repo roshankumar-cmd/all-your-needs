@@ -64,8 +64,7 @@ export function SyllabusView({
   }, [subjects, subjectId]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const forceAllOpen =
-    subjectId !== "all" || statusTab !== "all" || normalizedQuery.length > 0;
+  const forceAllOpen = normalizedQuery.length > 0;
 
   return (
     <div className="space-y-6">
@@ -233,9 +232,6 @@ export function SyllabusView({
               else units.set(key, { num: item.unit_number, title: item.unit_title, items: [item] });
             }
             const unitEntries = Array.from(units.entries());
-            const anyOngoingUnit = unitEntries.some(([, u]) =>
-              u.items.some((t) => t.status === "ongoing")
-            );
 
             return (
               <section key={subject.id} className="surface-card overflow-hidden">
@@ -271,19 +267,17 @@ export function SyllabusView({
                 </div>
 
                 <div className="divide-y" style={{ borderColor: "var(--border)" }}>
-                  {unitEntries.map(([unitKey, unit], idx) => {
+                  {unitEntries.map(([unitKey, unit]) => {
                     const doneCount = unit.items.filter(
                       (t) => t.status === "completed"
                     ).length;
                     const ongoingCount = unit.items.filter(
                       (t) => t.status === "ongoing"
                     ).length;
-                    const defaultOpen =
-                      forceAllOpen || (anyOngoingUnit ? ongoingCount > 0 : idx === 0);
                     const isOpen =
                       manualToggle[unitKey] !== undefined
                         ? manualToggle[unitKey]
-                        : defaultOpen;
+                        : forceAllOpen;
 
                     return (
                       <div key={unitKey}>
