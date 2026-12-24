@@ -12,7 +12,7 @@ Clean, minimal academic hub for **CSE, IT, ECE, and MECH** built to scale from *
 - **Public student portal (no student login required):**
   - Branch & Semester picker (`CSE`, `IT`, `ECE`, `MECH` · Sem `1–8`) with remembered selection and clean URLs (`/cse/sem-1/...`)
   - Responsive navigation: persistent left sidebar on desktop and swipeable three-lines (`≡`) drawer on mobile/tablet
-  - Today's Class Overview, Today's Class Notes (+ inline PDF/image viewer & date archive)
+  - Today's Class Overview, Today's Class Notes (+ inline PDF/image viewer, open in new tab, direct download & date archive)
   - Tomorrow's Homework (+ Upcoming / Past archive + private `localStorage` checkboxes)
   - Assignments (due countdown, professor's instructions, step-by-step **How to Make It** guide, PDF/image attachments)
   - Syllabus Tracker (subject progress tiles with smooth auto-scroll, collapsible unit accordions, search, and status tabs)
@@ -20,11 +20,11 @@ Clean, minimal academic hub for **CSE, IT, ECE, and MECH** built to scale from *
   - Examinations (countdowns, timings, rooms, syllabus scope, guidelines)
   - Opportunities (hackathons, internships, workshops, competitions, scholarships & links)
   - Announcements (priority badges, pinned notices, optional CTA links & attachments)
-  - About (`/about` — creator & team photos/bios) and Contact (`/contact` — direct message inbox)
-  - Global Search (`Ctrl/Cmd + K`), Light / Dark theme toggle (follows system default), seen-aware `"New"` update dots, top loading progress bar with slow-network indicator, and installable PWA support
+  - About (`/about` — creator & team photos/bios), Contact (`/contact` — direct message inbox), and optional Support (`/support` — UPI QR/ID card in the sidebar/drawer, toggleable by Main Admin)
+  - Global Search (`Ctrl/Cmd + K`), Light / Dark theme toggle (follows system default), seen-aware `"New"` update dots, bottom-right loading status pill with slow/stalled retry & offline/back-online notices, and installable PWA support
 - **Admin-only login with Main Admin approval workflow (`≡` → Admin Login → `/admin`):**
-  - **Main Admin:** publishes live directly, reviews & approves/rejects sub-admin changes with diff view & private PDF/image preview, manages branches/semesters/sessions/subjects, manages sub-admin accounts & scopes, edits About/Contact pages & reads student messages (`/admin/site`), and cleans up stale files (`/admin/storage`).
-  - **Sub-Admins:** create drafts, submit new entries, propose safe edits to live posts (the live version stays untouched until approved), upload PDFs/images to a private staging bucket, and request deletions.
+  - **Main Admin:** publishes live directly, reviews & approves/rejects sub-admin changes with diff view & private PDF/image preview, manages branches/semesters/sessions/subjects, manages sub-admin accounts & scopes, edits About/Contact/Support (UPI) pages (including instant Support ON/OFF visibility) & reads student messages (`/admin/site`), and cleans up stale files (`/admin/storage`).
+  - **Sub-Admins:** create drafts, submit new entries, propose safe edits to live posts (the live version stays untouched until approved), upload PDFs/images to a private staging bucket, request deletions, and clear reviewed (`approved` / `rejected`) entries from `/admin/my-submissions`.
   - **Categorized Syllabus Workspace:** Subject tabs → Unit cards with inline Quick-Add, Bulk Add, and 1-click `Soon | Ongoing | Done` toggles.
   - **Flexible Multi-Branch & RBAC:** Assign content to any combination of 1, 2, 3, or all branches; grant All Access or specific Branch / Semester / Subject / Section rules from `/admin/team`.
 - **Design System:** Warm Archival Parchment light mode / Espresso Ink dark mode with Deep Oxford Navy accents (`#1E3A5F` / `#93B4E0`), **Newsreader** serif headings, **IBM Plex Sans** body, and **IBM Plex Mono** metadata — zero purple.
@@ -35,8 +35,8 @@ Clean, minimal academic hub for **CSE, IT, ECE, and MECH** built to scale from *
 
 ### 1. Create a Supabase Project
 1. Go to [supabase.com](https://supabase.com) and create a project.
-2. Open **SQL Editor** and run the migration files **in order** (`supabase/migrations/`):
-   - `001_schema.sql` through `011_site_about_contact.sql`
+2. Open **SQL Editor** and run the migration files **in order** (`supabase/migrations/`), or push them via Supabase CLI (`supabase db push`):
+   - `001_schema.sql` through `015_allow_subadmin_delete_reviewed_submissions.sql`
    - *(Optional sample data: `005_optional_demo_data.sql`)*
 
 ### 2. Create Your First Main Admin
