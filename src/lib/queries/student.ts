@@ -210,7 +210,7 @@ export async function getAssignments(ctx: StudentContextData): Promise<Assignmen
     .eq("semester_id", ctx.semester.id)
     .in("subject_id", subjectIds)
     .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
-    .order("due_at", { ascending: true, nullsFirst: false });
+    .order("created_at", { ascending: false });
 
   return attachDocuments("assignments", (data ?? []) as Assignment[]);
 }

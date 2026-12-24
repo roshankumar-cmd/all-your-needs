@@ -305,17 +305,27 @@ export async function saveContentAction(input: {
       }
 
       let liveId = input.targetId ?? null;
+      let wasUpdated = false;
       if (liveId) {
-        const { error } = await supabase
+        const { data: updated, error } = await supabase
           .from(input.entityType)
           .update({
             ...parsed,
             update_note: trimmedSummaryNote,
             approved_by: admin.userId,
           })
-          .eq("id", liveId);
+          .eq("id", liveId)
+          .select("id")
+          .maybeSingle();
         if (error) return { ok: false, message: error.message };
-      } else {
+        if (updated) {
+          wasUpdated = true;
+        } else {
+          // Original live item was deleted while this draft existed; publish as a new live row.
+          liveId = null;
+        }
+      }
+      if (!liveId) {
         const { data, error } = await supabase
           .from(input.entityType)
           .insert({
@@ -371,7 +381,7 @@ export async function saveContentAction(input: {
       await supabase.from("audit_logs").insert({
         actor_id: admin.userId,
         actor_email: admin.email,
-        action: input.targetId ? "update" : "publish",
+        action: wasUpdated ? "update" : "publish",
         entity_type: input.entityType,
         entity_id: liveId,
         metadata: { summary: input.summaryNote ?? null },
@@ -380,7 +390,7 @@ export async function saveContentAction(input: {
       revalidatePath("/", "layout");
       return {
         ok: true,
-        message: input.targetId ? "Updated and published live." : "Published live to students.",
+        message: wasUpdated ? "Updated and published live." : "Published live to students.",
         id: liveId ?? undefined,
       };
     }
@@ -579,15 +589,34 @@ export async function approvePendingEditAction(
         typeof edit.summary_note === "string" && edit.summary_note.trim()
           ? edit.summary_note.trim()
           : null;
-      const { error } = await adminClient
+      const { data: updated, error } = await adminClient
         .from(entityType)
         .update({
           ...(parsed as Record<string, unknown>),
           update_note: approvedNote,
           approved_by: admin.userId,
         })
-        .eq("id", liveId);
+        .eq("id", liveId)
+        .select("id")
+        .maybeSingle();
       if (error) return { ok: false, message: error.message };
+      if (!updated) {
+        // Original live row was deleted before approval; insert as a new live entry.
+        const { data: inserted, error: insertErr } = await adminClient
+          .from(entityType)
+          .insert({
+            ...(parsed as Record<string, unknown>),
+            update_note: approvedNote,
+            published_by: edit.submitted_by,
+            approved_by: admin.userId,
+          })
+          .select("id")
+          .single();
+        if (insertErr || !inserted) {
+          return { ok: false, message: insertErr?.message ?? "Insert failed." };
+        }
+        liveId = inserted.id;
+      }
     } else if (edit.action === "create") {
       const parsed = validatePayloadByType(entityType, edit.payload as Record<string, unknown>);
       const approvedNote =
