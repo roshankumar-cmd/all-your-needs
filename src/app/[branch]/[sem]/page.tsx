@@ -4,6 +4,7 @@ import { ArrowRight, FileText, Megaphone } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { LocalCheck } from "@/components/ui/local-check";
+import { UpdateNote } from "@/components/ui/update-note";
 import {
   getAnnouncements,
   getAssignments,
@@ -150,6 +151,7 @@ export default async function StudentDashboardPage({
                         {item.highlights}
                       </p>
                     )}
+                    <UpdateNote note={item.update_note} compact />
                   </article>
                 ))}
               </div>
@@ -191,6 +193,7 @@ export default async function StudentDashboardPage({
                         {note.summary}
                       </p>
                     )}
+                    <UpdateNote note={note.update_note} compact />
                     <AttachmentList documents={note.documents} />
                   </article>
                 ))}

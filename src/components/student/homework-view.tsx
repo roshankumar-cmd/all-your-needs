@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { LocalCheck } from "@/components/ui/local-check";
 import { AttachmentList } from "@/components/ui/pdf-preview";
+import { UpdateNote } from "@/components/ui/update-note";
 import { formatDayHeading, formatShortDate, getTodayISO, getTomorrowISO } from "@/lib/utils";
 import type { DailyUpdate, Subject } from "@/types/database";
 
@@ -130,6 +131,8 @@ export function HomeworkView({
                     {item.class_overview}
                   </p>
                 )}
+
+                <UpdateNote note={item.update_note} />
 
                 <AttachmentList documents={item.documents} />
 

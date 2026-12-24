@@ -5,6 +5,7 @@ import { ClipboardList, Clock, FileCheck2, Info } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { LocalCheck } from "@/components/ui/local-check";
+import { UpdateNote } from "@/components/ui/update-note";
 import { formatShortDate, getDueMeta } from "@/lib/utils";
 import type { Assignment, Subject } from "@/types/database";
 
@@ -167,6 +168,8 @@ export function AssignmentsView({
                     </p>
                   </div>
                 </div>
+
+                <UpdateNote note={a.update_note} />
 
                 <AttachmentList documents={a.documents} />
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { CalendarDays, Clock, MapPin, ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
+import { UpdateNote } from "@/components/ui/update-note";
 import { EXAM_TYPE_LABELS } from "@/lib/constants";
 import { formatShortDate, getExamCountdown } from "@/lib/utils";
 import type { Exam } from "@/types/database";
@@ -98,6 +99,8 @@ export function ExamsView({
                 {exam.instructions}
               </p>
             )}
+
+            <UpdateNote note={exam.update_note} />
 
             <AttachmentList documents={exam.documents} />
 

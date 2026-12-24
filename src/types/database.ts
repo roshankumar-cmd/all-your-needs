@@ -108,6 +108,7 @@ export interface DailyUpdate {
   homework_text: string | null;
   homework_due_date: string | null;
   highlights: string | null;
+  update_note?: string | null;
   subject?: Subject;
   documents?: DocumentAttachment[];
   created_at: string;
@@ -126,6 +127,7 @@ export interface ClassNote {
   summary: string | null;
   content_markdown: string | null;
   unit_number: number | null;
+  update_note?: string | null;
   subject?: Subject;
   documents?: DocumentAttachment[];
   created_at: string;
@@ -145,6 +147,7 @@ export interface Assignment {
   how_to_make: string | null;
   submission_mode: string | null;
   max_marks: number | null;
+  update_note?: string | null;
   subject?: Subject;
   documents?: DocumentAttachment[];
   created_at: string;
@@ -164,6 +167,7 @@ export interface SyllabusTopic {
   notes: string | null;
   status: SyllabusStatus;
   sort_order: number;
+  update_note?: string | null;
   subject?: Subject;
   created_at: string;
   updated_at: string;
@@ -182,6 +186,7 @@ export interface ImportantQuestion {
   marks: string | null;
   is_professor_marked: boolean;
   professor_note: string | null;
+  update_note?: string | null;
   subject?: Subject;
   documents?: DocumentAttachment[];
   created_at: string;
@@ -203,6 +208,7 @@ export interface Exam {
   room: string | null;
   syllabus_scope: string | null;
   instructions: string | null;
+  update_note?: string | null;
   subject?: Subject;
   documents?: DocumentAttachment[];
   created_at: string;
@@ -233,6 +239,7 @@ export interface Opportunity {
   details: string | null;
   registration_url: string | null;
   external_links: ExternalLink[];
+  update_note?: string | null;
   branch?: Branch | null;
   semester?: Semester | null;
   documents?: DocumentAttachment[];
@@ -248,6 +255,7 @@ export interface Announcement {
   branch_ids?: string[] | null;
   title: string;
   body: string;
+  update_note?: string | null;
   priority: AnnouncementPriority;
   is_pinned: boolean;
   announcement_date: string;

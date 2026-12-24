@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
+import { UpdateNote } from "@/components/ui/update-note";
 import { OPPORTUNITY_TYPE_LABELS } from "@/lib/constants";
 import { formatShortDate, getDueMeta } from "@/lib/utils";
 import type { Opportunity, OpportunityType } from "@/types/database";
@@ -227,6 +228,8 @@ export function OpportunitiesView({
                     {item.details}
                   </p>
                 )}
+
+                <UpdateNote note={item.update_note} />
 
                 <AttachmentList documents={item.documents} />
 

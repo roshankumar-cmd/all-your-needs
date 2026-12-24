@@ -294,6 +294,8 @@ export async function saveContentAction(input: {
     const supabase = await createServerSupabaseClient();
 
     // Main Admin publishes directly to live tables
+    const trimmedSummaryNote = input.summaryNote?.trim() || null;
+
     if (admin.profile.role === "main_admin" && input.submitMode === "publish") {
       if (validFiles.some((f) => f.bucket === "pending-docs") && !isServiceRoleConfigured()) {
         return {
@@ -308,6 +310,7 @@ export async function saveContentAction(input: {
           .from(input.entityType)
           .update({
             ...parsed,
+            update_note: trimmedSummaryNote,
             approved_by: admin.userId,
           })
           .eq("id", liveId);
@@ -317,6 +320,7 @@ export async function saveContentAction(input: {
           .from(input.entityType)
           .insert({
             ...parsed,
+            update_note: trimmedSummaryNote,
             published_by: admin.userId,
             approved_by: admin.userId,
           })
@@ -571,20 +575,30 @@ export async function approvePendingEditAction(
       if (error) return { ok: false, message: error.message };
     } else if (edit.action === "update" && liveId) {
       const parsed = validatePayloadByType(entityType, edit.payload as Record<string, unknown>);
+      const approvedNote =
+        typeof edit.summary_note === "string" && edit.summary_note.trim()
+          ? edit.summary_note.trim()
+          : null;
       const { error } = await adminClient
         .from(entityType)
         .update({
           ...(parsed as Record<string, unknown>),
+          update_note: approvedNote,
           approved_by: admin.userId,
         })
         .eq("id", liveId);
       if (error) return { ok: false, message: error.message };
     } else if (edit.action === "create") {
       const parsed = validatePayloadByType(entityType, edit.payload as Record<string, unknown>);
+      const approvedNote =
+        typeof edit.summary_note === "string" && edit.summary_note.trim()
+          ? edit.summary_note.trim()
+          : null;
       const { data: inserted, error } = await adminClient
         .from(entityType)
         .insert({
           ...(parsed as Record<string, unknown>),
+          update_note: approvedNote,
           published_by: edit.submitted_by,
           approved_by: admin.userId,
         })

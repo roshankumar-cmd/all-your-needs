@@ -223,7 +223,7 @@ export function ContentManager({
     setEditingItem(item);
     setUploadedFiles([]);
     setRemovedDocIds([]);
-    setSummaryNote("");
+    setSummaryNote(item.update_note ?? "");
     const extLinksText = Array.isArray(item.external_links)
       ? item.external_links
           .map((l: { label?: string; url?: string }) => `${l.label ?? ""} | ${l.url ?? ""}`)

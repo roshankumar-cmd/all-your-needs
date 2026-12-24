@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, Circle, Clock, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { UpdateNote } from "@/components/ui/update-note";
 import { SYLLABUS_STATUS_LABELS } from "@/lib/constants";
 import type { Subject, SyllabusStatus, SyllabusTopic } from "@/types/database";
 
@@ -382,6 +383,7 @@ export function SyllabusView({
                                         {topic.notes}
                                       </p>
                                     )}
+                                    <UpdateNote note={topic.update_note} compact />
                                   </div>
                                 </div>
                                 <Badge

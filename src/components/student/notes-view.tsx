@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Calendar, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
+import { UpdateNote } from "@/components/ui/update-note";
 import { formatDayHeading, formatShortDate, getTodayISO } from "@/lib/utils";
 import type { ClassNote, Subject } from "@/types/database";
 
@@ -173,6 +174,8 @@ export function NotesView({
                         {note.content_markdown}
                       </div>
                     )}
+
+                    <UpdateNote note={note.update_note} />
 
                     <AttachmentList documents={note.documents} />
                   </article>

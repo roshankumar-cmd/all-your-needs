@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ExternalLink, Megaphone, Pin, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
+import { UpdateNote } from "@/components/ui/update-note";
 import { ANNOUNCEMENT_PRIORITY_LABELS } from "@/lib/constants";
 import { formatShortDate, getTodayISO } from "@/lib/utils";
 import type { Announcement, AnnouncementPriority } from "@/types/database";
@@ -144,6 +145,8 @@ export function AnnouncementsView({
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">
                   {item.body}
                 </p>
+
+                <UpdateNote note={item.update_note} />
 
                 <AttachmentList documents={item.documents} />
 

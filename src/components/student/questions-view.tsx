@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Bookmark, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
+import { UpdateNote } from "@/components/ui/update-note";
 import type { ImportantQuestion, Subject } from "@/types/database";
 
 export function QuestionsView({
@@ -151,6 +152,8 @@ export function QuestionsView({
                   {q.answer_hint}
                 </p>
               )}
+
+              <UpdateNote note={q.update_note} />
 
               <AttachmentList documents={q.documents} />
             </article>
