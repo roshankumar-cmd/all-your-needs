@@ -1,4 +1,4 @@
-const CACHE_NAME = "ayn-shell-v1";
+const CACHE_NAME = "ayn-shell-v2";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -16,7 +16,8 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// Network-first pass-through so dynamic academic updates and admin auth stay always fresh.
+// Network-first with runtime caching so dynamic academic updates stay fresh
+// while previously visited public pages and assets still load when offline.
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
@@ -25,6 +26,22 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/admin") || url.pathname.startsWith("/api")) return;
 
   event.respondWith(
-    fetch(req).catch(() => caches.match(req).then((hit) => hit || Response.error()))
+    fetch(req)
+      .then((res) => {
+        if (res.ok && res.type === "basic") {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(async () => {
+        const hit = await caches.match(req);
+        if (hit) return hit;
+        if (req.mode === "navigate") {
+          const fallback = await caches.match("/");
+          if (fallback) return fallback;
+        }
+        return Response.error();
+      })
   );
 });

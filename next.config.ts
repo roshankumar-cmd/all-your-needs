@@ -14,7 +14,7 @@ const securityHeaders = [
   },
   {
     key: "Content-Security-Policy",
-    value: "frame-ancestors 'none'; base-uri 'self'; object-src 'self'",
+    value: "frame-ancestors 'none'; base-uri 'self'; object-src 'self'; form-action 'self'",
   },
 ];
 
@@ -22,7 +22,7 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   experimental: {
     serverActions: {
-      bodySizeLimit: "22mb",
+      bodySizeLimit: "4mb",
     },
   },
   images: {
