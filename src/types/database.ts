@@ -1,5 +1,6 @@
 export type AdminRole = "main_admin" | "sub_admin";
 export type SyllabusStatus = "upcoming" | "ongoing" | "completed";
+export type ChapterNoteStatus = "ongoing" | "completed";
 export type ExamType =
   | "quiz"
   | "class_test"
@@ -128,6 +129,8 @@ export interface ClassNote {
   summary: string | null;
   content_markdown: string | null;
   unit_number: number | null;
+  is_chapter_complete?: boolean;
+  chapter_status?: ChapterNoteStatus | null;
   sort_order?: number | null;
   update_note?: string | null;
   subject?: Subject;

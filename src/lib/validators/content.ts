@@ -31,13 +31,24 @@ export const dailyUpdateSchema = scopeFieldsSchema.extend({
   highlights: z.string().max(1500).optional().nullable(),
 });
 
-export const classNoteSchema = scopeFieldsSchema.extend({
-  title: z.string().trim().min(2, "Title is required.").max(200),
-  topic_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date."),
-  summary: z.string().max(1000).optional().nullable(),
-  content_markdown: z.string().max(20000).optional().nullable(),
-  unit_number: z.coerce.number().int().min(1).max(20).optional().nullable(),
-});
+export const classNoteSchema = scopeFieldsSchema
+  .extend({
+    title: z.string().trim().min(2, "Title is required.").max(200),
+    topic_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date."),
+    summary: z.string().max(1000).optional().nullable(),
+    content_markdown: z.string().max(20000).optional().nullable(),
+    unit_number: z.coerce.number().int().min(1).max(20).optional().nullable(),
+    is_chapter_complete: z.boolean().optional().default(false),
+    chapter_status: z
+      .enum(["ongoing", "completed"])
+      .optional()
+      .nullable()
+      .transform((v) => v ?? null),
+  })
+  .transform((data) => ({
+    ...data,
+    chapter_status: data.is_chapter_complete ? (data.chapter_status ?? "ongoing") : null,
+  }));
 
 export const assignmentSchema = scopeFieldsSchema.extend({
   title: z.string().trim().min(2, "Title is required.").max(200),

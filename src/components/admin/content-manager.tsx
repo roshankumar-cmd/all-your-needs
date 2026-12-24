@@ -282,6 +282,8 @@ export function ContentManager({
       priority: "important",
       is_pinned: false,
       is_professor_marked: false,
+      is_chapter_complete: false,
+      chapter_status: "ongoing",
     });
     setModalOpen(true);
   };
@@ -312,6 +314,8 @@ export function ContentManager({
         ? String(item.registration_deadline).slice(0, 16)
         : "",
       external_links_text: extLinksText,
+      is_chapter_complete: Boolean(item.is_chapter_complete),
+      chapter_status: item.chapter_status ?? "ongoing",
     });
     setModalOpen(true);
   };
@@ -592,6 +596,14 @@ export function ContentManager({
                     <Badge tone="warn">
                       <Bookmark className="h-3 w-3" />
                       Prof. Marked
+                    </Badge>
+                  )}
+                  {entityType === "class_notes" && item.unit_number && (
+                    <Badge tone="neutral">Unit {item.unit_number}</Badge>
+                  )}
+                  {entityType === "class_notes" && item.is_chapter_complete && (
+                    <Badge tone={item.chapter_status === "completed" ? "success" : "warn"}>
+                      Complete Notes · {item.chapter_status === "completed" ? "Completed" : "Ongoing"}
                     </Badge>
                   )}
                   {entityType === "exams" && (
@@ -960,9 +972,68 @@ export function ContentManager({
 
           {entityType === "class_notes" && (
             <>
+              <div
+                className="rounded-lg border p-3"
+                style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+              >
+                <p className="mb-2 text-xs font-medium">Note Type</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={!formState.is_chapter_complete}
+                    onClick={() => updateField("is_chapter_complete", false)}
+                    className="rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors"
+                    style={{
+                      backgroundColor: !formState.is_chapter_complete ? "var(--surface)" : "transparent",
+                      borderColor: !formState.is_chapter_complete ? "var(--accent)" : "var(--border)",
+                      color: !formState.is_chapter_complete ? "var(--accent)" : "var(--fg-muted)",
+                    }}
+                  >
+                    Daily Lecture Note
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={Boolean(formState.is_chapter_complete)}
+                    onClick={() => {
+                      updateField("is_chapter_complete", true);
+                      if (!formState.chapter_status) updateField("chapter_status", "ongoing");
+                      if (!formState.unit_number) updateField("unit_number", 1);
+                    }}
+                    className="rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors"
+                    style={{
+                      backgroundColor: formState.is_chapter_complete ? "var(--surface)" : "transparent",
+                      borderColor: formState.is_chapter_complete ? "var(--accent)" : "var(--border)",
+                      color: formState.is_chapter_complete ? "var(--accent)" : "var(--fg-muted)",
+                    }}
+                  >
+                    Complete Chapter Notes
+                  </button>
+                </div>
+
+                {formState.is_chapter_complete && (
+                  <div className="mt-3">
+                    <label htmlFor="f-chapter-status" className="mb-1 block text-xs font-medium">
+                      Chapter Status *
+                    </label>
+                    <select
+                      id="f-chapter-status"
+                      value={formState.chapter_status ?? "ongoing"}
+                      onChange={(e) => updateField("chapter_status", e.target.value)}
+                      className="field-input"
+                    >
+                      <option value="ongoing">Ongoing (Complete notes till date)</option>
+                      <option value="completed">Completed (Full chapter notes)</option>
+                    </select>
+                    <p className="mt-1 text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                      Attach the compiled chapter PDF below. You can replace the PDF anytime as new lectures are added.
+                    </p>
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label htmlFor="f-title" className="mb-1 block text-xs font-medium">
-                  Note Title *
+                  {formState.is_chapter_complete ? "Chapter / Pack Title *" : "Note Title *"}
                 </label>
                 <input
                   id="f-title"
@@ -971,13 +1042,17 @@ export function ContentManager({
                   value={formState.title ?? ""}
                   onChange={(e) => updateField("title", e.target.value)}
                   className="field-input"
-                  placeholder="e.g. Lecture 12: Eigenvalues & Cayley-Hamilton"
+                  placeholder={
+                    formState.is_chapter_complete
+                      ? "e.g. Unit 1 Complete Notes — Matrices & Linear Algebra"
+                      : "e.g. Lecture 12: Eigenvalues & Cayley-Hamilton"
+                  }
                 />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="f-topic-date" className="mb-1 block text-xs font-medium">
-                    Lecture Date *
+                    {formState.is_chapter_complete ? "Updated Till Date *" : "Lecture Date *"}
                   </label>
                   <input
                     id="f-topic-date"
@@ -990,11 +1065,12 @@ export function ContentManager({
                 </div>
                 <div>
                   <label htmlFor="f-unit" className="mb-1 block text-xs font-medium">
-                    Unit Number
+                    {formState.is_chapter_complete ? "Unit / Chapter Number *" : "Unit Number"}
                   </label>
                   <input
                     id="f-unit"
                     type="number"
+                    required={Boolean(formState.is_chapter_complete)}
                     min={1}
                     max={20}
                     value={formState.unit_number ?? ""}
@@ -1005,7 +1081,7 @@ export function ContentManager({
               </div>
               <div>
                 <label htmlFor="f-summary" className="mb-1 block text-xs font-medium">
-                  Short Summary
+                  {formState.is_chapter_complete ? "Topics Covered Till Date (optional)" : "Short Summary"}
                 </label>
                 <input
                   id="f-summary"
@@ -1013,6 +1089,11 @@ export function ContentManager({
                   value={formState.summary ?? ""}
                   onChange={(e) => updateField("summary", e.target.value)}
                   className="field-input"
+                  placeholder={
+                    formState.is_chapter_complete
+                      ? "e.g. Covers lectures 1–9 up to Cayley-Hamilton theorem"
+                      : undefined
+                  }
                 />
               </div>
               <div>
