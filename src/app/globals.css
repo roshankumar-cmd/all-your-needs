@@ -326,8 +326,8 @@ h1 {
   background-size: 180px 180px;
 }
 
-/* Keep all page content cleanly stacked above the fixed backdrop */
-body > :not(.ambient-backdrop):not(script) {
+/* Keep all page content cleanly stacked above the fixed backdrop (never override fixed overlays) */
+body > :not(.ambient-backdrop):not(script):not([data-fixed-overlay="true"]) {
   position: relative;
   z-index: 1;
 }

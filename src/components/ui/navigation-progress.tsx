@@ -2,7 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, RefreshCw, Wifi, WifiOff, X } from "lucide-react";
 
 /** Trigger the top loading bar immediately before a programmatic router.push(). */
 export function startNavigationProgress() {
@@ -11,53 +11,71 @@ export function startNavigationProgress() {
   }
 }
 
+type NavPhase = "idle" | "loading" | "slow" | "stalled";
+type NetworkState = "online" | "offline" | "reconnected";
+
 function NavigationProgressInner() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const searchKey = searchParams?.toString() ?? "";
 
-  const [visible, setVisible] = useState(false);
+  const [barVisible, setBarVisible] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [showSlowPill, setShowSlowPill] = useState(false);
+  const [showPill, setShowPill] = useState(false);
+  const [navPhase, setNavPhase] = useState<NavPhase>("idle");
+  const [networkState, setNetworkState] = useState<NetworkState>("online");
 
   const trickleRef = useRef<number | null>(null);
+  const pillTimerRef = useRef<number | null>(null);
   const slowTimerRef = useRef<number | null>(null);
-  const hideTimerRef = useRef<number | null>(null);
+  const stallTimerRef = useRef<number | null>(null);
+  const hideBarTimerRef = useRef<number | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
   const activeRef = useRef(false);
   const currentUrlRef = useRef("");
 
-  const clearTimers = () => {
+  const clearNavTimers = () => {
     if (trickleRef.current !== null) {
       window.clearInterval(trickleRef.current);
       trickleRef.current = null;
+    }
+    if (pillTimerRef.current !== null) {
+      window.clearTimeout(pillTimerRef.current);
+      pillTimerRef.current = null;
     }
     if (slowTimerRef.current !== null) {
       window.clearTimeout(slowTimerRef.current);
       slowTimerRef.current = null;
     }
-    if (hideTimerRef.current !== null) {
-      window.clearTimeout(hideTimerRef.current);
-      hideTimerRef.current = null;
+    if (stallTimerRef.current !== null) {
+      window.clearTimeout(stallTimerRef.current);
+      stallTimerRef.current = null;
+    }
+    if (hideBarTimerRef.current !== null) {
+      window.clearTimeout(hideBarTimerRef.current);
+      hideBarTimerRef.current = null;
     }
   };
 
   const finish = () => {
-    if (!activeRef.current) return;
+    if (!activeRef.current && navPhase !== "stalled") return;
     activeRef.current = false;
-    clearTimers();
-    setShowSlowPill(false);
+    clearNavTimers();
+    setShowPill(false);
+    setNavPhase("idle");
     setProgress(100);
-    hideTimerRef.current = window.setTimeout(() => {
-      setVisible(false);
+    hideBarTimerRef.current = window.setTimeout(() => {
+      setBarVisible(false);
       setProgress(0);
     }, 220);
   };
 
   const begin = () => {
-    clearTimers();
+    clearNavTimers();
     activeRef.current = true;
-    setVisible(true);
-    setShowSlowPill(false);
+    setBarVisible(true);
+    setShowPill(false);
+    setNavPhase("loading");
     setProgress((p) => (p > 12 && p < 90 ? p : 14));
 
     trickleRef.current = window.setInterval(() => {
@@ -68,14 +86,30 @@ function NavigationProgressInner() {
       });
     }, 320);
 
-    // On slow networks, surface a subtle "Loading..." pill after 650 ms
-    slowTimerRef.current = window.setTimeout(() => {
-      if (activeRef.current) setShowSlowPill(true);
+    // Show subtle "Loading page…" pill after 650 ms on slower networks
+    pillTimerRef.current = window.setTimeout(() => {
+      if (activeRef.current) setShowPill(true);
     }, 650);
 
-    // Safety auto-hide if navigation was cancelled or silently aborted
-    hideTimerRef.current = window.setTimeout(() => {
-      finish();
+    // Escalate copy after 6.5 s so users know the connection is slow
+    slowTimerRef.current = window.setTimeout(() => {
+      if (activeRef.current) {
+        setShowPill(true);
+        setNavPhase("slow");
+      }
+    }, 6500);
+
+    // After 20 s, stop trickling and offer a Retry action instead of vanishing silently
+    stallTimerRef.current = window.setTimeout(() => {
+      if (!activeRef.current) return;
+      if (trickleRef.current !== null) {
+        window.clearInterval(trickleRef.current);
+        trickleRef.current = null;
+      }
+      setBarVisible(false);
+      setProgress(0);
+      setShowPill(true);
+      setNavPhase("stalled");
     }, 20000);
   };
 
@@ -86,6 +120,7 @@ function NavigationProgressInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname, searchKey]);
 
+  // Navigation event listeners
   useEffect(() => {
     const onNavStart = () => begin();
 
@@ -128,7 +163,7 @@ function NavigationProgressInner() {
     window.addEventListener("popstate", onPopState);
 
     return () => {
-      clearTimers();
+      clearNavTimers();
       window.removeEventListener("ayn:nav-start", onNavStart);
       document.removeEventListener("click", onClick, true);
       window.removeEventListener("popstate", onPopState);
@@ -136,48 +171,176 @@ function NavigationProgressInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (!visible && !showSlowPill) return null;
+  // Offline / Reconnected detection
+  useEffect(() => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setNetworkState("offline");
+    }
+
+    const handleOffline = () => {
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      setNetworkState("offline");
+    };
+
+    const handleOnline = () => {
+      setNetworkState((prev) => {
+        if (prev !== "offline") return "online";
+        if (reconnectTimerRef.current !== null) {
+          window.clearTimeout(reconnectTimerRef.current);
+        }
+        reconnectTimerRef.current = window.setTimeout(() => {
+          setNetworkState("online");
+          reconnectTimerRef.current = null;
+        }, 2500);
+        return "reconnected";
+      });
+    };
+
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+
+    return () => {
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
+    };
+  }, []);
+
+  const showNetworkPill = networkState === "offline" || networkState === "reconnected";
+  const showAnyPill = showPill || showNetworkPill;
+
+  if (!barVisible && !showAnyPill) return null;
 
   return (
     <>
       {/* Crisp top navigation progress bar */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 z-[100] h-[3px]"
-        style={{ backgroundColor: "color-mix(in srgb, var(--accent) 16%, transparent)" }}
-      >
+      {barVisible && (
         <div
-          className="h-full"
-          style={{
-            width: `${progress}%`,
-            backgroundColor: "var(--accent)",
-            transition:
-              progress === 100
-                ? "width 180ms ease-out, opacity 220ms ease-out"
-                : "width 280ms cubic-bezier(0.22, 1, 0.36, 1)",
-            opacity: progress === 100 ? 0.4 : 1,
-            boxShadow: "0 0 8px color-mix(in srgb, var(--accent) 45%, transparent)",
-          }}
-        />
-      </div>
-
-      {/* Clear feedback pill when a page takes >650ms on slow internet */}
-      {showSlowPill && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none fixed right-4 bottom-4 z-[100] inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-medium shadow-md"
-          style={{
-            backgroundColor: "var(--surface)",
-            borderColor: "var(--border-strong)",
-            color: "var(--fg)",
-          }}
+          data-fixed-overlay="true"
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 top-0 z-[100] h-[3px]"
+          style={{ backgroundColor: "color-mix(in srgb, var(--accent) 16%, transparent)" }}
         >
-          <Loader2
-            className="h-3.5 w-3.5 animate-spin"
-            style={{ color: "var(--accent)" }}
+          <div
+            className="h-full"
+            style={{
+              width: `${progress}%`,
+              backgroundColor: "var(--accent)",
+              transition:
+                progress === 100
+                  ? "width 180ms ease-out, opacity 220ms ease-out"
+                  : "width 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+              opacity: progress === 100 ? 0.4 : 1,
+              boxShadow: "0 0 8px color-mix(in srgb, var(--accent) 45%, transparent)",
+            }}
           />
-          <span>Loading page…</span>
+        </div>
+      )}
+
+      {/* Bottom-right status pill stack (loading / slow / retry + offline / back online) */}
+      {showAnyPill && (
+        <div
+          data-fixed-overlay="true"
+          className="pointer-events-none fixed right-4 z-[100] flex flex-col items-end gap-2"
+          style={{ bottom: "max(1rem, env(safe-area-inset-bottom))" }}
+        >
+          {showNetworkPill && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-medium shadow-md"
+              style={
+                networkState === "offline"
+                  ? {
+                      backgroundColor: "var(--status-warn-bg)",
+                      borderColor:
+                        "color-mix(in srgb, var(--status-warn) 38%, transparent)",
+                      color: "var(--status-warn)",
+                    }
+                  : {
+                      backgroundColor: "var(--status-success-bg)",
+                      borderColor:
+                        "color-mix(in srgb, var(--status-success) 38%, transparent)",
+                      color: "var(--status-success)",
+                    }
+              }
+            >
+              {networkState === "offline" ? (
+                <>
+                  <WifiOff className="h-3.5 w-3.5 shrink-0" />
+                  <span>You&apos;re offline — check your connection</span>
+                </>
+              ) : (
+                <>
+                  <Wifi className="h-3.5 w-3.5 shrink-0" />
+                  <span>Back online</span>
+                </>
+              )}
+            </div>
+          )}
+
+          {showPill && (
+            <div
+              role="status"
+              aria-live="polite"
+              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-medium shadow-md ${
+                navPhase === "stalled" ? "pointer-events-auto" : "pointer-events-none"
+              }`}
+              style={{
+                backgroundColor: "var(--surface)",
+                borderColor:
+                  navPhase === "slow" || navPhase === "stalled"
+                    ? "color-mix(in srgb, var(--status-warn) 42%, var(--border-strong))"
+                    : "var(--border-strong)",
+                color: "var(--fg)",
+              }}
+            >
+              {navPhase === "stalled" ? (
+                <>
+                  <span style={{ color: "var(--status-warn)" }}>Taking too long</span>
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition-colors hover:bg-[var(--surface-muted)]"
+                    style={{ color: "var(--accent)" }}
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    onClick={finish}
+                    aria-label="Dismiss loading notice"
+                    className="inline-flex h-5 w-5 items-center justify-center rounded-full transition-colors hover:bg-[var(--surface-muted)]"
+                    style={{ color: "var(--fg-muted)" }}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Loader2
+                    className="h-3.5 w-3.5 shrink-0 animate-spin"
+                    style={{
+                      color:
+                        navPhase === "slow" ? "var(--status-warn)" : "var(--accent)",
+                    }}
+                  />
+                  <span>
+                    {navPhase === "slow"
+                      ? "Still loading — slow connection"
+                      : "Loading page…"}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
     </>
