@@ -14,7 +14,7 @@ import {
 import { getSupportEnabled } from "@/lib/queries/site";
 import { buildStudentHref, formatShortDate } from "@/lib/utils";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function StudentLayout({
   children,

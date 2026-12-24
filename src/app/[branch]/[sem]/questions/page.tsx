@@ -3,7 +3,7 @@ import { QuestionsView } from "@/components/student/questions-view";
 import { getImportantQuestions, getStudentContext } from "@/lib/queries/student";
 import { buildStudentHref } from "@/lib/utils";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function QuestionsPage({
   params,

@@ -9,7 +9,7 @@ import { SocialIconLinks, type SocialLinkEntry } from "@/components/ui/social-ic
 import { getPublicTeamMembers, getSiteSettings } from "@/lib/queries/site";
 import type { TeamMember } from "@/types/database";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 function getInitials(name: string): string {
   return name

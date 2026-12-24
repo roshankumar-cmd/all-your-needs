@@ -3,7 +3,7 @@ import { HomeworkView } from "@/components/student/homework-view";
 import { getDailyUpdates, getStudentContext } from "@/lib/queries/student";
 import { buildStudentHref } from "@/lib/utils";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function HomeworkPage({
   params,

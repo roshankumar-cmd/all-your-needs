@@ -1,4 +1,4 @@
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { createPublicSupabaseClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import {
   getPreviewAnnouncements,
@@ -48,7 +48,7 @@ export async function getDirectoryOverview(): Promise<{
     };
   }
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
   const [{ data: branches }, { data: semesters }, { data: sessions }] = await Promise.all([
     supabase.from("branches").select("*").eq("is_active", true).order("sort_order"),
     supabase.from("semesters").select("*").order("number"),
@@ -87,7 +87,7 @@ export async function getStudentContext(
     };
   }
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
   const [{ data: branches }, { data: semesters }, { data: sessions }] = await Promise.all([
     supabase.from("branches").select("*").eq("is_active", true).order("sort_order"),
     supabase.from("semesters").select("*").order("number"),
@@ -129,7 +129,7 @@ async function attachDocuments<T extends { id: string; documents?: DocumentAttac
   rows: T[]
 ): Promise<T[]> {
   if (rows.length === 0 || !isSupabaseConfigured()) return rows;
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
   const ids = rows.map((r) => r.id);
   const { data: docs } = await supabase
     .from("documents")
@@ -160,7 +160,7 @@ export async function getDailyUpdates(ctx: StudentContextData): Promise<DailyUpd
   const subjectIds = ctx.subjects.map((s) => s.id);
   if (subjectIds.length === 0) return [];
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
   const { data } = await supabase
     .from("daily_updates")
     .select("*, subject:subjects(*)")
@@ -182,7 +182,7 @@ export async function getClassNotes(ctx: StudentContextData): Promise<ClassNote[
   const subjectIds = ctx.subjects.map((s) => s.id);
   if (subjectIds.length === 0) return [];
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
   const { data } = await supabase
     .from("class_notes")
     .select("*, subject:subjects(*)")
@@ -204,7 +204,7 @@ export async function getAssignments(ctx: StudentContextData): Promise<Assignmen
   const subjectIds = ctx.subjects.map((s) => s.id);
   if (subjectIds.length === 0) return [];
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
   const { data } = await supabase
     .from("assignments")
     .select("*, subject:subjects(*)")
@@ -225,7 +225,7 @@ export async function getSyllabusTopics(ctx: StudentContextData): Promise<Syllab
   const subjectIds = ctx.subjects.map((s) => s.id);
   if (subjectIds.length === 0) return [];
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
   const { data } = await supabase
     .from("syllabus_topics")
     .select("*, subject:subjects(*)")
@@ -248,7 +248,7 @@ export async function getImportantQuestions(
   const subjectIds = ctx.subjects.map((s) => s.id);
   if (subjectIds.length === 0) return [];
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
   const { data } = await supabase
     .from("important_questions")
     .select("*, subject:subjects(*)")
@@ -271,7 +271,7 @@ export async function getExams(ctx: StudentContextData): Promise<Exam[]> {
   const subjectIds = ctx.subjects.map((s) => s.id);
   if (subjectIds.length === 0) return [];
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
   const { data } = await supabase
     .from("exams")
     .select("*, subject:subjects(*)")
@@ -290,7 +290,7 @@ export async function getOpportunities(ctx: StudentContextData): Promise<Opportu
     return getPreviewOpportunities();
   }
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
   const { data } = await supabase
     .from("opportunities")
     .select("*, branch:branches(*), semester:semesters(*)")
@@ -309,7 +309,7 @@ export async function getAnnouncements(ctx: StudentContextData): Promise<Announc
     return getPreviewAnnouncements();
   }
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
   const { data } = await supabase
     .from("announcements")
     .select("*, branch:branches(*), semester:semesters(*)")

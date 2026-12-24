@@ -22,7 +22,7 @@ import {
   getTomorrowISO,
 } from "@/lib/utils";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function StudentDashboardPage({
   params,

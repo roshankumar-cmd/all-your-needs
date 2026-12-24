@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/social-icons";
 import { getSiteSettings } from "@/lib/queries/site";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function ContactPage() {
   const settings = await getSiteSettings();

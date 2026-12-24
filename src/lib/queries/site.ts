@@ -1,4 +1,4 @@
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { createPublicSupabaseClient, createServerSupabaseClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import type { ContactMessage, SiteSettings, TeamMember } from "@/types/database";
 
@@ -60,7 +60,7 @@ function resolveTeamPhotoUrl(
 export async function getSiteSettings(): Promise<SiteSettings> {
   if (!isSupabaseConfigured()) return DEFAULT_SITE_SETTINGS;
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
   const { data } = await supabase
     .from("site_settings")
     .select("*")
@@ -90,7 +90,7 @@ export async function getSiteSettings(): Promise<SiteSettings> {
 export async function getSupportEnabled(): Promise<boolean> {
   if (!isSupabaseConfigured()) return DEFAULT_SITE_SETTINGS.support_enabled;
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
   const { data } = await supabase
     .from("site_settings")
     .select("support_enabled")
@@ -104,7 +104,7 @@ export async function getSupportEnabled(): Promise<boolean> {
 export async function getPublicTeamMembers(): Promise<TeamMember[]> {
   if (!isSupabaseConfigured()) return DEFAULT_TEAM_MEMBERS;
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
   const { data } = await supabase
     .from("team_members")
     .select("*")

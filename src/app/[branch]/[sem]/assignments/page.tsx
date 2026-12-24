@@ -3,7 +3,7 @@ import { AssignmentsView } from "@/components/student/assignments-view";
 import { getAssignments, getStudentContext } from "@/lib/queries/student";
 import { buildStudentHref } from "@/lib/utils";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function AssignmentsPage({
   params,

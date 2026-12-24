@@ -7,7 +7,7 @@ import {
 import { SupportCard } from "@/components/student/support-card";
 import { getSiteSettings } from "@/lib/queries/site";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: "Support — All Your Needs",

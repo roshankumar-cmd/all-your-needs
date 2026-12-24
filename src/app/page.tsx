@@ -6,7 +6,7 @@ import {
 import { getDirectoryOverview } from "@/lib/queries/student";
 import { getSupportEnabled } from "@/lib/queries/site";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function HomePage() {
   const [{ branches, semesters, session, isPreviewMode }, supportEnabled] =

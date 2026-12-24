@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { AnnouncementsView } from "@/components/student/announcements-view";
 import { getAnnouncements, getStudentContext } from "@/lib/queries/student";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function AnnouncementsPage({
   params,

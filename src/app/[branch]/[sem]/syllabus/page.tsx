@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { SyllabusView } from "@/components/student/syllabus-view";
 import { getStudentContext, getSyllabusTopics } from "@/lib/queries/student";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function SyllabusPage({
   params,
