@@ -58,6 +58,18 @@ export function SyllabusView({
     return map;
   }, [topics, subjects]);
 
+  const statsByUnit = useMemo(() => {
+    const map = new Map<string, { total: number; completed: number }>();
+    for (const t of topics) {
+      const key = `${t.subject_id}::${t.unit_number}::${t.unit_title}`;
+      const entry = map.get(key) ?? { total: 0, completed: 0 };
+      entry.total += 1;
+      if (t.status === "completed") entry.completed += 1;
+      map.set(key, entry);
+    }
+    return map;
+  }, [topics]);
+
   const filteredSubjects = useMemo(() => {
     if (subjectId === "all") return subjects;
     return subjects.filter((s) => s.id === subjectId);
@@ -274,6 +286,11 @@ export function SyllabusView({
                     const ongoingCount = unit.items.filter(
                       (t) => t.status === "ongoing"
                     ).length;
+                    const fullUnitStats = statsByUnit.get(unitKey);
+                    const isUnitCompleted = fullUnitStats
+                      ? fullUnitStats.total > 0 &&
+                        fullUnitStats.completed === fullUnitStats.total
+                      : unit.items.length > 0 && doneCount === unit.items.length;
                     const isOpen =
                       manualToggle[unitKey] !== undefined
                         ? manualToggle[unitKey]
@@ -302,8 +319,12 @@ export function SyllabusView({
                             <span className="text-sm font-semibold">
                               {unit.title}
                             </span>
-                            {ongoingCount > 0 && (
-                              <Badge tone="warn">Ongoing</Badge>
+                            {isUnitCompleted ? (
+                              <Badge tone="success">Completed</Badge>
+                            ) : (
+                              ongoingCount > 0 && (
+                                <Badge tone="warn">Ongoing</Badge>
+                              )
                             )}
                           </div>
 
