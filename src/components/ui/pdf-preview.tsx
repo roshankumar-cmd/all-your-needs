@@ -7,6 +7,11 @@ import { isImageMimeType } from "@/lib/constants";
 import { formatFileSize } from "@/lib/utils";
 import type { DocumentAttachment } from "@/types/database";
 
+function buildDownloadUrl(publicUrl: string, fileName: string): string {
+  const separator = publicUrl.includes("?") ? "&" : "?";
+  return `${publicUrl}${separator}download=${encodeURIComponent(fileName)}`;
+}
+
 export function AttachmentList({
   documents,
 }: {
@@ -25,38 +30,71 @@ export function AttachmentList({
       {/* Inline image thumbnails */}
       {images.length > 0 && (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          {images.map((img) => (
-            <button
-              key={img.id}
-              type="button"
-              onClick={() => setActiveDoc(img)}
-              className="group relative overflow-hidden rounded-lg border text-left transition-colors hover:border-[var(--accent)]"
-              style={{
-                backgroundColor: "var(--surface-muted)",
-                borderColor: "var(--border)",
-              }}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={img.public_url}
-                alt={img.file_name}
-                loading="lazy"
-                className="h-32 w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
-              />
+          {images.map((img) => {
+            const imgUrl = img.public_url!;
+            const imgDownloadUrl = buildDownloadUrl(imgUrl, img.file_name);
+            return (
               <div
-                className="flex items-center justify-between gap-1.5 border-t px-2 py-1.5 text-[11px]"
-                style={{ borderColor: "var(--border)" }}
+                key={img.id}
+                className="group relative overflow-hidden rounded-lg border transition-colors hover:border-[var(--accent)]"
+                style={{
+                  backgroundColor: "var(--surface-muted)",
+                  borderColor: "var(--border)",
+                }}
               >
-                <span className="inline-flex min-w-0 items-center gap-1 font-medium">
-                  <ImageIcon className="h-3 w-3 shrink-0" style={{ color: "var(--accent)" }} />
-                  <span className="truncate">{img.file_name}</span>
-                </span>
-                <span className="shrink-0 font-mono text-[10px]" style={{ color: "var(--fg-muted)" }}>
-                  {formatFileSize(img.size_bytes)}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveDoc(img)}
+                  aria-label={`View ${img.file_name}`}
+                  className="block w-full text-left"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={imgUrl}
+                    alt={img.file_name}
+                    loading="lazy"
+                    className="h-32 w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                  />
+                </button>
+                <div
+                  className="flex items-center justify-between gap-1.5 border-t px-2 py-1.5 text-[11px]"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setActiveDoc(img)}
+                    className="inline-flex min-w-0 flex-1 items-center gap-1 text-left font-medium"
+                  >
+                    <ImageIcon className="h-3 w-3 shrink-0" style={{ color: "var(--accent)" }} />
+                    <span className="truncate">{img.file_name}</span>
+                  </button>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <a
+                      href={imgUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Open ${img.file_name} in new tab`}
+                      title="Open in new tab"
+                      className="rounded p-1 transition-colors hover:bg-[var(--surface)]"
+                      style={{ color: "var(--fg-muted)" }}
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                    <a
+                      href={imgDownloadUrl}
+                      download={img.file_name}
+                      aria-label={`Download ${img.file_name}`}
+                      title="Download image"
+                      className="rounded p-1 transition-colors hover:bg-[var(--surface)]"
+                      style={{ color: "var(--accent)" }}
+                    >
+                      <Download className="h-3 w-3" />
+                    </a>
+                  </div>
+                </div>
               </div>
-            </button>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -65,6 +103,7 @@ export function AttachmentList({
         <div className="flex flex-wrap gap-2">
           {files.map((doc) => {
             const url = doc.public_url!;
+            const downloadUrl = buildDownloadUrl(url, doc.file_name);
             return (
               <div
                 key={doc.id}
@@ -90,12 +129,22 @@ export function AttachmentList({
                 </button>
                 <a
                   href={url}
-                  download={doc.file_name}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label={`Download ${doc.file_name}`}
+                  aria-label={`Open ${doc.file_name} in new tab`}
+                  title="Open in new tab"
                   className="rounded p-1 transition-colors hover:bg-[var(--surface)]"
                   style={{ color: "var(--fg-muted)" }}
+                >
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                <a
+                  href={downloadUrl}
+                  download={doc.file_name}
+                  aria-label={`Download ${doc.file_name}`}
+                  title="Download PDF"
+                  className="rounded p-1 transition-colors hover:bg-[var(--surface)]"
+                  style={{ color: "var(--accent)" }}
                 >
                   <Download className="h-3 w-3" />
                 </a>
@@ -125,7 +174,7 @@ export function AttachmentList({
                 Open in new tab
               </a>
               <a
-                href={activeDoc.public_url}
+                href={buildDownloadUrl(activeDoc.public_url, activeDoc.file_name)}
                 download={activeDoc.file_name}
                 className="btn-primary text-xs"
               >
