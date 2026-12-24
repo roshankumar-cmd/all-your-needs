@@ -15,6 +15,11 @@ import { getSupportEnabled } from "@/lib/queries/site";
 import { buildStudentHref, formatShortDate } from "@/lib/utils";
 
 export const revalidate = 300;
+export const dynamicParams = true;
+
+export function generateStaticParams() {
+  return [];
+}
 
 export default async function StudentLayout({
   children,
