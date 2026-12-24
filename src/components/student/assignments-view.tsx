@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ClipboardList, Clock, FileCheck2, Info } from "lucide-react";
+import { ChevronDown, ClipboardList, Clock, FileCheck2, Info } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { LocalCheck } from "@/components/ui/local-check";
@@ -19,6 +19,11 @@ export function AssignmentsView({
 }) {
   const [subjectId, setSubjectId] = useState("all");
   const [statusFilter, setStatusFilter] = useState<"active" | "all" | "closed">("all");
+  const [expandedPanels, setExpandedPanels] = useState<Record<string, boolean>>({});
+
+  const togglePanel = (key: string) => {
+    setExpandedPanels((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const filtered = useMemo(() => {
     return assignments.filter((a) => {
@@ -135,38 +140,96 @@ export function AssignmentsView({
                   </div>
                 </div>
 
-                <div className="mt-5 grid gap-4 md:grid-cols-2">
-                  <div
-                    className="rounded-xl border p-4"
-                    style={{
-                      backgroundColor: "var(--surface-muted)",
-                      borderColor: "var(--border)",
-                    }}
-                  >
-                    <h3 className="flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase" style={{ color: "var(--fg-muted)" }}>
-                      <Info className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
-                      Professor&apos;s Instructions
-                    </h3>
-                    <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">
-                      {a.professor_instructions || "No specific instructions provided yet."}
-                    </p>
-                  </div>
+                <div className="mt-4 grid items-start gap-3 md:grid-cols-2">
+                  {(() => {
+                    const instructionsKey = `${a.id}:instructions`;
+                    const instructionsOpen = Boolean(expandedPanels[instructionsKey]);
+                    const guideKey = `${a.id}:guide`;
+                    const guideOpen = Boolean(expandedPanels[guideKey]);
+                    return (
+                      <>
+                        <div
+                          className="overflow-hidden rounded-xl border"
+                          style={{
+                            backgroundColor: "var(--surface-muted)",
+                            borderColor: "var(--border)",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            aria-expanded={instructionsOpen}
+                            onClick={() => togglePanel(instructionsKey)}
+                            className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[var(--surface)]"
+                          >
+                            <span
+                              className="flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase"
+                              style={{ color: "var(--fg-muted)" }}
+                            >
+                              <Info className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
+                              Professor&apos;s Instructions
+                            </span>
+                            <ChevronDown
+                              className="h-4 w-4 shrink-0 transition-transform duration-200"
+                              style={{
+                                color: "var(--fg-muted)",
+                                transform: instructionsOpen ? "rotate(180deg)" : "rotate(0deg)",
+                              }}
+                            />
+                          </button>
+                          {instructionsOpen && (
+                            <div
+                              className="border-t px-4 py-3"
+                              style={{ borderColor: "var(--border)" }}
+                            >
+                              <p className="whitespace-pre-wrap text-sm leading-relaxed">
+                                {a.professor_instructions || "No specific instructions provided yet."}
+                              </p>
+                            </div>
+                          )}
+                        </div>
 
-                  <div
-                    className="rounded-xl border p-4"
-                    style={{
-                      backgroundColor: "var(--accent-soft)",
-                      borderColor: "var(--accent-border)",
-                    }}
-                  >
-                    <h3 className="flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase" style={{ color: "var(--accent)" }}>
-                      <ClipboardList className="h-3.5 w-3.5" />
-                      How to Make It
-                    </h3>
-                    <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">
-                      {a.how_to_make || "Step-by-step preparation guide has not been added yet."}
-                    </p>
-                  </div>
+                        <div
+                          className="overflow-hidden rounded-xl border"
+                          style={{
+                            backgroundColor: "var(--accent-soft)",
+                            borderColor: "var(--accent-border)",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            aria-expanded={guideOpen}
+                            onClick={() => togglePanel(guideKey)}
+                            className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:opacity-90"
+                          >
+                            <span
+                              className="flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase"
+                              style={{ color: "var(--accent)" }}
+                            >
+                              <ClipboardList className="h-3.5 w-3.5 shrink-0" />
+                              How to Make It
+                            </span>
+                            <ChevronDown
+                              className="h-4 w-4 shrink-0 transition-transform duration-200"
+                              style={{
+                                color: "var(--accent)",
+                                transform: guideOpen ? "rotate(180deg)" : "rotate(0deg)",
+                              }}
+                            />
+                          </button>
+                          {guideOpen && (
+                            <div
+                              className="border-t px-4 py-3"
+                              style={{ borderColor: "var(--accent-border)" }}
+                            >
+                              <p className="whitespace-pre-wrap text-sm leading-relaxed">
+                                {a.how_to_make || "Step-by-step preparation guide has not been added yet."}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <UpdateNote note={a.update_note} />
