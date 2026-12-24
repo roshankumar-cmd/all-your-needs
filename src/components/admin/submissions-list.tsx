@@ -5,7 +5,11 @@ import { useRouter } from "next/navigation";
 import { Loader2, Pencil, Send, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { DraftEditModal } from "@/components/admin/draft-edit-modal";
-import { deleteDraftAction, submitDraftAction } from "@/lib/actions/admin";
+import {
+  clearReviewedSubmissionsAction,
+  deleteDraftAction,
+  submitDraftAction,
+} from "@/lib/actions/admin";
 import { ENTITY_LABELS } from "@/lib/constants";
 import { formatShortDate } from "@/lib/utils";
 import type {
@@ -36,6 +40,7 @@ export function SubmissionsList({
 }) {
   const router = useRouter();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [clearingMode, setClearingMode] = useState<"approved" | "all_reviewed" | null>(null);
   const [editing, setEditing] = useState<PendingEdit | null>(null);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
@@ -49,6 +54,34 @@ export function SubmissionsList({
       </div>
     );
   }
+
+  const approvedCount = edits.filter((e) => e.status === "approved").length;
+  const rejectedCount = edits.filter((e) => e.status === "rejected").length;
+  const reviewedCount = approvedCount + rejectedCount;
+
+  const handleBulkClear = async (mode: "approved" | "all_reviewed") => {
+    const label =
+      mode === "approved"
+        ? `${approvedCount} approved submission${approvedCount === 1 ? "" : "s"}`
+        : `${reviewedCount} reviewed (approved & rejected) submission${reviewedCount === 1 ? "" : "s"}`;
+    if (
+      !confirm(
+        `Remove ${label} from your history? Live published posts on the website will NOT be affected.`
+      )
+    ) {
+      return;
+    }
+
+    setClearingMode(mode);
+    setFeedback(null);
+    try {
+      const res = await clearReviewedSubmissionsAction(mode);
+      setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+      router.refresh();
+    } finally {
+      setClearingMode(null);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -68,6 +101,54 @@ export function SubmissionsList({
         </div>
       )}
 
+      {reviewedCount > 0 && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-2.5"
+          style={{
+            backgroundColor: "var(--surface)",
+            borderColor: "var(--border)",
+          }}
+        >
+          <p className="text-xs" style={{ color: "var(--fg-muted)" }}>
+            <strong style={{ color: "var(--fg)" }}>{reviewedCount}</strong> reviewed{" "}
+            {reviewedCount === 1 ? "entry" : "entries"} in history (removing only clears this list;
+            live posts stay published).
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {approvedCount > 0 && (
+              <button
+                type="button"
+                disabled={clearingMode !== null || busyId !== null}
+                onClick={() => void handleBulkClear("approved")}
+                className="btn-secondary px-2.5 py-1 text-xs"
+              >
+                {clearingMode === "approved" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                Clear Approved ({approvedCount})
+              </button>
+            )}
+            {rejectedCount > 0 && approvedCount > 0 && (
+              <button
+                type="button"
+                disabled={clearingMode !== null || busyId !== null}
+                onClick={() => void handleBulkClear("all_reviewed")}
+                className="btn-danger px-2.5 py-1 text-xs"
+              >
+                {clearingMode === "all_reviewed" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                Clear All Reviewed ({reviewedCount})
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="surface-card divide-y" style={{ borderColor: "var(--border)" }}>
         {edits.map((edit) => {
           const tone =
@@ -81,6 +162,10 @@ export function SubmissionsList({
           const canEdit =
             (edit.status === "draft" || edit.status === "rejected") &&
             edit.action !== "delete";
+          const canDelete =
+            edit.status === "draft" ||
+            edit.status === "approved" ||
+            edit.status === "rejected";
 
           return (
             <div key={edit.id} className="space-y-2 p-4 sm:p-5">
@@ -101,7 +186,7 @@ export function SubmissionsList({
                   {canEdit && (
                     <button
                       type="button"
-                      disabled={busyId === edit.id}
+                      disabled={busyId === edit.id || clearingMode !== null}
                       onClick={() => setEditing(edit)}
                       className="btn-secondary px-2.5 py-1 text-xs"
                     >
@@ -112,7 +197,7 @@ export function SubmissionsList({
                   {(edit.status === "draft" || edit.status === "rejected") && (
                     <button
                       type="button"
-                      disabled={busyId === edit.id}
+                      disabled={busyId === edit.id || clearingMode !== null}
                       onClick={async () => {
                         setBusyId(edit.id);
                         setFeedback(null);
@@ -134,10 +219,10 @@ export function SubmissionsList({
                       {edit.status === "rejected" ? "Resubmit" : "Submit"}
                     </button>
                   )}
-                  {edit.status === "draft" && (
+                  {canDelete && (
                     <button
                       type="button"
-                      disabled={busyId === edit.id}
+                      disabled={busyId === edit.id || clearingMode !== null}
                       onClick={async () => {
                         setBusyId(edit.id);
                         setFeedback(null);
@@ -151,7 +236,11 @@ export function SubmissionsList({
                       }}
                       className="btn-danger px-2.5 py-1 text-xs"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      {busyId === edit.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
                       Delete
                     </button>
                   )}

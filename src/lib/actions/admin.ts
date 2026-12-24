@@ -673,20 +673,105 @@ export async function rejectPendingEditAction(
   return { ok: true, message: "Returned to sub-admin with your note." };
 }
 
-export async function deleteDraftAction(pendingEditId: string): Promise<{ ok: boolean; message: string }> {
+export async function deleteDraftAction(
+  pendingEditId: string
+): Promise<{ ok: boolean; message: string }> {
   const admin = await requireAdmin();
   const supabase = await createServerSupabaseClient();
+
+  const { data: existing } = await supabase
+    .from("pending_edits")
+    .select("status, pending_files")
+    .eq("id", pendingEditId)
+    .eq("submitted_by", admin.userId)
+    .in("status", ["draft", "approved", "rejected"])
+    .maybeSingle();
+
+  if (!existing) {
+    return {
+      ok: false,
+      message: "Only your drafts and reviewed (approved or rejected) submissions can be deleted.",
+    };
+  }
 
   const { error } = await supabase
     .from("pending_edits")
     .delete()
     .eq("id", pendingEditId)
     .eq("submitted_by", admin.userId)
-    .eq("status", "draft");
+    .in("status", ["draft", "approved", "rejected"]);
 
   if (error) return { ok: false, message: error.message };
+
+  // Clean up any leftover staging files in pending-docs (live public-docs are untouched)
+  const pendingFiles = Array.isArray(existing.pending_files)
+    ? (existing.pending_files as PendingFileMeta[])
+    : [];
+  const stagingPaths = pendingFiles
+    .filter((f) => f.bucket === "pending-docs" && Boolean(f.storage_path))
+    .map((f) => f.storage_path);
+  if (stagingPaths.length > 0 && isServiceRoleConfigured()) {
+    const adminClient = createAdminSupabaseClient();
+    await adminClient.storage.from("pending-docs").remove(stagingPaths);
+  }
+
   revalidatePath("/admin", "layout");
-  return { ok: true, message: "Draft deleted." };
+  return {
+    ok: true,
+    message:
+      existing.status === "draft"
+        ? "Draft deleted."
+        : "Submission removed from your history.",
+  };
+}
+
+export async function clearReviewedSubmissionsAction(
+  mode: "approved" | "all_reviewed" = "approved"
+): Promise<{ ok: boolean; message: string }> {
+  const admin = await requireAdmin();
+  const supabase = await createServerSupabaseClient();
+  const statuses = mode === "approved" ? ["approved"] : ["approved", "rejected"];
+
+  const { data: rows, error: fetchError } = await supabase
+    .from("pending_edits")
+    .select("id, pending_files")
+    .eq("submitted_by", admin.userId)
+    .in("status", statuses);
+
+  if (fetchError) return { ok: false, message: fetchError.message };
+  if (!rows || rows.length === 0) {
+    return { ok: true, message: "Nothing to clear." };
+  }
+
+  const { error } = await supabase
+    .from("pending_edits")
+    .delete()
+    .eq("submitted_by", admin.userId)
+    .in("status", statuses);
+
+  if (error) return { ok: false, message: error.message };
+
+  const stagingPaths: string[] = [];
+  for (const row of rows) {
+    const files = Array.isArray(row.pending_files)
+      ? (row.pending_files as PendingFileMeta[])
+      : [];
+    for (const f of files) {
+      if (f.bucket === "pending-docs" && f.storage_path) {
+        stagingPaths.push(f.storage_path);
+      }
+    }
+  }
+  if (stagingPaths.length > 0 && isServiceRoleConfigured()) {
+    const adminClient = createAdminSupabaseClient();
+    await adminClient.storage.from("pending-docs").remove(stagingPaths);
+  }
+
+  revalidatePath("/admin", "layout");
+  return {
+    ok: true,
+    message: `Cleared ${rows.length} ${mode === "approved" ? "approved" : "reviewed"} submission${rows.length === 1 ? "" : "s"}.`,
+  };
 }
 
 export async function submitDraftAction(
