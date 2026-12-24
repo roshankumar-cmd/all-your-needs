@@ -11,6 +11,7 @@ import {
   MailOpen,
   Pencil,
   Plus,
+  QrCode,
   Save,
   Trash2,
   UserCircle2,
@@ -22,6 +23,7 @@ import {
   deleteTeamMemberAction,
   markContactMessageReadAction,
   updateSiteSettingsAction,
+  updateSupportSettingsAction,
   upsertTeamMemberAction,
 } from "@/lib/actions/site";
 import { createClient } from "@/lib/supabase/client";
@@ -36,7 +38,7 @@ const ALLOWED_PHOTO_TYPES = new Set([
 ]);
 const MAX_TEAM_PHOTO_BYTES = 10 * 1024 * 1024; // 10 MB (direct browser upload)
 
-type ActiveTab = "about" | "contact" | "messages";
+type ActiveTab = "about" | "contact" | "support" | "messages";
 
 interface MemberFormState {
   id: string | null;
@@ -98,6 +100,20 @@ export function SiteManager({
   const [instagramUrl, setInstagramUrl] = useState(initialSettings.instagram_url ?? "");
   const [websiteUrl, setWebsiteUrl] = useState(initialSettings.website_url ?? "");
 
+  // Support (UPI) state
+  const [supportAccountName, setSupportAccountName] = useState(
+    initialSettings.support_account_name ?? ""
+  );
+  const [supportUpiId, setSupportUpiId] = useState(initialSettings.support_upi_id ?? "");
+  const [supportQrPath, setSupportQrPath] = useState<string | null>(
+    initialSettings.support_qr_path
+  );
+  const [supportQrUrl, setSupportQrUrl] = useState<string | null>(
+    initialSettings.support_qr_url
+  );
+  const [uploadingQr, setUploadingQr] = useState(false);
+  const qrInputRef = useRef<HTMLInputElement>(null);
+
   // Team member form state
   const [memberOpen, setMemberOpen] = useState(false);
   const [memberForm, setMemberForm] = useState<MemberFormState>(EMPTY_MEMBER);
@@ -121,6 +137,76 @@ export function SiteManager({
         linkedin_url: linkedinUrl,
         instagram_url: instagramUrl,
         website_url: websiteUrl,
+      });
+      setFeedback(res);
+      if (res.ok) router.refresh();
+    });
+  };
+
+  const handleQrUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setFeedback(null);
+    if (!ALLOWED_PHOTO_TYPES.has(file.type)) {
+      setFeedback({
+        ok: false,
+        message: "Only JPEG, PNG, WebP, or GIF images are allowed.",
+      });
+      if (qrInputRef.current) qrInputRef.current.value = "";
+      return;
+    }
+    if (file.size > MAX_TEAM_PHOTO_BYTES) {
+      setFeedback({
+        ok: false,
+        message: "QR image must be 10 MB or smaller.",
+      });
+      if (qrInputRef.current) qrInputRef.current.value = "";
+      return;
+    }
+
+    setUploadingQr(true);
+    try {
+      const supabase = createClient();
+      const safeName = sanitizeFileName(file.name, file.type);
+      const uniqueId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const path = `site/support/${uniqueId}-${safeName}`;
+
+      const { error } = await supabase.storage
+        .from("public-docs")
+        .upload(path, file, {
+          contentType: file.type,
+          upsert: false,
+        });
+
+      if (error) {
+        setFeedback({ ok: false, message: `Upload failed: ${error.message}` });
+        return;
+      }
+
+      const { data: pub } = supabase.storage.from("public-docs").getPublicUrl(path);
+      setSupportQrPath(path);
+      setSupportQrUrl(pub.publicUrl);
+      setFeedback({
+        ok: true,
+        message: "QR image uploaded directly to storage. Click Save Support Details to publish it.",
+      });
+    } finally {
+      setUploadingQr(false);
+      if (qrInputRef.current) qrInputRef.current.value = "";
+    }
+  };
+
+  const saveSupportSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await updateSupportSettingsAction({
+        support_account_name: supportAccountName,
+        support_upi_id: supportUpiId,
+        support_qr_path: supportQrPath,
+        support_qr_url: supportQrUrl,
       });
       setFeedback(res);
       if (res.ok) router.refresh();
@@ -268,18 +354,22 @@ export function SiteManager({
           >
             Site Pages
           </p>
-          <h1 className="mt-1 text-3xl font-semibold">About &amp; Contact</h1>
+          <h1 className="mt-1 text-3xl font-semibold">Site &amp; Support</h1>
           <p className="mt-1 text-sm" style={{ color: "var(--fg-muted)" }}>
-            Upload your photo and other team members, edit your story and contact details, and read student messages.
+            Manage About &amp; team photos, Contact details, Support UPI QR &amp; ID, and student messages.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link href="/about" target="_blank" className="btn-secondary text-xs">
             View About
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
           <Link href="/contact" target="_blank" className="btn-secondary text-xs">
             View Contact
+            <ExternalLink className="h-3.5 w-3.5" />
+          </Link>
+          <Link href="/support" target="_blank" className="btn-secondary text-xs">
+            View Support
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
         </div>
@@ -291,6 +381,7 @@ export function SiteManager({
           [
             { key: "about", label: "About & Photos" },
             { key: "contact", label: "Contact Details" },
+            { key: "support", label: "Support (UPI)" },
             {
               key: "messages",
               label: "Messages",
@@ -891,7 +982,129 @@ export function SiteManager({
         </form>
       )}
 
-      {/* TAB 3: Messages Inbox */}
+      {/* TAB 3: Support (UPI QR & ID) */}
+      {tab === "support" && (
+        <form onSubmit={saveSupportSettings} className="surface-card space-y-5 p-6">
+          <div>
+            <h2 className="text-xl font-semibold">Support (UPI QR &amp; UPI ID)</h2>
+            <p className="mt-0.5 text-xs" style={{ color: "var(--fg-muted)" }}>
+              Shown on the public Support page linked from the left sidebar. Main Admin only.
+            </p>
+          </div>
+
+          {/* QR Code upload */}
+          <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+            {supportQrUrl ? (
+              <div
+                className="rounded-xl border bg-white p-2"
+                style={{ borderColor: "var(--border)" }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={supportQrUrl}
+                  alt="UPI QR preview"
+                  className="h-36 w-36 object-contain"
+                />
+              </div>
+            ) : (
+              <div
+                className="flex h-36 w-36 items-center justify-center rounded-xl border"
+                style={{
+                  backgroundColor: "var(--surface-muted)",
+                  borderColor: "var(--border)",
+                  color: "var(--fg-muted)",
+                }}
+              >
+                <QrCode className="h-10 w-10" />
+              </div>
+            )}
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                <input
+                  ref={qrInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  className="sr-only"
+                  onChange={(e) => void handleQrUpload(e.target.files?.[0])}
+                />
+                <button
+                  type="button"
+                  disabled={uploadingQr}
+                  onClick={() => qrInputRef.current?.click()}
+                  className="btn-secondary text-xs"
+                >
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  {uploadingQr
+                    ? "Uploading..."
+                    : supportQrUrl
+                    ? "Change QR Code"
+                    : "Upload QR Code"}
+                </button>
+                {supportQrUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSupportQrPath(null);
+                      setSupportQrUrl(null);
+                    }}
+                    className="btn-secondary text-xs"
+                    style={{ color: "var(--status-danger)" }}
+                  >
+                    Remove QR
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                JPEG, PNG, WebP, or GIF · max 10 MB (direct upload). Crop cleanly around the QR code for fast scanning.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="support-account-name" className="field-label">
+                Account Holder Name
+              </label>
+              <input
+                id="support-account-name"
+                type="text"
+                maxLength={120}
+                placeholder="e.g. Roshan Kumar"
+                value={supportAccountName}
+                onChange={(e) => setSupportAccountName(e.target.value)}
+                className="field-input"
+              />
+            </div>
+            <div>
+              <label htmlFor="support-upi-id" className="field-label">
+                UPI ID
+              </label>
+              <input
+                id="support-upi-id"
+                type="text"
+                maxLength={120}
+                placeholder="e.g. yourname@okicici"
+                value={supportUpiId}
+                onChange={(e) => setSupportUpiId(e.target.value)}
+                className="field-input font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <button
+              type="submit"
+              disabled={isPending || uploadingQr}
+              className="btn-primary text-xs"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {isPending ? "Saving..." : "Save Support Details"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* TAB 4: Messages Inbox */}
       {tab === "messages" && (
         <div className="space-y-3">
           {initialMessages.length === 0 ? (

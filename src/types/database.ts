@@ -352,6 +352,10 @@ export interface SiteSettings {
   linkedin_url: string | null;
   instagram_url: string | null;
   website_url: string | null;
+  support_account_name: string | null;
+  support_upi_id: string | null;
+  support_qr_path: string | null;
+  support_qr_url: string | null;
   updated_at: string;
 }
 

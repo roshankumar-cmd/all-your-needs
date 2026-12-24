@@ -123,7 +123,7 @@ export function AdminShell({
       show: isMain,
     },
     {
-      label: "About & Contact",
+      label: "Site & Support",
       href: "/admin/site",
       icon: Info,
       show: isMain,

@@ -15,6 +15,10 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   linkedin_url: null,
   instagram_url: null,
   website_url: null,
+  support_account_name: "Roshan Kumar",
+  support_upi_id: null,
+  support_qr_path: null,
+  support_qr_url: null,
   updated_at: new Date(0).toISOString(),
 };
 
@@ -63,7 +67,18 @@ export async function getSiteSettings(): Promise<SiteSettings> {
     .maybeSingle();
 
   if (!data) return DEFAULT_SITE_SETTINGS;
-  return data as SiteSettings;
+  const settings = data as SiteSettings;
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL
+    ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/public-docs`
+    : null;
+
+  if (settings.support_qr_path && base) {
+    return {
+      ...settings,
+      support_qr_url: `${base}/${settings.support_qr_path}`,
+    };
+  }
+  return settings;
 }
 
 export async function getPublicTeamMembers(): Promise<TeamMember[]> {

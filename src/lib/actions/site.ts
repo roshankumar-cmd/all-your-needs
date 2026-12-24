@@ -195,6 +195,78 @@ export async function updateSiteSettingsAction(input: {
 }
 
 // ----------------------------------------------------------------------------
+// Main Admin: Support (UPI QR & UPI ID) Settings
+// (QR images upload directly from browser -> public-docs/site/support/...)
+// ----------------------------------------------------------------------------
+const supportSettingsSchema = z.object({
+  support_account_name: optionalText(120),
+  support_upi_id: optionalText(120),
+  support_qr_path: optionalText(300),
+  support_qr_url: optionalUrl,
+});
+
+export async function updateSupportSettingsAction(input: {
+  support_account_name?: string;
+  support_upi_id?: string;
+  support_qr_path?: string | null;
+  support_qr_url?: string | null;
+}): Promise<{ ok: boolean; message: string }> {
+  await requireMainAdmin();
+  const parsed = supportSettingsSchema.safeParse({
+    support_account_name: input.support_account_name ?? "",
+    support_upi_id: input.support_upi_id ?? "",
+    support_qr_path: input.support_qr_path ?? "",
+    support_qr_url: input.support_qr_url ?? "",
+  });
+
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Please check the support fields.",
+    };
+  }
+
+  const fields = parsed.data;
+  if (
+    fields.support_qr_path &&
+    (fields.support_qr_path.includes("..") ||
+      !fields.support_qr_path.startsWith("site/support/"))
+  ) {
+    return { ok: false, message: "Invalid QR image path." };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { data: existing } = await supabase
+    .from("site_settings")
+    .select("support_qr_path")
+    .eq("id", "default")
+    .maybeSingle();
+
+  const { error } = await supabase.from("site_settings").upsert(
+    {
+      id: "default",
+      ...fields,
+    },
+    { onConflict: "id" }
+  );
+
+  if (error) return { ok: false, message: error.message };
+
+  // Remove replaced or cleared QR image from storage cleanly
+  if (
+    existing?.support_qr_path &&
+    existing.support_qr_path !== fields.support_qr_path &&
+    existing.support_qr_path.startsWith("site/support/")
+  ) {
+    await supabase.storage.from("public-docs").remove([existing.support_qr_path]);
+  }
+
+  revalidatePath("/support");
+  revalidatePath("/admin/site");
+  return { ok: true, message: "Support (UPI) details saved." };
+}
+
+// ----------------------------------------------------------------------------
 // Main Admin: Create / Update / Delete Team Members
 // (Photos upload directly from browser -> public-docs/site/team/...)
 // ----------------------------------------------------------------------------

@@ -8,6 +8,7 @@ import {
   CalendarDays,
   ClipboardList,
   FileText,
+  Heart,
   HelpCircle,
   Info,
   LayoutDashboard,
@@ -296,6 +297,14 @@ export function StudentShell({
                 >
                   <Mail className="h-4 w-4 shrink-0" />
                   <span>Contact</span>
+                </Link>
+                <Link
+                  href="/support"
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-[var(--surface-muted)]"
+                  style={{ color: "var(--fg-muted)" }}
+                >
+                  <Heart className="h-4 w-4 shrink-0" />
+                  <span>Support</span>
                 </Link>
               </div>
             </div>
@@ -594,6 +603,15 @@ export function StudentShell({
             >
               <Mail className="h-4 w-4 shrink-0" />
               <span>Contact</span>
+            </Link>
+            <Link
+              href="/support"
+              onClick={closeDrawer}
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors hover:bg-[var(--surface-muted)]"
+              style={{ color: "var(--fg-muted)" }}
+            >
+              <Heart className="h-4 w-4 shrink-0" />
+              <span>Support</span>
             </Link>
           </div>
         </div>

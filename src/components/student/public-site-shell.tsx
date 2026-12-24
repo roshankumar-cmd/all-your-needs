@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Home, Info, Lock, Mail, Menu } from "lucide-react";
+import { Heart, Home, Info, Lock, Mail, Menu } from "lucide-react";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { NavDrawer } from "@/components/ui/nav-drawer";
@@ -12,6 +12,7 @@ const PUBLIC_LINKS = [
   { href: "/", label: "Home", icon: Home },
   { href: "/about", label: "About", icon: Info },
   { href: "/contact", label: "Contact", icon: Mail },
+  { href: "/support", label: "Support", icon: Heart },
 ] as const;
 
 export function PublicSiteHeader() {

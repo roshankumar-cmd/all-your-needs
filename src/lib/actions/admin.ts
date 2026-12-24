@@ -1533,6 +1533,7 @@ export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> 
     { data: liveDocs },
     { data: allEdits },
     { data: teamRows },
+    { data: siteRows },
   ] = await Promise.all([
     listAllBucketFiles(adminClient, "pending-docs"),
     listAllBucketFiles(adminClient, "public-docs"),
@@ -1541,6 +1542,7 @@ export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> 
       .select("id, entity_type, entity_id, bucket, storage_path"),
     adminClient.from("pending_edits").select("status, pending_files"),
     adminClient.from("team_members").select("photo_path"),
+    adminClient.from("site_settings").select("support_qr_path"),
   ]);
 
   const { activeDocs, orphanedDocs } = await splitActiveAndOrphanDocuments(
@@ -1560,6 +1562,9 @@ export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> 
       .map((d) => d.storage_path),
     ...(teamRows ?? [])
       .map((t) => t.photo_path)
+      .filter((p): p is string => Boolean(p)),
+    ...(siteRows ?? [])
+      .map((s) => s.support_qr_path)
       .filter((p): p is string => Boolean(p)),
   ]);
   const activePendingPaths = new Set<string>();
