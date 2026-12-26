@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { requireMainAdmin } from "@/lib/auth";
@@ -188,6 +188,7 @@ export async function updateSiteSettingsAction(input: {
 
   if (error) return { ok: false, message: error.message };
 
+  revalidateTag("site-settings");
   revalidatePath("/about");
   revalidatePath("/contact");
   revalidatePath("/admin/site");
@@ -264,6 +265,7 @@ export async function updateSupportSettingsAction(input: {
     await supabase.storage.from("public-docs").remove([existing.support_qr_path]);
   }
 
+  revalidateTag("site-settings");
   revalidatePath("/", "layout");
   revalidatePath("/support");
   revalidatePath("/admin/site");
@@ -362,6 +364,7 @@ export async function upsertTeamMemberAction(input: {
     if (error) return { ok: false, message: error.message };
   }
 
+  revalidateTag("team-members");
   revalidatePath("/about");
   revalidatePath("/admin/site");
   return {
@@ -389,6 +392,7 @@ export async function deleteTeamMemberAction(
     await supabase.storage.from("public-docs").remove([existing.photo_path]);
   }
 
+  revalidateTag("team-members");
   revalidatePath("/about");
   revalidatePath("/admin/site");
   return {

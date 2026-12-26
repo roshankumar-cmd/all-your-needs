@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { z } from "zod";
 import {
   canAdminManageBranches,
@@ -33,6 +33,20 @@ const VALID_ENTITY_TYPES: ContentEntityType[] = [
   "opportunities",
   "announcements",
 ];
+
+function revalidateContentEntity(entityType: ContentEntityType) {
+  revalidateTag(`content:${entityType}`);
+  revalidatePath("/[branch]/[sem]", "layout");
+  revalidatePath("/admin", "layout");
+}
+
+function revalidateStructure() {
+  revalidateTag("structure");
+  for (const entityType of VALID_ENTITY_TYPES) {
+    revalidateTag(`content:${entityType}`);
+  }
+  revalidatePath("/", "layout");
+}
 
 function validatePayloadByType(entityType: ContentEntityType, raw: Record<string, unknown>) {
   switch (entityType) {
@@ -387,7 +401,7 @@ export async function saveContentAction(input: {
         metadata: { summary: input.summaryNote ?? null },
       });
 
-      revalidatePath("/", "layout");
+      revalidateContentEntity(input.entityType);
       return {
         ok: true,
         message: wasUpdated ? "Updated and published live." : "Published live to students.",
@@ -515,7 +529,7 @@ export async function deleteOrRequestDeleteAction(input: {
       metadata: { label: input.label },
     });
 
-    revalidatePath("/", "layout");
+    revalidateContentEntity(input.entityType);
     return { ok: true, message: "Deleted from live portal." };
   }
 
@@ -677,7 +691,7 @@ export async function approvePendingEditAction(
       },
     });
 
-    revalidatePath("/", "layout");
+    revalidateContentEntity(entityType);
     return { ok: true, message: "Approved and published to the student portal." };
   } catch (err: any) {
     return { ok: false, message: err?.message ?? "Approval failed." };
@@ -966,7 +980,7 @@ export async function createSubjectAction(input: {
     metadata: { code: normalizedCode, branch_count: parsed.data.branchIds.length },
   });
 
-  revalidatePath("/", "layout");
+  revalidateStructure();
   return {
     ok: true,
     message: `${parsed.data.id ? "Updated" : "Saved"} ${parsed.data.short_name} and linked to ${parsed.data.branchIds.length} branch(es).`,
@@ -984,7 +998,7 @@ export async function toggleSemesterActiveAction(
     .update({ is_active: isActive })
     .eq("id", semesterId);
   if (error) return { ok: false, message: error.message };
-  revalidatePath("/", "layout");
+  revalidateStructure();
   return { ok: true, message: isActive ? "Semester activated." : "Semester marked coming soon." };
 }
 
@@ -1003,7 +1017,7 @@ export async function createSessionAction(
     .from("academic_sessions")
     .insert({ label: clean, is_current: makeCurrent });
   if (error) return { ok: false, message: error.message };
-  revalidatePath("/", "layout");
+  revalidateStructure();
   return { ok: true, message: `Session ${clean} added.` };
 }
 
@@ -1034,7 +1048,7 @@ export async function setCurrentSessionAction(
     metadata: { label },
   });
 
-  revalidatePath("/", "layout");
+  revalidateStructure();
   return { ok: true, message: `Session ${label} is now current.` };
 }
 
@@ -1085,7 +1099,7 @@ export async function deleteSessionAction(
     metadata: { label, removed_files: removedFiles },
   });
 
-  revalidatePath("/", "layout");
+  revalidateStructure();
   return {
     ok: true,
     message:
@@ -1116,7 +1130,7 @@ export async function deleteSubjectAction(
     metadata: { label: subjectLabel, removed_files: removedFiles },
   });
 
-  revalidatePath("/", "layout");
+  revalidateStructure();
   return {
     ok: true,
     message:
@@ -1396,7 +1410,7 @@ export async function quickUpdateSyllabusStatusAction(input: {
       metadata: { status: parsedStatus.data, topic: topic.topic_title },
     });
 
-    revalidatePath("/", "layout");
+    revalidateContentEntity("syllabus_topics");
     return { ok: true, message: `"${topic.topic_title}" marked ${parsedStatus.data}.` };
   }
 
@@ -1540,7 +1554,7 @@ export async function bulkCreateSyllabusTopicsAction(input: {
       metadata: { unit_number: parsed.data.unit_number, count: rows.length },
     });
 
-    revalidatePath("/", "layout");
+    revalidateContentEntity("syllabus_topics");
     return {
       ok: true,
       message: `Added ${rows.length} syllabus topic(s) to Unit ${parsed.data.unit_number}.`,
@@ -1638,7 +1652,7 @@ export async function reorderContentItemsAction(input: {
       return { ok: false, message: firstError.message };
     }
 
-    revalidatePath("/", "layout");
+    revalidateContentEntity(input.entityType);
     return { ok: true, message: "Order updated." };
   } catch (err) {
     return {

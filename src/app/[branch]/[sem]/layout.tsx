@@ -1,15 +1,8 @@
 import { notFound } from "next/navigation";
 import { StudentShell, type SearchIndexItem } from "@/components/student/student-shell";
 import {
-  getAnnouncements,
-  getAssignments,
-  getClassNotes,
-  getDailyUpdates,
-  getExams,
-  getImportantQuestions,
-  getOpportunities,
   getStudentContext,
-  getSyllabusTopics,
+  getStudentShellData,
 } from "@/lib/queries/student";
 import { getSupportEnabled } from "@/lib/queries/site";
 import { buildStudentHref, formatShortDate } from "@/lib/utils";
@@ -33,26 +26,9 @@ export default async function StudentLayout({
   if (!ctx) notFound();
 
   const [
-    daily,
-    notes,
-    assignments,
-    opportunities,
-    announcements,
-    syllabus,
-    questions,
-    exams,
+    { daily, notes, assignments, opportunities, announcements, syllabus, questions, exams },
     supportEnabled,
-  ] = await Promise.all([
-    getDailyUpdates(ctx),
-    getClassNotes(ctx),
-    getAssignments(ctx),
-    getOpportunities(ctx),
-    getAnnouncements(ctx),
-    getSyllabusTopics(ctx),
-    getImportantQuestions(ctx),
-    getExams(ctx),
-    getSupportEnabled(),
-  ]);
+  ] = await Promise.all([getStudentShellData(ctx), getSupportEnabled()]);
 
   const basePath = buildStudentHref(ctx.branch.code, ctx.semester.number);
 

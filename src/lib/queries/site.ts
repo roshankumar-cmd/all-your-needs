@@ -1,6 +1,10 @@
+import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { createPublicSupabaseClient, createServerSupabaseClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import type { ContactMessage, SiteSettings, TeamMember } from "@/types/database";
+
+const REVALIDATE_SECONDS = 300;
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   id: "default",
@@ -57,70 +61,91 @@ function resolveTeamPhotoUrl(
   return member;
 }
 
-export async function getSiteSettings(): Promise<SiteSettings> {
-  if (!isSupabaseConfigured()) return DEFAULT_SITE_SETTINGS;
+const fetchSiteSettingsCached = unstable_cache(
+  async (): Promise<SiteSettings> => {
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("site_settings")
+      .select("*")
+      .eq("id", "default")
+      .maybeSingle();
 
-  const supabase = createPublicSupabaseClient();
-  const { data } = await supabase
-    .from("site_settings")
-    .select("*")
-    .eq("id", "default")
-    .maybeSingle();
-
-  if (!data) return DEFAULT_SITE_SETTINGS;
-  const raw = data as Partial<SiteSettings>;
-  const settings: SiteSettings = {
-    ...DEFAULT_SITE_SETTINGS,
-    ...raw,
-    support_enabled: raw.support_enabled ?? true,
-  };
-  const base = process.env.NEXT_PUBLIC_SUPABASE_URL
-    ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/public-docs`
-    : null;
-
-  if (settings.support_qr_path && base) {
-    return {
-      ...settings,
-      support_qr_url: `${base}/${settings.support_qr_path}`,
+    if (!data) return DEFAULT_SITE_SETTINGS;
+    const raw = data as Partial<SiteSettings>;
+    const settings: SiteSettings = {
+      ...DEFAULT_SITE_SETTINGS,
+      ...raw,
+      support_enabled: raw.support_enabled ?? true,
     };
-  }
-  return settings;
-}
+    const base = process.env.NEXT_PUBLIC_SUPABASE_URL
+      ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/public-docs`
+      : null;
 
-export async function getSupportEnabled(): Promise<boolean> {
+    if (settings.support_qr_path && base) {
+      return {
+        ...settings,
+        support_qr_url: `${base}/${settings.support_qr_path}`,
+      };
+    }
+    return settings;
+  },
+  ["site-settings"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["site-settings"] }
+);
+
+export const getSiteSettings = cache(async (): Promise<SiteSettings> => {
+  if (!isSupabaseConfigured()) return DEFAULT_SITE_SETTINGS;
+  return fetchSiteSettingsCached();
+});
+
+const fetchSupportEnabledCached = unstable_cache(
+  async (): Promise<boolean> => {
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("site_settings")
+      .select("support_enabled")
+      .eq("id", "default")
+      .maybeSingle();
+
+    if (!data || typeof data.support_enabled !== "boolean") return true;
+    return data.support_enabled;
+  },
+  ["support-enabled"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["site-settings"] }
+);
+
+export const getSupportEnabled = cache(async (): Promise<boolean> => {
   if (!isSupabaseConfigured()) return DEFAULT_SITE_SETTINGS.support_enabled;
+  return fetchSupportEnabledCached();
+});
 
-  const supabase = createPublicSupabaseClient();
-  const { data } = await supabase
-    .from("site_settings")
-    .select("support_enabled")
-    .eq("id", "default")
-    .maybeSingle();
+const fetchPublicTeamMembersCached = unstable_cache(
+  async (): Promise<TeamMember[]> => {
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("team_members")
+      .select("*")
+      .eq("is_visible", true)
+      .order("is_creator", { ascending: false })
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true });
 
-  if (!data || typeof data.support_enabled !== "boolean") return true;
-  return data.support_enabled;
-}
+    if (!data || data.length === 0) return [];
 
-export async function getPublicTeamMembers(): Promise<TeamMember[]> {
+    const base = process.env.NEXT_PUBLIC_SUPABASE_URL
+      ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/public-docs`
+      : null;
+
+    return (data as TeamMember[]).map((m) => resolveTeamPhotoUrl(m, base));
+  },
+  ["public-team-members"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["team-members"] }
+);
+
+export const getPublicTeamMembers = cache(async (): Promise<TeamMember[]> => {
   if (!isSupabaseConfigured()) return DEFAULT_TEAM_MEMBERS;
-
-  const supabase = createPublicSupabaseClient();
-  const { data } = await supabase
-    .from("team_members")
-    .select("*")
-    .eq("is_visible", true)
-    .order("is_creator", { ascending: false })
-    .order("sort_order", { ascending: true })
-    .order("created_at", { ascending: true });
-
-  if (!data || data.length === 0) return [];
-
-  const base = process.env.NEXT_PUBLIC_SUPABASE_URL
-    ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/public-docs`
-    : null;
-
-  return (data as TeamMember[]).map((m) => resolveTeamPhotoUrl(m, base));
-}
+  return fetchPublicTeamMembersCached();
+});
 
 export async function getAllTeamMembers(): Promise<TeamMember[]> {
   if (!isSupabaseConfigured()) return DEFAULT_TEAM_MEMBERS;

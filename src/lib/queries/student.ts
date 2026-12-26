@@ -1,3 +1,5 @@
+import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { createPublicSupabaseClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import {
@@ -33,12 +35,34 @@ import type {
   SyllabusTopic,
 } from "@/types/database";
 
-export async function getDirectoryOverview(): Promise<{
+const REVALIDATE_SECONDS = 300;
+
+const fetchDirectoryOverviewCached = unstable_cache(
+  async () => {
+    const supabase = createPublicSupabaseClient();
+    const [{ data: branches }, { data: semesters }, { data: sessions }] = await Promise.all([
+      supabase.from("branches").select("*").eq("is_active", true).order("sort_order"),
+      supabase.from("semesters").select("*").order("number"),
+      supabase.from("academic_sessions").select("*").order("is_current", { ascending: false }).limit(1),
+    ]);
+
+    return {
+      branches: (branches ?? []) as Branch[],
+      semesters: (semesters ?? []) as Semester[],
+      session: (sessions?.[0] ?? PREVIEW_SESSION) as AcademicSession,
+      isPreviewMode: false,
+    };
+  },
+  ["directory-overview"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["structure"] }
+);
+
+export const getDirectoryOverview = cache(async (): Promise<{
   branches: Branch[];
   semesters: Semester[];
   session: AcademicSession;
   isPreviewMode: boolean;
-}> {
+}> => {
   if (!isSupabaseConfigured()) {
     return {
       branches: PREVIEW_BRANCHES,
@@ -47,82 +71,76 @@ export async function getDirectoryOverview(): Promise<{
       isPreviewMode: true,
     };
   }
+  return fetchDirectoryOverviewCached();
+});
 
-  const supabase = createPublicSupabaseClient();
-  const [{ data: branches }, { data: semesters }, { data: sessions }] = await Promise.all([
-    supabase.from("branches").select("*").eq("is_active", true).order("sort_order"),
-    supabase.from("semesters").select("*").order("number"),
-    supabase.from("academic_sessions").select("*").order("is_current", { ascending: false }).limit(1),
-  ]);
+const fetchStudentContextCached = unstable_cache(
+  async (normalizedBranch: string, semNumber: number): Promise<StudentContextData | null> => {
+    const supabase = createPublicSupabaseClient();
+    const [{ data: branches }, { data: semesters }, { data: sessions }] = await Promise.all([
+      supabase.from("branches").select("*").eq("is_active", true).order("sort_order"),
+      supabase.from("semesters").select("*").order("number"),
+      supabase.from("academic_sessions").select("*").eq("is_current", true).limit(1),
+    ]);
 
-  return {
-    branches: (branches ?? []) as Branch[],
-    semesters: (semesters ?? []) as Semester[],
-    session: (sessions?.[0] ?? PREVIEW_SESSION) as AcademicSession,
-    isPreviewMode: false,
-  };
-}
+    const branch = (branches ?? []).find((b) => b.code === normalizedBranch) as Branch | undefined;
+    const semester = (semesters ?? []).find((s) => s.number === semNumber) as Semester | undefined;
+    const session = (sessions?.[0] ?? null) as AcademicSession | null;
 
-export async function getStudentContext(
-  branchCode: string,
-  semSlug: string
-): Promise<StudentContextData | null> {
-  const semNumber = parseSemSlug(semSlug);
-  if (!semNumber) return null;
+    if (!branch || !semester || !session) return null;
 
-  const normalizedBranch = branchCode.toLowerCase();
+    const { data: offerings } = await supabase
+      .from("subject_offerings")
+      .select("sort_order, subject:subjects(*)")
+      .eq("branch_id", branch.id)
+      .eq("semester_id", semester.id)
+      .eq("session_id", session.id)
+      .eq("is_active", true)
+      .order("sort_order");
 
-  if (!isSupabaseConfigured()) {
-    const branch = PREVIEW_BRANCHES.find((b) => b.code === normalizedBranch);
-    const semester = PREVIEW_SEMESTERS.find((s) => s.number === semNumber);
-    if (!branch || !semester) return null;
+    const subjects = (offerings ?? [])
+      .map((o: any) => o.subject as Subject | null)
+      .filter((s): s is Subject => Boolean(s && s.is_active));
+
     return {
       branch,
       semester,
-      session: PREVIEW_SESSION,
-      branches: PREVIEW_BRANCHES,
-      semesters: PREVIEW_SEMESTERS,
-      subjects: semNumber === 1 ? PREVIEW_SUBJECTS : [],
-      isPreviewMode: true,
+      session,
+      branches: (branches ?? []) as Branch[],
+      semesters: (semesters ?? []) as Semester[],
+      subjects,
+      isPreviewMode: false,
     };
+  },
+  ["student-context"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["structure"] }
+);
+
+export const getStudentContext = cache(
+  async (branchCode: string, semSlug: string): Promise<StudentContextData | null> => {
+    const semNumber = parseSemSlug(semSlug);
+    if (!semNumber) return null;
+
+    const normalizedBranch = branchCode.toLowerCase();
+
+    if (!isSupabaseConfigured()) {
+      const branch = PREVIEW_BRANCHES.find((b) => b.code === normalizedBranch);
+      const semester = PREVIEW_SEMESTERS.find((s) => s.number === semNumber);
+      if (!branch || !semester) return null;
+      return {
+        branch,
+        semester,
+        session: PREVIEW_SESSION,
+        branches: PREVIEW_BRANCHES,
+        semesters: PREVIEW_SEMESTERS,
+        subjects: semNumber === 1 ? PREVIEW_SUBJECTS : [],
+        isPreviewMode: true,
+      };
+    }
+
+    return fetchStudentContextCached(normalizedBranch, semNumber);
   }
-
-  const supabase = createPublicSupabaseClient();
-  const [{ data: branches }, { data: semesters }, { data: sessions }] = await Promise.all([
-    supabase.from("branches").select("*").eq("is_active", true).order("sort_order"),
-    supabase.from("semesters").select("*").order("number"),
-    supabase.from("academic_sessions").select("*").eq("is_current", true).limit(1),
-  ]);
-
-  const branch = (branches ?? []).find((b) => b.code === normalizedBranch) as Branch | undefined;
-  const semester = (semesters ?? []).find((s) => s.number === semNumber) as Semester | undefined;
-  const session = (sessions?.[0] ?? null) as AcademicSession | null;
-
-  if (!branch || !semester || !session) return null;
-
-  const { data: offerings } = await supabase
-    .from("subject_offerings")
-    .select("sort_order, subject:subjects(*)")
-    .eq("branch_id", branch.id)
-    .eq("semester_id", semester.id)
-    .eq("session_id", session.id)
-    .eq("is_active", true)
-    .order("sort_order");
-
-  const subjects = (offerings ?? [])
-    .map((o: any) => o.subject as Subject | null)
-    .filter((s): s is Subject => Boolean(s && s.is_active));
-
-  return {
-    branch,
-    semester,
-    session,
-    branches: (branches ?? []) as Branch[],
-    semesters: (semesters ?? []) as Semester[],
-    subjects,
-    isPreviewMode: false,
-  };
-}
+);
 
 async function attachDocuments<T extends { id: string; documents?: DocumentAttachment[] }>(
   entityType: ContentEntityType,
@@ -153,174 +171,449 @@ async function attachDocuments<T extends { id: string; documents?: DocumentAttac
   }));
 }
 
-export async function getDailyUpdates(ctx: StudentContextData): Promise<DailyUpdate[]> {
+const fetchDailyUpdatesCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string, subjectIdsKey: string) => {
+    const subjectIds = subjectIdsKey.split(",");
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("daily_updates")
+      .select("*, subject:subjects(*)")
+      .eq("session_id", sessionId)
+      .eq("semester_id", semesterId)
+      .in("subject_id", subjectIds)
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .order("sort_order", { ascending: true, nullsFirst: true })
+      .order("update_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(150);
+
+    return attachDocuments("daily_updates", (data ?? []) as DailyUpdate[]);
+  },
+  ["daily-updates"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:daily_updates"] }
+);
+
+export const getDailyUpdates = cache(async (ctx: StudentContextData): Promise<DailyUpdate[]> => {
   if (ctx.isPreviewMode) {
     return ctx.semester.number === 1 ? getPreviewDailyUpdates() : [];
   }
   const subjectIds = ctx.subjects.map((s) => s.id);
   if (subjectIds.length === 0) return [];
+  return fetchDailyUpdatesCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIds.join(","));
+});
 
-  const supabase = createPublicSupabaseClient();
-  const { data } = await supabase
-    .from("daily_updates")
-    .select("*, subject:subjects(*)")
-    .eq("session_id", ctx.session.id)
-    .eq("semester_id", ctx.semester.id)
-    .in("subject_id", subjectIds)
-    .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
-    .order("sort_order", { ascending: true, nullsFirst: true })
-    .order("update_date", { ascending: false })
-    .order("created_at", { ascending: false });
+const fetchClassNotesCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string, subjectIdsKey: string) => {
+    const subjectIds = subjectIdsKey.split(",");
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("class_notes")
+      .select("*, subject:subjects(*)")
+      .eq("session_id", sessionId)
+      .eq("semester_id", semesterId)
+      .in("subject_id", subjectIds)
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .order("sort_order", { ascending: true, nullsFirst: true })
+      .order("topic_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(150);
 
-  return attachDocuments("daily_updates", (data ?? []) as DailyUpdate[]);
-}
+    return attachDocuments("class_notes", (data ?? []) as ClassNote[]);
+  },
+  ["class-notes"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:class_notes"] }
+);
 
-export async function getClassNotes(ctx: StudentContextData): Promise<ClassNote[]> {
+export const getClassNotes = cache(async (ctx: StudentContextData): Promise<ClassNote[]> => {
   if (ctx.isPreviewMode) {
     return ctx.semester.number === 1 ? getPreviewNotes() : [];
   }
   const subjectIds = ctx.subjects.map((s) => s.id);
   if (subjectIds.length === 0) return [];
+  return fetchClassNotesCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIds.join(","));
+});
 
-  const supabase = createPublicSupabaseClient();
-  const { data } = await supabase
-    .from("class_notes")
-    .select("*, subject:subjects(*)")
-    .eq("session_id", ctx.session.id)
-    .eq("semester_id", ctx.semester.id)
-    .in("subject_id", subjectIds)
-    .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
-    .order("sort_order", { ascending: true, nullsFirst: true })
-    .order("topic_date", { ascending: false })
-    .order("created_at", { ascending: false });
+const fetchAssignmentsCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string, subjectIdsKey: string) => {
+    const subjectIds = subjectIdsKey.split(",");
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("assignments")
+      .select("*, subject:subjects(*)")
+      .eq("session_id", sessionId)
+      .eq("semester_id", semesterId)
+      .in("subject_id", subjectIds)
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .order("sort_order", { ascending: true, nullsFirst: true })
+      .order("created_at", { ascending: false })
+      .limit(150);
 
-  return attachDocuments("class_notes", (data ?? []) as ClassNote[]);
-}
+    return attachDocuments("assignments", (data ?? []) as Assignment[]);
+  },
+  ["assignments"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:assignments"] }
+);
 
-export async function getAssignments(ctx: StudentContextData): Promise<Assignment[]> {
+export const getAssignments = cache(async (ctx: StudentContextData): Promise<Assignment[]> => {
   if (ctx.isPreviewMode) {
     return ctx.semester.number === 1 ? getPreviewAssignments() : [];
   }
   const subjectIds = ctx.subjects.map((s) => s.id);
   if (subjectIds.length === 0) return [];
+  return fetchAssignmentsCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIds.join(","));
+});
 
-  const supabase = createPublicSupabaseClient();
-  const { data } = await supabase
-    .from("assignments")
-    .select("*, subject:subjects(*)")
-    .eq("session_id", ctx.session.id)
-    .eq("semester_id", ctx.semester.id)
-    .in("subject_id", subjectIds)
-    .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
-    .order("sort_order", { ascending: true, nullsFirst: true })
-    .order("created_at", { ascending: false });
+const fetchSyllabusTopicsCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string, subjectIdsKey: string) => {
+    const subjectIds = subjectIdsKey.split(",");
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("syllabus_topics")
+      .select("*, subject:subjects(*)")
+      .eq("session_id", sessionId)
+      .eq("semester_id", semesterId)
+      .in("subject_id", subjectIds)
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .order("unit_number", { ascending: true })
+      .order("sort_order", { ascending: true })
+      .limit(500);
 
-  return attachDocuments("assignments", (data ?? []) as Assignment[]);
-}
+    return (data ?? []) as SyllabusTopic[];
+  },
+  ["syllabus-topics"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:syllabus_topics"] }
+);
 
-export async function getSyllabusTopics(ctx: StudentContextData): Promise<SyllabusTopic[]> {
+export const getSyllabusTopics = cache(async (ctx: StudentContextData): Promise<SyllabusTopic[]> => {
   if (ctx.isPreviewMode) {
     return ctx.semester.number === 1 ? getPreviewSyllabus() : [];
   }
   const subjectIds = ctx.subjects.map((s) => s.id);
   if (subjectIds.length === 0) return [];
+  return fetchSyllabusTopicsCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIds.join(","));
+});
 
-  const supabase = createPublicSupabaseClient();
-  const { data } = await supabase
-    .from("syllabus_topics")
-    .select("*, subject:subjects(*)")
-    .eq("session_id", ctx.session.id)
-    .eq("semester_id", ctx.semester.id)
-    .in("subject_id", subjectIds)
-    .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
-    .order("unit_number", { ascending: true })
-    .order("sort_order", { ascending: true });
+const fetchImportantQuestionsCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string, subjectIdsKey: string) => {
+    const subjectIds = subjectIdsKey.split(",");
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("important_questions")
+      .select("*, subject:subjects(*)")
+      .eq("session_id", sessionId)
+      .eq("semester_id", semesterId)
+      .in("subject_id", subjectIds)
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .order("sort_order", { ascending: true, nullsFirst: true })
+      .order("is_professor_marked", { ascending: false })
+      .order("unit_number", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .limit(200);
 
-  return (data ?? []) as SyllabusTopic[];
-}
+    return attachDocuments("important_questions", (data ?? []) as ImportantQuestion[]);
+  },
+  ["important-questions"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:important_questions"] }
+);
 
-export async function getImportantQuestions(
-  ctx: StudentContextData
-): Promise<ImportantQuestion[]> {
-  if (ctx.isPreviewMode) {
-    return ctx.semester.number === 1 ? getPreviewQuestions() : [];
+export const getImportantQuestions = cache(
+  async (ctx: StudentContextData): Promise<ImportantQuestion[]> => {
+    if (ctx.isPreviewMode) {
+      return ctx.semester.number === 1 ? getPreviewQuestions() : [];
+    }
+    const subjectIds = ctx.subjects.map((s) => s.id);
+    if (subjectIds.length === 0) return [];
+    return fetchImportantQuestionsCached(
+      ctx.session.id,
+      ctx.semester.id,
+      ctx.branch.id,
+      subjectIds.join(",")
+    );
   }
-  const subjectIds = ctx.subjects.map((s) => s.id);
-  if (subjectIds.length === 0) return [];
+);
 
-  const supabase = createPublicSupabaseClient();
-  const { data } = await supabase
-    .from("important_questions")
-    .select("*, subject:subjects(*)")
-    .eq("session_id", ctx.session.id)
-    .eq("semester_id", ctx.semester.id)
-    .in("subject_id", subjectIds)
-    .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
-    .order("sort_order", { ascending: true, nullsFirst: true })
-    .order("is_professor_marked", { ascending: false })
-    .order("unit_number", { ascending: true, nullsFirst: false })
-    .order("created_at", { ascending: false });
+const fetchExamsCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string, subjectIdsKey: string) => {
+    const subjectIds = subjectIdsKey.split(",");
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("exams")
+      .select("*, subject:subjects(*)")
+      .eq("session_id", sessionId)
+      .eq("semester_id", semesterId)
+      .in("subject_id", subjectIds)
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .order("sort_order", { ascending: true, nullsFirst: true })
+      .order("exam_date", { ascending: true })
+      .limit(100);
 
-  return attachDocuments("important_questions", (data ?? []) as ImportantQuestion[]);
-}
+    return attachDocuments("exams", (data ?? []) as Exam[]);
+  },
+  ["exams"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:exams"] }
+);
 
-export async function getExams(ctx: StudentContextData): Promise<Exam[]> {
+export const getExams = cache(async (ctx: StudentContextData): Promise<Exam[]> => {
   if (ctx.isPreviewMode) {
     return ctx.semester.number === 1 ? getPreviewExams() : [];
   }
   const subjectIds = ctx.subjects.map((s) => s.id);
   if (subjectIds.length === 0) return [];
+  return fetchExamsCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIds.join(","));
+});
 
-  const supabase = createPublicSupabaseClient();
-  const { data } = await supabase
-    .from("exams")
-    .select("*, subject:subjects(*)")
-    .eq("session_id", ctx.session.id)
-    .eq("semester_id", ctx.semester.id)
-    .in("subject_id", subjectIds)
-    .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
-    .order("sort_order", { ascending: true, nullsFirst: true })
-    .order("exam_date", { ascending: true });
+const fetchOpportunitiesCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string) => {
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("opportunities")
+      .select("*, branch:branches(*), semester:semesters(*)")
+      .eq("session_id", sessionId)
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .or(`semester_id.is.null,semester_id.eq.${semesterId}`)
+      .order("sort_order", { ascending: true, nullsFirst: true })
+      .order("registration_deadline", { ascending: true, nullsFirst: false })
+      .order("event_start_date", { ascending: true, nullsFirst: false })
+      .limit(100);
 
-  return attachDocuments("exams", (data ?? []) as Exam[]);
-}
+    return attachDocuments("opportunities", (data ?? []) as Opportunity[]);
+  },
+  ["opportunities"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:opportunities"] }
+);
 
-export async function getOpportunities(ctx: StudentContextData): Promise<Opportunity[]> {
+export const getOpportunities = cache(async (ctx: StudentContextData): Promise<Opportunity[]> => {
   if (ctx.isPreviewMode) {
     return getPreviewOpportunities();
   }
+  return fetchOpportunitiesCached(ctx.session.id, ctx.semester.id, ctx.branch.id);
+});
 
-  const supabase = createPublicSupabaseClient();
-  const { data } = await supabase
-    .from("opportunities")
-    .select("*, branch:branches(*), semester:semesters(*)")
-    .eq("session_id", ctx.session.id)
-    .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
-    .or(`semester_id.is.null,semester_id.eq.${ctx.semester.id}`)
-    .order("sort_order", { ascending: true, nullsFirst: true })
-    .order("registration_deadline", { ascending: true, nullsFirst: false })
-    .order("event_start_date", { ascending: true, nullsFirst: false });
+const fetchAnnouncementsCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string) => {
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("announcements")
+      .select("*, branch:branches(*), semester:semesters(*)")
+      .eq("session_id", sessionId)
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .or(`semester_id.is.null,semester_id.eq.${semesterId}`)
+      .order("is_pinned", { ascending: false })
+      .order("sort_order", { ascending: true, nullsFirst: true })
+      .order("announcement_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(100);
 
-  return attachDocuments("opportunities", (data ?? []) as Opportunity[]);
-}
+    return attachDocuments("announcements", (data ?? []) as Announcement[]);
+  },
+  ["announcements"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:announcements"] }
+);
 
-export async function getAnnouncements(ctx: StudentContextData): Promise<Announcement[]> {
+export const getAnnouncements = cache(async (ctx: StudentContextData): Promise<Announcement[]> => {
   if (ctx.isPreviewMode) {
     return getPreviewAnnouncements();
   }
+  return fetchAnnouncementsCached(ctx.session.id, ctx.semester.id, ctx.branch.id);
+});
 
-  const supabase = createPublicSupabaseClient();
-  const { data } = await supabase
-    .from("announcements")
-    .select("*, branch:branches(*), semester:semesters(*)")
-    .eq("session_id", ctx.session.id)
-    .or(`branch_ids.is.null,branch_ids.cs.{${ctx.branch.id}}`)
-    .or(`semester_id.is.null,semester_id.eq.${ctx.semester.id}`)
-    .order("is_pinned", { ascending: false })
-    .order("sort_order", { ascending: true, nullsFirst: true })
-    .order("announcement_date", { ascending: false })
-    .order("created_at", { ascending: false });
+// ----------------------------------------------------------------------------
+// Slim Shell Queries (for StudentLayout search index & "New" dots ONLY)
+// Selects minimal columns with ZERO documents queries & per-entity cache tags.
+// ----------------------------------------------------------------------------
 
-  return attachDocuments("announcements", (data ?? []) as Announcement[]);
-}
+const fetchShellDailyCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string, subjectIdsKey: string) => {
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("daily_updates")
+      .select("id, homework_text, homework_due_date, update_date, created_at, updated_at, subject:subjects(short_name)")
+      .eq("session_id", sessionId)
+      .eq("semester_id", semesterId)
+      .in("subject_id", subjectIdsKey.split(","))
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .order("update_date", { ascending: false })
+      .limit(120);
+    return (data ?? []) as any[];
+  },
+  ["shell-daily"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:daily_updates"] }
+);
 
+const fetchShellNotesCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string, subjectIdsKey: string) => {
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("class_notes")
+      .select("id, title, topic_date, created_at, updated_at, subject:subjects(short_name)")
+      .eq("session_id", sessionId)
+      .eq("semester_id", semesterId)
+      .in("subject_id", subjectIdsKey.split(","))
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .order("topic_date", { ascending: false })
+      .limit(150);
+    return (data ?? []) as any[];
+  },
+  ["shell-notes"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:class_notes"] }
+);
+
+const fetchShellAssignmentsCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string, subjectIdsKey: string) => {
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("assignments")
+      .select("id, title, due_at, created_at, updated_at, subject:subjects(short_name)")
+      .eq("session_id", sessionId)
+      .eq("semester_id", semesterId)
+      .in("subject_id", subjectIdsKey.split(","))
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .order("created_at", { ascending: false })
+      .limit(120);
+    return (data ?? []) as any[];
+  },
+  ["shell-assignments"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:assignments"] }
+);
+
+const fetchShellSyllabusCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string, subjectIdsKey: string) => {
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("syllabus_topics")
+      .select("id, topic_title, unit_number, status, created_at, updated_at, subject:subjects(short_name)")
+      .eq("session_id", sessionId)
+      .eq("semester_id", semesterId)
+      .in("subject_id", subjectIdsKey.split(","))
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .order("unit_number", { ascending: true })
+      .limit(300);
+    return (data ?? []) as any[];
+  },
+  ["shell-syllabus"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:syllabus_topics"] }
+);
+
+const fetchShellQuestionsCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string, subjectIdsKey: string) => {
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("important_questions")
+      .select("id, question_text, marks, is_professor_marked, created_at, updated_at, subject:subjects(short_name)")
+      .eq("session_id", sessionId)
+      .eq("semester_id", semesterId)
+      .in("subject_id", subjectIdsKey.split(","))
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .order("created_at", { ascending: false })
+      .limit(150);
+    return (data ?? []) as any[];
+  },
+  ["shell-questions"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:important_questions"] }
+);
+
+const fetchShellExamsCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string, subjectIdsKey: string) => {
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("exams")
+      .select("id, title, exam_date, created_at, updated_at, subject:subjects(short_name)")
+      .eq("session_id", sessionId)
+      .eq("semester_id", semesterId)
+      .in("subject_id", subjectIdsKey.split(","))
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .order("exam_date", { ascending: true })
+      .limit(80);
+    return (data ?? []) as any[];
+  },
+  ["shell-exams"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:exams"] }
+);
+
+const fetchShellOpportunitiesCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string) => {
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("opportunities")
+      .select("id, title, organizer, opportunity_type, registration_deadline, created_at, updated_at")
+      .eq("session_id", sessionId)
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .or(`semester_id.is.null,semester_id.eq.${semesterId}`)
+      .order("registration_deadline", { ascending: true, nullsFirst: false })
+      .limit(80);
+    return (data ?? []) as any[];
+  },
+  ["shell-opportunities"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:opportunities"] }
+);
+
+const fetchShellAnnouncementsCached = unstable_cache(
+  async (sessionId: string, semesterId: string, branchId: string) => {
+    const supabase = createPublicSupabaseClient();
+    const { data } = await supabase
+      .from("announcements")
+      .select("id, title, priority, announcement_date, created_at, updated_at")
+      .eq("session_id", sessionId)
+      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+      .or(`semester_id.is.null,semester_id.eq.${semesterId}`)
+      .order("announcement_date", { ascending: false })
+      .limit(80);
+    return (data ?? []) as any[];
+  },
+  ["shell-announcements"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["content:announcements"] }
+);
+
+export const getStudentShellData = cache(async (ctx: StudentContextData) => {
+  if (ctx.isPreviewMode) {
+    const sem1 = ctx.semester.number === 1;
+    return {
+      daily: sem1 ? getPreviewDailyUpdates() : [],
+      notes: sem1 ? getPreviewNotes() : [],
+      assignments: sem1 ? getPreviewAssignments() : [],
+      syllabus: sem1 ? getPreviewSyllabus() : [],
+      questions: sem1 ? getPreviewQuestions() : [],
+      exams: sem1 ? getPreviewExams() : [],
+      opportunities: getPreviewOpportunities(),
+      announcements: getPreviewAnnouncements(),
+    };
+  }
+
+  const subjectIds = ctx.subjects.map((s) => s.id);
+  const subjectIdsKey = subjectIds.join(",");
+
+  const [daily, notes, assignments, syllabus, questions, exams, opportunities, announcements] =
+    await Promise.all([
+      subjectIds.length > 0
+        ? fetchShellDailyCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIdsKey)
+        : Promise.resolve([]),
+      subjectIds.length > 0
+        ? fetchShellNotesCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIdsKey)
+        : Promise.resolve([]),
+      subjectIds.length > 0
+        ? fetchShellAssignmentsCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIdsKey)
+        : Promise.resolve([]),
+      subjectIds.length > 0
+        ? fetchShellSyllabusCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIdsKey)
+        : Promise.resolve([]),
+      subjectIds.length > 0
+        ? fetchShellQuestionsCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIdsKey)
+        : Promise.resolve([]),
+      subjectIds.length > 0
+        ? fetchShellExamsCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIdsKey)
+        : Promise.resolve([]),
+      fetchShellOpportunitiesCached(ctx.session.id, ctx.semester.id, ctx.branch.id),
+      fetchShellAnnouncementsCached(ctx.session.id, ctx.semester.id, ctx.branch.id),
+    ]);
+
+  return {
+    daily,
+    notes,
+    assignments,
+    syllabus,
+    questions,
+    exams,
+    opportunities,
+    announcements,
+  };
+});
