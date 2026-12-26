@@ -138,6 +138,7 @@ async function promotePendingFiles(
 ) {
   if (!files.length) return;
   const adminClient = createAdminSupabaseClient();
+  const stagingPathsToDelete: string[] = [];
 
   for (const rawFile of files) {
     const file = pendingFileMetaSchema.parse(rawFile);
@@ -212,8 +213,12 @@ async function promotePendingFiles(
       throw new Error(`Could not save attachment record for "${file.file_name}".`);
     }
 
-    // Clean up private staging copy only after confirmed public DB insert
-    await adminClient.storage.from("pending-docs").remove([file.storage_path]);
+    // Defer staging cleanup until every file in the batch succeeds
+    stagingPathsToDelete.push(file.storage_path);
+  }
+
+  if (stagingPathsToDelete.length > 0) {
+    await adminClient.storage.from("pending-docs").remove(stagingPathsToDelete);
   }
 }
 
