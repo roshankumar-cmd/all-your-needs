@@ -1,46 +1,31 @@
 import { ApprovalsQueue } from "@/components/admin/approvals-queue";
 import { requireMainAdmin } from "@/lib/auth";
+import { getCachedReferenceData } from "@/lib/queries/student";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import type { Branch, ContentEntityType, PendingEdit } from "@/types/database";
+import type { ContentEntityType, PendingEdit } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
 export default async function ApprovalsPage() {
-  await requireMainAdmin();
-  const supabase = await createServerSupabaseClient();
-
-  const [{ data: rawEdits }, { data: branches }] = await Promise.all([
-    supabase
-      .from("pending_edits")
-      .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)")
-      .eq("status", "pending")
-      .order("created_at", { ascending: true }),
-    supabase.from("branches").select("*").order("sort_order"),
+  const [, supabase, refData] = await Promise.all([
+    requireMainAdmin(),
+    createServerSupabaseClient(),
+    getCachedReferenceData(),
   ]);
+
+  const { data: rawEdits } = await supabase
+    .from("pending_edits")
+    .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)")
+    .eq("status", "pending")
+    .order("created_at", { ascending: true });
 
   const submitterIds = Array.from(
     new Set((rawEdits ?? []).map((e) => e.submitted_by).filter(Boolean))
   );
-  const submitterMap = new Map<string, { full_name: string; email: string }>();
-  if (submitterIds.length > 0) {
-    const { data: profiles } = await supabase
-      .from("admin_profiles")
-      .select("user_id, full_name, email")
-      .in("user_id", submitterIds);
-    for (const p of profiles ?? []) {
-      submitterMap.set(p.user_id, { full_name: p.full_name, email: p.email });
-    }
-  }
 
-  const edits = (rawEdits ?? []).map((e) => ({
-    ...e,
-    submitter: submitterMap.get(e.submitted_by) ?? null,
-  }));
-
-  // Fetch currently live records for update comparisons
-  const liveMap: Record<string, Record<string, unknown>> = {};
+  // Group update target IDs by entity type so we can fetch live records in parallel
   const byType = new Map<ContentEntityType, string[]>();
-  for (const edit of edits ?? []) {
+  for (const edit of rawEdits ?? []) {
     if (edit.action === "update" && edit.target_id) {
       const list = byType.get(edit.entity_type as ContentEntityType) ?? [];
       list.push(edit.target_id);
@@ -48,9 +33,31 @@ export default async function ApprovalsPage() {
     }
   }
 
-  for (const [type, ids] of byType.entries()) {
-    const { data: rows } = await supabase.from(type).select("*").in("id", ids);
-    for (const row of rows ?? []) {
+  const [profilesRes, ...liveResponses] = await Promise.all([
+    submitterIds.length > 0
+      ? supabase
+          .from("admin_profiles")
+          .select("user_id, full_name, email")
+          .in("user_id", submitterIds)
+      : Promise.resolve({ data: [] as { user_id: string; full_name: string; email: string }[] }),
+    ...Array.from(byType.entries()).map(([type, ids]) =>
+      supabase.from(type).select("*").in("id", ids)
+    ),
+  ]);
+
+  const submitterMap = new Map<string, { full_name: string; email: string }>();
+  for (const p of profilesRes.data ?? []) {
+    submitterMap.set(p.user_id, { full_name: p.full_name, email: p.email });
+  }
+
+  const edits = (rawEdits ?? []).map((e) => ({
+    ...e,
+    submitter: submitterMap.get(e.submitted_by) ?? null,
+  }));
+
+  const liveMap: Record<string, Record<string, unknown>> = {};
+  for (const res of liveResponses) {
+    for (const row of res.data ?? []) {
       liveMap[row.id] = row as Record<string, unknown>;
     }
   }
@@ -66,7 +73,7 @@ export default async function ApprovalsPage() {
       <ApprovalsQueue
         edits={(edits ?? []) as PendingEdit[]}
         liveMap={liveMap}
-        branches={(branches ?? []) as Branch[]}
+        branches={refData.branches}
       />
     </div>
   );

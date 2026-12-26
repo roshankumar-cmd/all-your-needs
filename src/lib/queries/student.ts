@@ -74,6 +74,57 @@ export const getDirectoryOverview = cache(async (): Promise<{
   return fetchDirectoryOverviewCached();
 });
 
+const fetchReferenceDataCached = unstable_cache(
+  async () => {
+    const supabase = createPublicSupabaseClient();
+    const [
+      { data: branches },
+      { data: semesters },
+      { data: sessions },
+      { data: subjects },
+    ] = await Promise.all([
+      supabase.from("branches").select("*").order("sort_order"),
+      supabase.from("semesters").select("*").order("number"),
+      supabase
+        .from("academic_sessions")
+        .select("*")
+        .order("is_current", { ascending: false }),
+      supabase.from("subjects").select("*").order("code"),
+    ]);
+
+    return {
+      branches: (branches ?? []) as Branch[],
+      semesters: (semesters ?? []) as Semester[],
+      sessions: (sessions ?? []) as AcademicSession[],
+      subjects: (subjects ?? []) as Subject[],
+    };
+  },
+  ["reference-data"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["structure"] }
+);
+
+/**
+ * Cached static reference tables (branches, semesters, sessions, subjects)
+ * shared by admin pages so switching admin tabs avoids 4 uncached DB queries.
+ * Invalidated immediately by `revalidateStructure()` via tag `structure`.
+ */
+export const getCachedReferenceData = cache(async (): Promise<{
+  branches: Branch[];
+  semesters: Semester[];
+  sessions: AcademicSession[];
+  subjects: Subject[];
+}> => {
+  if (!isSupabaseConfigured()) {
+    return {
+      branches: PREVIEW_BRANCHES,
+      semesters: PREVIEW_SEMESTERS,
+      sessions: [PREVIEW_SESSION],
+      subjects: PREVIEW_SUBJECTS,
+    };
+  }
+  return fetchReferenceDataCached();
+});
+
 const fetchStudentContextCached = unstable_cache(
   async (normalizedBranch: string, semNumber: number): Promise<StudentContextData | null> => {
     const supabase = createPublicSupabaseClient();

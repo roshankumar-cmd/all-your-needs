@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { StudentShell, type SearchIndexItem } from "@/components/student/student-shell";
 import {
+  getDirectoryOverview,
   getStudentContext,
   getStudentShellData,
 } from "@/lib/queries/student";
@@ -10,8 +11,24 @@ import { buildStudentHref, formatShortDate } from "@/lib/utils";
 export const revalidate = 300;
 export const dynamicParams = true;
 
-export function generateStaticParams() {
-  return [];
+export async function generateStaticParams() {
+  try {
+    const { branches, semesters, isPreviewMode } = await getDirectoryOverview();
+    if (isPreviewMode) return [];
+    const activeSemesters = semesters.filter((s) => s.is_active);
+    const params: { branch: string; sem: string }[] = [];
+    for (const branch of branches) {
+      for (const sem of activeSemesters) {
+        params.push({
+          branch: branch.code.toLowerCase(),
+          sem: `sem-${sem.number}`,
+        });
+      }
+    }
+    return params;
+  } catch {
+    return [];
+  }
 }
 
 export default async function StudentLayout({

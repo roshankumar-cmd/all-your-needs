@@ -2,15 +2,9 @@ import { notFound } from "next/navigation";
 import { ContentManager } from "@/components/admin/content-manager";
 import { SyllabusManager } from "@/components/admin/syllabus-manager";
 import { requireAdmin } from "@/lib/auth";
+import { getCachedReferenceData } from "@/lib/queries/student";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import type {
-  AcademicSession,
-  Branch,
-  ContentEntityType,
-  DocumentAttachment,
-  Semester,
-  Subject,
-} from "@/types/database";
+import type { ContentEntityType, DocumentAttachment } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
@@ -36,27 +30,20 @@ export default async function AdminContentPage({
   }
   const entityType = type as ContentEntityType;
 
-  const admin = await requireAdmin();
-  const supabase = await createServerSupabaseClient();
+  const [admin, supabase, refData] = await Promise.all([
+    requireAdmin(),
+    createServerSupabaseClient(),
+    getCachedReferenceData(),
+  ]);
 
-  const [
-    { data: branches },
-    { data: semesters },
-    { data: sessions },
-    { data: subjects },
-    { data: items },
-  ] = await Promise.all([
-    supabase.from("branches").select("*").order("sort_order"),
-    supabase.from("semesters").select("*").order("number"),
-    supabase.from("academic_sessions").select("*").order("is_current", { ascending: false }),
-    supabase.from("subjects").select("*").order("code"),
+  const { data: items } =
     entityType === "syllabus_topics"
-      ? supabase
+      ? await supabase
           .from(entityType)
           .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)")
           .order("unit_number", { ascending: true })
           .limit(500)
-      : supabase
+      : await supabase
           .from(entityType)
           .select(
             entityType === "opportunities" || entityType === "announcements"
@@ -65,11 +52,10 @@ export default async function AdminContentPage({
           )
           .order("sort_order", { ascending: true, nullsFirst: true })
           .order("created_at", { ascending: false })
-          .limit(100),
-  ]);
+          .limit(100);
 
   let hydratedItems = (items ?? []) as any[];
-  if (hydratedItems.length > 0) {
+  if (entityType !== "syllabus_topics" && hydratedItems.length > 0) {
     const { data: docs } = await supabase
       .from("documents")
       .select("*")
@@ -95,10 +81,10 @@ export default async function AdminContentPage({
       <SyllabusManager
         role={admin.profile.role}
         items={hydratedItems}
-        branches={(branches ?? []) as Branch[]}
-        semesters={(semesters ?? []) as Semester[]}
-        sessions={(sessions ?? []) as AcademicSession[]}
-        subjects={(subjects ?? []) as Subject[]}
+        branches={refData.branches}
+        semesters={refData.semesters}
+        sessions={refData.sessions}
+        subjects={refData.subjects}
       />
     );
   }
@@ -109,11 +95,10 @@ export default async function AdminContentPage({
       role={admin.profile.role}
       userId={admin.userId}
       items={hydratedItems}
-      branches={(branches ?? []) as Branch[]}
-      semesters={(semesters ?? []) as Semester[]}
-      sessions={(sessions ?? []) as AcademicSession[]}
-      subjects={(subjects ?? []) as Subject[]}
+      branches={refData.branches}
+      semesters={refData.semesters}
+      sessions={refData.sessions}
+      subjects={refData.subjects}
     />
   );
 }
-

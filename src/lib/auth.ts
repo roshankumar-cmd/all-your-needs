@@ -1,7 +1,9 @@
 import { cache } from "react";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { VERIFIED_USER_HEADER } from "@/lib/supabase/middleware";
 import type { AdminProfile, AdminScope, ContentEntityType } from "@/types/database";
 
 export interface AuthenticatedAdmin {
@@ -14,24 +16,32 @@ export interface AuthenticatedAdmin {
 export const getCurrentAdmin = cache(async (): Promise<AuthenticatedAdmin | null> => {
   if (!isSupabaseConfigured()) return null;
 
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [supabase, reqHeaders] = await Promise.all([
+    createServerSupabaseClient(),
+    headers(),
+  ]);
 
-  if (!user) return null;
+  let userId = reqHeaders.get(VERIFIED_USER_HEADER);
+  if (!userId) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    userId = user?.id ?? null;
+  }
+
+  if (!userId) return null;
 
   const [{ data: profile }, { data: scopes }] = await Promise.all([
     supabase
       .from("admin_profiles")
       .select("*")
-      .eq("user_id", user.id)
+      .eq("user_id", userId)
       .eq("is_active", true)
       .maybeSingle(),
     supabase
       .from("admin_scopes")
       .select("*")
-      .eq("user_id", user.id),
+      .eq("user_id", userId),
   ]);
 
   if (!profile) return null;
@@ -39,7 +49,7 @@ export const getCurrentAdmin = cache(async (): Promise<AuthenticatedAdmin | null
   const isUnrestricted = profile.role === "main_admin" || profile.has_all_access;
 
   return {
-    userId: user.id,
+    userId,
     email: profile.email,
     profile: profile as AdminProfile,
     scopes: isUnrestricted ? [] : ((scopes ?? []) as AdminScope[]),

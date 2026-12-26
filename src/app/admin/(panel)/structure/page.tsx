@@ -1,27 +1,20 @@
 import { StructureManager } from "@/components/admin/structure-manager";
 import { requireMainAdmin } from "@/lib/auth";
+import { getCachedReferenceData } from "@/lib/queries/student";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import type { AcademicSession, Branch, Semester, Subject } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminStructurePage() {
-  await requireMainAdmin();
-  const supabase = await createServerSupabaseClient();
-
-  const [
-    { data: branches },
-    { data: semesters },
-    { data: sessions },
-    { data: subjects },
-    { data: offerings },
-  ] = await Promise.all([
-    supabase.from("branches").select("*").order("sort_order"),
-    supabase.from("semesters").select("*").order("number"),
-    supabase.from("academic_sessions").select("*").order("is_current", { ascending: false }),
-    supabase.from("subjects").select("*").order("code"),
-    supabase.from("subject_offerings").select("*, branch:branches(short_label)"),
+  const [, supabase, refData] = await Promise.all([
+    requireMainAdmin(),
+    createServerSupabaseClient(),
+    getCachedReferenceData(),
   ]);
+
+  const { data: offerings } = await supabase
+    .from("subject_offerings")
+    .select("*, branch:branches(short_label)");
 
   return (
     <div className="space-y-6">
@@ -32,13 +25,12 @@ export default async function AdminStructurePage() {
         </p>
       </div>
       <StructureManager
-        branches={(branches ?? []) as Branch[]}
-        semesters={(semesters ?? []) as Semester[]}
-        sessions={(sessions ?? []) as AcademicSession[]}
-        subjects={(subjects ?? []) as Subject[]}
+        branches={refData.branches}
+        semesters={refData.semesters}
+        sessions={refData.sessions}
+        subjects={refData.subjects}
         offerings={offerings ?? []}
       />
     </div>
   );
 }
-

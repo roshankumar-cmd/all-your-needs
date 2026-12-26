@@ -7,14 +7,18 @@ export function PwaRegister() {
     if (
       typeof window !== "undefined" &&
       "serviceWorker" in navigator &&
-      window.location.protocol === "https:" ||
-      (typeof window !== "undefined" &&
-        "serviceWorker" in navigator &&
-        window.location.hostname === "localhost")
+      (window.location.protocol === "https:" || window.location.hostname === "localhost")
     ) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {
-        // Non-blocking registration
-      });
+      navigator.serviceWorker
+        .register("/sw.js", { updateViaCache: "none" })
+        .then((registration) => {
+          registration.update().catch(() => {
+            // Non-blocking update check
+          });
+        })
+        .catch(() => {
+          // Non-blocking registration
+        });
     }
   }, []);
 

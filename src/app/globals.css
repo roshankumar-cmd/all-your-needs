@@ -213,25 +213,28 @@ h1 {
   opacity: 1;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (hover: none) {
   .ambient-dot-grid {
     background-size: 22px 22px;
-    opacity: 0.9;
+    opacity: 0.78;
   }
 
-  .ambient-spotlight-grid {
-    background-size: 22px 22px;
-    mask-image: radial-gradient(200px circle at var(--mx) var(--my), #000 0%, transparent 76%);
-    -webkit-mask-image: radial-gradient(200px circle at var(--mx) var(--my), #000 0%, transparent 76%);
+  .ambient-spotlight-grid,
+  .ambient-spotlight-glow,
+  .ambient-grain {
+    display: none;
   }
 
-  .ambient-spotlight-glow {
-    background: radial-gradient(
-      300px circle at var(--mx) var(--my),
-      color-mix(in srgb, var(--accent) 17%, transparent) 0%,
-      color-mix(in srgb, var(--status-warn) 9%, transparent) 42%,
-      transparent 76%
-    );
+  .ambient-wash-navy,
+  .ambient-wash-ochre {
+    animation: none;
+    will-change: auto;
+  }
+
+  .ambient-drafting-top,
+  .ambient-drafting-bottom {
+    transform: none;
+    will-change: auto;
   }
 }
 
