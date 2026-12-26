@@ -3,19 +3,19 @@ import { getCurrentAdmin } from "@/lib/auth";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { isServiceRoleConfigured } from "@/lib/supabase/config";
 
+const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" };
+
 export async function GET(request: NextRequest) {
   const admin = await getCurrentAdmin();
   if (!admin) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: NO_STORE_HEADERS }
+    );
   }
 
-  const rawPath = request.nextUrl.searchParams.get("path") ?? "";
-  let path = rawPath;
-  try {
-    path = decodeURIComponent(rawPath);
-  } catch {
-    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
-  }
+  // URLSearchParams.get() already decodes once; do not double-decode.
+  const path = request.nextUrl.searchParams.get("path") ?? "";
 
   if (
     !path ||
@@ -25,19 +25,25 @@ export async function GET(request: NextRequest) {
     path.includes("\0") ||
     path.startsWith("/")
   ) {
-    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid request" },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
   }
 
   const isMain = admin.profile.role === "main_admin";
   const ownsFile = path.startsWith(`${admin.userId}/`);
   if (!isMain && !ownsFile) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return NextResponse.json(
+      { error: "Forbidden" },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
   }
 
   if (!isServiceRoleConfigured()) {
     return NextResponse.json(
       { error: "Preview service is temporarily unavailable." },
-      { status: 503 }
+      { status: 503, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -47,8 +53,11 @@ export async function GET(request: NextRequest) {
     .createSignedUrl(path, 300);
 
   if (error || !data?.signedUrl) {
-    return NextResponse.json({ error: "File not found" }, { status: 404 });
+    return NextResponse.json(
+      { error: "File not found" },
+      { status: 404, headers: NO_STORE_HEADERS }
+    );
   }
 
-  return NextResponse.redirect(data.signedUrl);
+  return NextResponse.redirect(data.signedUrl, { headers: NO_STORE_HEADERS });
 }

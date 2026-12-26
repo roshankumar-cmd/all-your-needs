@@ -65,13 +65,11 @@ export interface SearchIndexItem {
 
 export function StudentShell({
   ctx,
-  searchItems,
   freshByTab = {},
   supportEnabled = true,
   children,
 }: {
   ctx: StudentContextData;
-  searchItems: SearchIndexItem[];
   freshByTab?: Record<string, string>;
   supportEnabled?: boolean;
   children: React.ReactNode;
@@ -626,7 +624,8 @@ export function StudentShell({
       <GlobalSearchModal
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
-        items={searchItems}
+        branchCode={ctx.branch.code}
+        semNumber={ctx.semester.number}
       />
     </div>
   );

@@ -106,18 +106,30 @@ export function StructureManager({
   };
 
   const handleToggleSem = async (sem: Semester) => {
-    const res = await toggleSemesterActiveAction(sem.id, !sem.is_active);
-    setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
-    router.refresh();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await toggleSemesterActiveAction(sem.id, !sem.is_active);
+      setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleAddSession = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await createSessionAction(newSession, makeCurrent);
-    setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
-    if (res.ok) {
-      setNewSession("");
-      router.refresh();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await createSessionAction(newSession, makeCurrent);
+      setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+      if (res.ok) {
+        setNewSession("");
+        router.refresh();
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -341,6 +353,7 @@ export function StructureManager({
                     </button>
                     <button
                       type="button"
+                      disabled={busy}
                       aria-label={`Delete ${subject.name}`}
                       onClick={async () => {
                         if (
@@ -350,11 +363,17 @@ export function StructureManager({
                         ) {
                           return;
                         }
-                        const res = await deleteSubjectAction(subject.id, subject.name);
-                        setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
-                        router.refresh();
+                        setBusy(true);
+                        setFeedback(null);
+                        try {
+                          const res = await deleteSubjectAction(subject.id, subject.name);
+                          setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+                          router.refresh();
+                        } finally {
+                          setBusy(false);
+                        }
                       }}
-                      className="rounded p-1 transition-colors hover:bg-[var(--surface-muted)]"
+                      className="rounded p-1 transition-colors hover:bg-[var(--surface-muted)] disabled:opacity-40"
                       style={{ color: "var(--status-danger)" }}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -379,8 +398,9 @@ export function StructureManager({
               <button
                 key={sem.id}
                 type="button"
+                disabled={busy}
                 onClick={() => handleToggleSem(sem)}
-                className="flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-medium hover:bg-[var(--surface-muted)]"
+                className="flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-medium hover:bg-[var(--surface-muted)] disabled:opacity-50"
                 style={{ borderColor: "var(--border)" }}
               >
                 <span>{sem.label}</span>
@@ -413,10 +433,17 @@ export function StructureManager({
                     {!sess.is_current && (
                       <button
                         type="button"
+                        disabled={busy}
                         onClick={async () => {
-                          const res = await setCurrentSessionAction(sess.id, sess.label);
-                          setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
-                          router.refresh();
+                          setBusy(true);
+                          setFeedback(null);
+                          try {
+                            const res = await setCurrentSessionAction(sess.id, sess.label);
+                            setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+                            router.refresh();
+                          } finally {
+                            setBusy(false);
+                          }
                         }}
                         className="btn-secondary px-2.5 py-1 text-xs"
                       >
@@ -425,7 +452,7 @@ export function StructureManager({
                     )}
                     <button
                       type="button"
-                      disabled={!canDelete}
+                      disabled={!canDelete || busy}
                       aria-label={`Delete session ${sess.label}`}
                       title={
                         sess.is_current
@@ -440,9 +467,15 @@ export function StructureManager({
                         ) {
                           return;
                         }
-                        const res = await deleteSessionAction(sess.id, sess.label);
-                        setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
-                        router.refresh();
+                        setBusy(true);
+                        setFeedback(null);
+                        try {
+                          const res = await deleteSessionAction(sess.id, sess.label);
+                          setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+                          router.refresh();
+                        } finally {
+                          setBusy(false);
+                        }
                       }}
                       className="rounded p-1.5 transition-colors hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-40"
                       style={{ color: "var(--status-danger)" }}
@@ -471,7 +504,7 @@ export function StructureManager({
               />
               Set as current active session
             </label>
-            <button type="submit" className="btn-secondary text-xs">
+            <button type="submit" disabled={busy} className="btn-secondary text-xs">
               Add Session
             </button>
           </form>

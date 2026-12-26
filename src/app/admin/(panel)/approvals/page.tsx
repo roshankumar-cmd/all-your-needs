@@ -17,7 +17,8 @@ export default async function ApprovalsPage() {
     .from("pending_edits")
     .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)")
     .eq("status", "pending")
-    .order("created_at", { ascending: true });
+    .order("created_at", { ascending: true })
+    .limit(100);
 
   const submitterIds = Array.from(
     new Set((rawEdits ?? []).map((e) => e.submitted_by).filter(Boolean))

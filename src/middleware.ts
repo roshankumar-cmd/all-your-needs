@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { updateSession } from "@/lib/supabase/middleware";
+import { updateSession, VERIFIED_USER_HEADER } from "@/lib/supabase/middleware";
 
 // Lightweight in-isolate sliding-window rate limiter (defense-in-depth).
 // Pair with Vercel Dashboard -> Firewall rules for global edge enforcement.
@@ -26,11 +26,12 @@ function isRateLimited(key: string, maxRequests: number): boolean {
   return false;
 }
 
-function getClientIp(request: NextRequest): string {
+function getClientIp(request: NextRequest): string | null {
   return (
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
     request.headers.get("x-real-ip")?.trim() ||
-    "unknown"
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    null
   );
 }
 
@@ -38,21 +39,23 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const ip = getClientIp(request);
 
-  // Throttle public contact POST floods
+  // Throttle public contact POST floods (skip shared bucket when IP is absent)
   if (pathname === "/contact" && request.method === "POST") {
-    if (isRateLimited(`contact:${ip}`, 15)) {
+    if (ip && isRateLimited(`contact:${ip}`, 15)) {
       return new NextResponse("Too many requests. Please try again shortly.", {
         status: 429,
         headers: { "Retry-After": "60" },
       });
     }
-    return NextResponse.next();
+    const cleanHeaders = new Headers(request.headers);
+    cleanHeaders.delete(VERIFIED_USER_HEADER);
+    return NextResponse.next({ request: { headers: cleanHeaders } });
   }
 
   // Throttle brute-force / scraping attempts on /admin and /api
   if (pathname.startsWith("/admin") || pathname.startsWith("/api")) {
     const max = request.method === "POST" ? 30 : 90;
-    if (isRateLimited(`admin:${ip}:${request.method}`, max)) {
+    if (ip && isRateLimited(`admin:${ip}:${request.method}`, max)) {
       return new NextResponse("Too many requests. Please wait a minute.", {
         status: 429,
         headers: { "Retry-After": "60" },
@@ -64,7 +67,9 @@ export async function middleware(request: NextRequest) {
     return await updateSession(request);
   }
 
-  return NextResponse.next();
+  const cleanHeaders = new Headers(request.headers);
+  cleanHeaders.delete(VERIFIED_USER_HEADER);
+  return NextResponse.next({ request: { headers: cleanHeaders } });
 }
 
 export const config = {

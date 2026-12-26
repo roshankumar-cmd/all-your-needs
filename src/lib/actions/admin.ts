@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import {
   canAdminManageBranches,
@@ -17,6 +18,8 @@ import {
   dailyUpdateSchema,
   examSchema,
   importantQuestionSchema,
+  isSafeStoragePath,
+  isValidUuid,
   opportunitySchema,
   pendingFileMetaSchema,
   syllabusTopicSchema,
@@ -34,18 +37,75 @@ const VALID_ENTITY_TYPES: ContentEntityType[] = [
   "announcements",
 ];
 
+const ENTITY_PAGE_PATHS: Record<ContentEntityType, string> = {
+  daily_updates: "/[branch]/[sem]",
+  class_notes: "/[branch]/[sem]/notes",
+  assignments: "/[branch]/[sem]/assignments",
+  syllabus_topics: "/[branch]/[sem]/syllabus",
+  important_questions: "/[branch]/[sem]/questions",
+  exams: "/[branch]/[sem]/exams",
+  opportunities: "/[branch]/[sem]/opportunities",
+  announcements: "/[branch]/[sem]/announcements",
+};
+
+const SUBJECT_SCOPED_ENTITIES = new Set<ContentEntityType>([
+  "daily_updates",
+  "class_notes",
+  "assignments",
+  "syllabus_topics",
+  "important_questions",
+  "exams",
+]);
+
 function revalidateContentEntity(entityType: ContentEntityType) {
   revalidateTag(`content:${entityType}`);
-  revalidatePath("/[branch]/[sem]", "layout");
+  revalidateTag("search-index");
+  revalidateTag("admin-badges");
+  revalidatePath(ENTITY_PAGE_PATHS[entityType], "page");
   revalidatePath("/admin", "layout");
 }
 
 function revalidateStructure() {
   revalidateTag("structure");
+  revalidateTag("search-index");
+  revalidateTag("admin-badges");
   for (const entityType of VALID_ENTITY_TYPES) {
     revalidateTag(`content:${entityType}`);
   }
   revalidatePath("/", "layout");
+}
+
+async function writeAuditLog(entry: {
+  actor_id: string;
+  actor_email: string;
+  action: string;
+  entity_type: string;
+  entity_id?: string | null;
+  metadata?: Record<string, unknown>;
+}) {
+  if (!isServiceRoleConfigured()) return;
+  try {
+    const adminClient = createAdminSupabaseClient();
+    const { error } = await adminClient.from("audit_logs").insert({
+      actor_id: entry.actor_id,
+      actor_email: entry.actor_email,
+      action: entry.action,
+      entity_type: entry.entity_type,
+      entity_id: entry.entity_id ?? null,
+      metadata: entry.metadata ?? {},
+    });
+    if (error) {
+      console.error("[writeAuditLog]", error);
+    }
+  } catch (err) {
+    console.error("[writeAuditLog]", err);
+  }
+}
+
+function isOwnedStoragePath(storagePath: string, ownerUserId: string): boolean {
+  if (!isSafeStoragePath(storagePath)) return false;
+  if (!isValidUuid(ownerUserId)) return false;
+  return storagePath.startsWith(`${ownerUserId}/`);
 }
 
 function validatePayloadByType(entityType: ContentEntityType, raw: Record<string, unknown>) {
@@ -73,14 +133,23 @@ async function promotePendingFiles(
   entityType: ContentEntityType,
   entityId: string,
   files: PendingFileMeta[],
-  uploadedBy: string
+  uploadedBy: string,
+  allowDirectPublic = false
 ) {
   if (!files.length) return;
   const adminClient = createAdminSupabaseClient();
 
-  for (const file of files) {
+  for (const rawFile of files) {
+    const file = pendingFileMetaSchema.parse(rawFile);
+
     if (file.bucket === "public-docs") {
-      await adminClient.from("documents").insert({
+      if (!allowDirectPublic) {
+        throw new Error("Direct public bucket references are not permitted for pending submissions.");
+      }
+      if (!isOwnedStoragePath(file.storage_path, uploadedBy)) {
+        throw new Error(`Invalid file path for "${file.file_name}".`);
+      }
+      const { error: insertErr } = await adminClient.from("documents").insert({
         entity_type: entityType,
         entity_id: entityId,
         bucket: "public-docs",
@@ -90,17 +159,27 @@ async function promotePendingFiles(
         size_bytes: file.size_bytes,
         uploaded_by: uploadedBy,
       });
+      if (insertErr) {
+        console.error("[promotePendingFiles:publicInsert]", insertErr);
+        throw new Error(`Could not attach file "${file.file_name}".`);
+      }
       continue;
     }
 
-    const safeFileName = file.storage_path.split("/").pop() ?? `file-${Date.now()}`;
+    if (!isOwnedStoragePath(file.storage_path, uploadedBy)) {
+      throw new Error(`Invalid staging file path for "${file.file_name}".`);
+    }
+
+    const rawName = file.storage_path.split("/").pop() ?? `file-${Date.now()}`;
+    const safeFileName = rawName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || `file-${Date.now()}`;
     const destPath = `${entityType}/${entityId}/${Date.now()}-${safeFileName}`;
 
     const { data: blob, error: downloadErr } = await adminClient.storage
-      .from(file.bucket)
+      .from("pending-docs")
       .download(file.storage_path);
     if (downloadErr || !blob) {
-      throw new Error(`Could not read uploaded file "${file.file_name}": ${downloadErr?.message}`);
+      console.error("[promotePendingFiles:download]", downloadErr);
+      throw new Error(`Could not read uploaded file "${file.file_name}".`);
     }
 
     const buffer = Buffer.from(await blob.arrayBuffer());
@@ -111,10 +190,11 @@ async function promotePendingFiles(
         upsert: false,
       });
     if (uploadErr) {
-      throw new Error(`Could not publish file "${file.file_name}": ${uploadErr.message}`);
+      console.error("[promotePendingFiles:upload]", uploadErr);
+      throw new Error(`Could not publish file "${file.file_name}".`);
     }
 
-    await adminClient.from("documents").insert({
+    const { error: insertErr } = await adminClient.from("documents").insert({
       entity_type: entityType,
       entity_id: entityId,
       bucket: "public-docs",
@@ -125,38 +205,98 @@ async function promotePendingFiles(
       uploaded_by: uploadedBy,
     });
 
-    // Clean up private staging copy after confirmed public insert
-    await adminClient.storage.from(file.bucket).remove([file.storage_path]);
+    if (insertErr) {
+      console.error("[promotePendingFiles:insert]", insertErr);
+      // Clean up newly uploaded public copy and keep staging copy intact
+      await adminClient.storage.from("public-docs").remove([destPath]);
+      throw new Error(`Could not save attachment record for "${file.file_name}".`);
+    }
+
+    // Clean up private staging copy only after confirmed public DB insert
+    await adminClient.storage.from("pending-docs").remove([file.storage_path]);
   }
 }
 
-async function removeLiveDocuments(documentIds: string[]) {
-  if (!documentIds.length) return;
+async function removeLiveDocuments(
+  documentIds: string[],
+  scope?: { entityType: ContentEntityType; entityId: string }
+) {
+  const validIds = Array.from(new Set(documentIds.filter(isValidUuid)));
+  if (!validIds.length) return;
   const adminClient = createAdminSupabaseClient();
-  const { data: docs } = await adminClient
+
+  let selectQuery = adminClient
     .from("documents")
     .select("id, bucket, storage_path")
-    .in("id", documentIds);
+    .in("id", validIds);
+  if (scope) {
+    selectQuery = selectQuery
+      .eq("entity_type", scope.entityType)
+      .eq("entity_id", scope.entityId);
+  }
+  const { data: docs } = await selectQuery;
 
   if (docs && docs.length > 0) {
-    const byBucket = new Map<string, string[]>();
+    const byBucket = new Map<"pending-docs" | "public-docs", string[]>();
+    const verifiedDocIds: string[] = [];
+
     for (const d of docs) {
-      const list = byBucket.get(d.bucket) ?? [];
-      list.push(d.storage_path);
-      byBucket.set(d.bucket, list);
+      verifiedDocIds.push(d.id as string);
+      if (
+        (d.bucket === "public-docs" || d.bucket === "pending-docs") &&
+        typeof d.storage_path === "string" &&
+        isSafeStoragePath(d.storage_path)
+      ) {
+        const list = byBucket.get(d.bucket) ?? [];
+        list.push(d.storage_path);
+        byBucket.set(d.bucket, list);
+      }
     }
+
     for (const [bucket, paths] of byBucket.entries()) {
-      await adminClient.storage.from(bucket).remove(paths);
+      for (let i = 0; i < paths.length; i += 100) {
+        await adminClient.storage.from(bucket).remove(paths.slice(i, i + 100));
+      }
     }
-    await adminClient.from("documents").delete().in("id", documentIds);
+
+    for (let i = 0; i < verifiedDocIds.length; i += 200) {
+      let delQuery = adminClient
+        .from("documents")
+        .delete()
+        .in("id", verifiedDocIds.slice(i, i + 200));
+      if (scope) {
+        delQuery = delQuery
+          .eq("entity_type", scope.entityType)
+          .eq("entity_id", scope.entityId);
+      }
+      await delQuery;
+    }
   }
+}
+
+async function fetchAllRows<T extends Record<string, unknown>>(
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>
+): Promise<T[]> {
+  const PAGE_SIZE = 1000;
+  const all: T[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await fetchPage(from, from + PAGE_SIZE - 1);
+    if (error || !data || data.length === 0) break;
+    all.push(...data);
+    if (data.length < PAGE_SIZE) break;
+    from += PAGE_SIZE;
+  }
+
+  return all;
 }
 
 async function cleanupCascadeDocuments(
   scopeColumn: "session_id" | "subject_id",
   scopeId: string
 ): Promise<number> {
-  if (!isServiceRoleConfigured()) return 0;
+  if (!isServiceRoleConfigured() || !isValidUuid(scopeId)) return 0;
   const adminClient = createAdminSupabaseClient();
 
   const tables: ContentEntityType[] =
@@ -173,27 +313,33 @@ async function cleanupCascadeDocuments(
 
   let removedCount = 0;
 
-  // 1. Delete live documents & public-docs files linked to child content rows
+  // 1. Delete live documents & public-docs files linked to child content rows (paginated)
   const docIdSet = new Set<string>();
   const rowsByTable = await Promise.all(
     tables.map(async (table) => {
-      const { data } = await adminClient
-        .from(table)
-        .select("id")
-        .eq(scopeColumn, scopeId);
-      return { table, ids: (data ?? []).map((r) => r.id as string) };
+      const rows = await fetchAllRows<{ id: string }>((from, to) =>
+        adminClient
+          .from(table)
+          .select("id")
+          .eq(scopeColumn, scopeId)
+          .range(from, to)
+      );
+      return { table, ids: rows.map((r) => r.id) };
     })
   );
 
   for (const { table, ids } of rowsByTable) {
     if (ids.length === 0) continue;
-    const { data: docs } = await adminClient
-      .from("documents")
-      .select("id")
-      .eq("entity_type", table)
-      .in("entity_id", ids);
-    for (const d of docs ?? []) {
-      docIdSet.add(d.id as string);
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      const { data: docs } = await adminClient
+        .from("documents")
+        .select("id")
+        .eq("entity_type", table)
+        .in("entity_id", chunk);
+      for (const d of docs ?? []) {
+        docIdSet.add(d.id as string);
+      }
     }
   }
 
@@ -202,25 +348,34 @@ async function cleanupCascadeDocuments(
     removedCount += docIdSet.size;
   }
 
-  // 2. Delete pending-docs staging files referenced by pending_edits in this scope
-  const { data: edits } = await adminClient
-    .from("pending_edits")
-    .select("pending_files")
-    .eq(scopeColumn, scopeId);
+  // 2. Delete pending-docs staging files referenced by pending_edits in this scope (paginated)
+  const edits = await fetchAllRows<{ pending_files: unknown }>((from, to) =>
+    adminClient
+      .from("pending_edits")
+      .select("pending_files")
+      .eq(scopeColumn, scopeId)
+      .range(from, to)
+  );
 
   const pendingPaths: string[] = [];
-  for (const edit of edits ?? []) {
+  for (const edit of edits) {
     const files = Array.isArray(edit.pending_files)
       ? (edit.pending_files as PendingFileMeta[])
       : [];
     for (const f of files) {
-      if (f.bucket === "pending-docs" && f.storage_path) {
+      if (
+        f.bucket === "pending-docs" &&
+        typeof f.storage_path === "string" &&
+        isSafeStoragePath(f.storage_path)
+      ) {
         pendingPaths.push(f.storage_path);
       }
     }
   }
   if (pendingPaths.length > 0) {
-    await adminClient.storage.from("pending-docs").remove(pendingPaths);
+    for (let i = 0; i < pendingPaths.length; i += 100) {
+      await adminClient.storage.from("pending-docs").remove(pendingPaths.slice(i, i + 100));
+    }
     removedCount += pendingPaths.length;
   }
 
@@ -235,11 +390,10 @@ async function splitActiveAndOrphanDocuments(
 
   await Promise.all(
     VALID_ENTITY_TYPES.map(async (table) => {
-      const { data } = await adminClient.from(table).select("id");
-      existingIdsByType.set(
-        table,
-        new Set((data ?? []).map((r) => r.id as string))
+      const rows = await fetchAllRows<{ id: string }>((from, to) =>
+        adminClient.from(table).select("id").range(from, to)
       );
+      existingIdsByType.set(table, new Set(rows.map((r) => r.id)));
     })
   );
 
@@ -258,6 +412,16 @@ async function splitActiveAndOrphanDocuments(
   return { activeDocs, orphanedDocs };
 }
 
+function normalizeScopeBranchIds(row: {
+  branch_ids?: unknown;
+  branch_id?: string | null;
+}): string[] | null {
+  if (Array.isArray(row.branch_ids) && row.branch_ids.length > 0) {
+    return Array.from(new Set(row.branch_ids as string[]));
+  }
+  return row.branch_id ? [row.branch_id] : null;
+}
+
 export async function saveContentAction(input: {
   entityType: ContentEntityType;
   targetId?: string | null;
@@ -268,15 +432,35 @@ export async function saveContentAction(input: {
   removedDocumentIds?: string[];
   summaryNote?: string;
 }): Promise<{ ok: boolean; message: string; id?: string }> {
+  const admin = await requireAdmin();
+
   try {
     if (!VALID_ENTITY_TYPES.includes(input.entityType)) {
       return { ok: false, message: "Invalid content section." };
     }
+    if (input.targetId && !isValidUuid(input.targetId)) {
+      return { ok: false, message: "Invalid target item identifier." };
+    }
+    if (input.pendingEditId && !isValidUuid(input.pendingEditId)) {
+      return { ok: false, message: "Invalid draft identifier." };
+    }
 
-    const admin = await requireAdmin();
     const parsed = validatePayloadByType(input.entityType, input.payload) as Record<string, any>;
-    const validFiles = z.array(pendingFileMetaSchema).parse(input.uploadedFiles ?? []);
-    const removedIds = input.removedDocumentIds ?? [];
+    const validFiles = z.array(pendingFileMetaSchema).max(20).parse(input.uploadedFiles ?? []);
+    const removedIds = z
+      .array(z.string().uuid())
+      .max(50)
+      .parse(input.removedDocumentIds ?? []);
+
+    // Verify ownership of uploaded file paths
+    for (const file of validFiles) {
+      if (file.bucket === "public-docs" && admin.profile.role !== "main_admin") {
+        return { ok: false, message: "Sub-admins must upload files to pending storage." };
+      }
+      if (!isOwnedStoragePath(file.storage_path, admin.userId)) {
+        return { ok: false, message: "Invalid uploaded file reference." };
+      }
+    }
 
     // Normalize multi-branch selection: keep branch_id synced when exactly 1 branch
     const normalizedBranchIds: string[] | null =
@@ -307,6 +491,42 @@ export async function saveContentAction(input: {
 
     const supabase = await createServerSupabaseClient();
 
+    // If updating an existing live item, verify permission on the EXISTING row's scope too
+    if (input.targetId && admin.profile.role !== "main_admin") {
+      const selectCols = SUBJECT_SCOPED_ENTITIES.has(input.entityType)
+        ? "semester_id, branch_id, branch_ids, subject_id"
+        : "semester_id, branch_id, branch_ids";
+      const { data: existingRow } = await supabase
+        .from(input.entityType)
+        .select(selectCols)
+        .eq("id", input.targetId)
+        .maybeSingle();
+
+      if (!existingRow) {
+        return { ok: false, message: "Target item not found." };
+      }
+      const existingRecord = existingRow as unknown as {
+        semester_id: string | null;
+        branch_id: string | null;
+        branch_ids: string[] | null;
+        subject_id?: string | null;
+      };
+      const existingBranchIds = normalizeScopeBranchIds(existingRecord);
+      const canManageExisting = canAdminManageBranches(
+        admin,
+        input.entityType,
+        existingBranchIds,
+        existingRecord.semester_id ?? null,
+        existingRecord.subject_id ?? null
+      );
+      if (!canManageExisting) {
+        return {
+          ok: false,
+          message: "You do not have permission to modify the existing item.",
+        };
+      }
+    }
+
     // Main Admin publishes directly to live tables
     const trimmedSummaryNote = input.summaryNote?.trim() || null;
 
@@ -314,7 +534,7 @@ export async function saveContentAction(input: {
       if (validFiles.some((f) => f.bucket === "pending-docs") && !isServiceRoleConfigured()) {
         return {
           ok: false,
-          message: "Set SUPABASE_SERVICE_ROLE_KEY in .env.local to promote uploaded PDFs.",
+          message: "Server storage configuration is missing to promote uploaded files.",
         };
       }
 
@@ -331,7 +551,10 @@ export async function saveContentAction(input: {
           .eq("id", liveId)
           .select("id")
           .maybeSingle();
-        if (error) return { ok: false, message: error.message };
+        if (error) {
+          console.error("[saveContentAction:update]", error);
+          return { ok: false, message: "Could not update item. Please try again." };
+        }
         if (updated) {
           wasUpdated = true;
         } else {
@@ -350,22 +573,28 @@ export async function saveContentAction(input: {
           })
           .select("id")
           .single();
-        if (error || !data) return { ok: false, message: error?.message ?? "Save failed." };
+        if (error || !data) {
+          console.error("[saveContentAction:insert]", error);
+          return { ok: false, message: "Could not publish item. Please try again." };
+        }
         liveId = data.id;
       }
 
-      if (removedIds.length > 0 && isServiceRoleConfigured()) {
-        await removeLiveDocuments(removedIds);
+      if (removedIds.length > 0 && liveId && isServiceRoleConfigured()) {
+        await removeLiveDocuments(removedIds, {
+          entityType: input.entityType,
+          entityId: liveId,
+        });
       }
 
       if (validFiles.length > 0 && liveId) {
         if (isServiceRoleConfigured()) {
-          await promotePendingFiles(input.entityType, liveId, validFiles, admin.userId);
+          await promotePendingFiles(input.entityType, liveId, validFiles, admin.userId, true);
         } else {
           // Direct public-docs upload fallback when already in public-docs
           for (const file of validFiles) {
             if (file.bucket === "public-docs") {
-              await supabase.from("documents").insert({
+              const { error: docErr } = await supabase.from("documents").insert({
                 entity_type: input.entityType,
                 entity_id: liveId,
                 bucket: "public-docs",
@@ -375,6 +604,10 @@ export async function saveContentAction(input: {
                 size_bytes: file.size_bytes,
                 uploaded_by: admin.userId,
               });
+              if (docErr) {
+                console.error("[saveContentAction:docInsert]", docErr);
+                return { ok: false, message: `Saved item, but failed to attach "${file.file_name}".` };
+              }
             }
           }
         }
@@ -387,18 +620,20 @@ export async function saveContentAction(input: {
             status: "approved",
             reviewed_by: admin.userId,
             reviewed_at: new Date().toISOString(),
-            review_note: input.summaryNote?.trim() || "Published directly from draft.",
+            review_note: trimmedSummaryNote || "Published directly from draft.",
           })
-          .eq("id", input.pendingEditId);
+          .eq("id", input.pendingEditId)
+          .eq("submitted_by", admin.userId)
+          .in("status", ["draft", "rejected"]);
       }
 
-      await supabase.from("audit_logs").insert({
+      await writeAuditLog({
         actor_id: admin.userId,
         actor_email: admin.email,
         action: wasUpdated ? "update" : "publish",
         entity_type: input.entityType,
         entity_id: liveId,
-        metadata: { summary: input.summaryNote ?? null },
+        metadata: { summary: trimmedSummaryNote },
       });
 
       revalidateContentEntity(input.entityType);
@@ -423,7 +658,7 @@ export async function saveContentAction(input: {
       payload: parsed,
       pending_files: validFiles,
       removed_document_ids: removedIds,
-      summary_note: input.summaryNote?.trim() || null,
+      summary_note: trimmedSummaryNote,
       status: targetStatus,
       submitted_by: admin.userId,
       submitted_at: targetStatus === "pending" ? new Date().toISOString() : null,
@@ -432,11 +667,25 @@ export async function saveContentAction(input: {
     };
 
     if (input.pendingEditId) {
-      const { error } = await supabase
+      const { data: updatedDraft, error } = await supabase
         .from("pending_edits")
         .update(row)
-        .eq("id", input.pendingEditId);
-      if (error) return { ok: false, message: error.message };
+        .eq("id", input.pendingEditId)
+        .eq("submitted_by", admin.userId)
+        .in("status", ["draft", "rejected"])
+        .select("id")
+        .maybeSingle();
+      if (error) {
+        console.error("[saveContentAction:updateDraft]", error);
+        return { ok: false, message: "Could not update submission." };
+      }
+      if (!updatedDraft) {
+        return {
+          ok: false,
+          message: "Only your own draft or rejected submissions can be edited.",
+        };
+      }
+      revalidateTag("admin-badges");
       revalidatePath("/admin", "layout");
       return {
         ok: true,
@@ -453,8 +702,12 @@ export async function saveContentAction(input: {
       .insert(row)
       .select("id")
       .single();
-    if (error) return { ok: false, message: error.message };
+    if (error) {
+      console.error("[saveContentAction:insertDraft]", error);
+      return { ok: false, message: "Could not save submission." };
+    }
 
+    revalidateTag("admin-badges");
     revalidatePath("/admin", "layout");
     return {
       ok: true,
@@ -464,11 +717,13 @@ export async function saveContentAction(input: {
           : "Submitted for Main Admin approval. Live site remains unchanged until approved.",
       id: data?.id,
     };
-  } catch (err: any) {
-    if (err?.issues?.[0]?.message) {
-      return { ok: false, message: err.issues[0].message };
+  } catch (err: unknown) {
+    unstable_rethrow(err);
+    if (err instanceof z.ZodError) {
+      return { ok: false, message: err.issues[0]?.message ?? "Please check your inputs." };
     }
-    return { ok: false, message: err?.message ?? "Unexpected error saving entry." };
+    console.error("[saveContentAction]", err);
+    return { ok: false, message: "Unexpected error saving entry." };
   }
 }
 
@@ -483,25 +738,53 @@ export async function deleteOrRequestDeleteAction(input: {
   label: string;
 }): Promise<{ ok: boolean; message: string }> {
   const admin = await requireAdmin();
-  const normalizedBranchIds =
-    input.branchIds && input.branchIds.length > 0
-      ? input.branchIds
-      : input.branchId
-        ? [input.branchId]
-        : null;
+
+  if (!VALID_ENTITY_TYPES.includes(input.entityType)) {
+    return { ok: false, message: "Invalid content section." };
+  }
+  if (!isValidUuid(input.targetId)) {
+    return { ok: false, message: "Invalid item identifier." };
+  }
+
+  const supabase = await createServerSupabaseClient();
+
+  // Fetch actual live row so Sub-Admin cannot spoof scope fields
+  const selectCols = SUBJECT_SCOPED_ENTITIES.has(input.entityType)
+    ? "id, session_id, semester_id, branch_id, branch_ids, subject_id"
+    : "id, session_id, semester_id, branch_id, branch_ids";
+  const { data: liveRow, error: fetchErr } = await supabase
+    .from(input.entityType)
+    .select(selectCols)
+    .eq("id", input.targetId)
+    .maybeSingle();
+
+  if (fetchErr || !liveRow) {
+    return { ok: false, message: "Item not found or already deleted." };
+  }
+
+  const liveRecord = liveRow as unknown as {
+    id: string;
+    session_id: string;
+    semester_id: string | null;
+    branch_id: string | null;
+    branch_ids: string[] | null;
+    subject_id?: string | null;
+  };
+  const liveBranchIds = normalizeScopeBranchIds(liveRecord);
+
   if (
     !canAdminManageBranches(
       admin,
       input.entityType,
-      normalizedBranchIds,
-      input.semesterId,
-      input.subjectId
+      liveBranchIds,
+      liveRecord.semester_id ?? null,
+      liveRecord.subject_id ?? null
     )
   ) {
     return { ok: false, message: "You do not have permission for this item." };
   }
 
-  const supabase = await createServerSupabaseClient();
+  const safeLabel = input.label.trim().slice(0, 200) || "Item";
 
   if (admin.profile.role === "main_admin") {
     const { data: docs } = await supabase
@@ -511,47 +794,58 @@ export async function deleteOrRequestDeleteAction(input: {
       .eq("entity_id", input.targetId);
 
     if (docs && docs.length > 0 && isServiceRoleConfigured()) {
-      await removeLiveDocuments(docs.map((d) => d.id));
+      await removeLiveDocuments(
+        docs.map((d) => d.id),
+        { entityType: input.entityType, entityId: input.targetId }
+      );
     }
 
     const { error } = await supabase
       .from(input.entityType)
       .delete()
       .eq("id", input.targetId);
-    if (error) return { ok: false, message: error.message };
+    if (error) {
+      console.error("[deleteOrRequestDeleteAction:delete]", error);
+      return { ok: false, message: "Could not delete item." };
+    }
 
-    await supabase.from("audit_logs").insert({
+    await writeAuditLog({
       actor_id: admin.userId,
       actor_email: admin.email,
       action: "delete",
       entity_type: input.entityType,
       entity_id: input.targetId,
-      metadata: { label: input.label },
+      metadata: { label: safeLabel },
     });
 
     revalidateContentEntity(input.entityType);
     return { ok: true, message: "Deleted from live portal." };
   }
 
-  // Sub-admin submits a delete request for approval
+  // Sub-admin submits a delete request for approval using verified live scope
   const { error } = await supabase.from("pending_edits").insert({
     entity_type: input.entityType,
     target_id: input.targetId,
     action: "delete",
-    session_id: input.sessionId,
-    semester_id: input.semesterId,
-    branch_id: input.branchId,
-    subject_id: input.subjectId,
-    payload: { _delete_label: input.label },
+    session_id: liveRecord.session_id,
+    semester_id: liveRecord.semester_id ?? null,
+    branch_id: liveRecord.branch_id ?? null,
+    branch_ids: liveBranchIds,
+    subject_id: liveRecord.subject_id ?? null,
+    payload: { _delete_label: safeLabel },
     pending_files: [],
     removed_document_ids: [],
-    summary_note: `Delete request: ${input.label}`,
+    summary_note: `Delete request: ${safeLabel}`,
     status: "pending",
     submitted_by: admin.userId,
     submitted_at: new Date().toISOString(),
   });
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[deleteOrRequestDeleteAction:request]", error);
+    return { ok: false, message: "Could not submit delete request." };
+  }
 
+  revalidateTag("admin-badges");
   revalidatePath("/admin", "layout");
   return { ok: true, message: "Delete request sent for Main Admin approval." };
 }
@@ -560,31 +854,47 @@ export async function approvePendingEditAction(
   pendingEditId: string,
   reviewNote?: string
 ): Promise<{ ok: boolean; message: string }> {
+  const admin = await requireMainAdmin();
+
+  if (!isValidUuid(pendingEditId)) {
+    return { ok: false, message: "Invalid submission identifier." };
+  }
+  if (!isServiceRoleConfigured()) {
+    return {
+      ok: false,
+      message: "Server storage configuration is missing to approve submissions.",
+    };
+  }
+
+  const adminClient = createAdminSupabaseClient();
+
+  // Atomically claim the pending submission so concurrent approvals cannot race
+  const { data: edit, error: claimErr } = await adminClient
+    .from("pending_edits")
+    .update({ status: "processing" })
+    .eq("id", pendingEditId)
+    .eq("status", "pending")
+    .select("*")
+    .maybeSingle();
+
+  if (claimErr) {
+    console.error("[approvePendingEditAction:claim]", claimErr);
+    return { ok: false, message: "Could not claim pending submission." };
+  }
+  if (!edit) {
+    return { ok: false, message: "Pending submission not found or already processed." };
+  }
+
   try {
-    const admin = await requireMainAdmin();
-    if (!isServiceRoleConfigured()) {
-      return {
-        ok: false,
-        message: "SUPABASE_SERVICE_ROLE_KEY is required in .env.local to approve and promote PDFs.",
-      };
-    }
-
-    const adminClient = createAdminSupabaseClient();
-    const { data: edit, error: fetchErr } = await adminClient
-      .from("pending_edits")
-      .select("*")
-      .eq("id", pendingEditId)
-      .single();
-
-    if (fetchErr || !edit) {
-      return { ok: false, message: "Pending submission not found." };
-    }
-    if (edit.status !== "pending") {
-      return { ok: false, message: `Submission is already ${edit.status}.` };
-    }
-
     const entityType = edit.entity_type as ContentEntityType;
+    if (!VALID_ENTITY_TYPES.includes(entityType)) {
+      throw new Error("Invalid content section on submission.");
+    }
+
     let liveId: string | null = edit.target_id;
+    if (liveId && !isValidUuid(liveId)) {
+      throw new Error("Invalid target identifier on submission.");
+    }
 
     if (edit.action === "delete" && liveId) {
       const { data: docs } = await adminClient
@@ -593,61 +903,63 @@ export async function approvePendingEditAction(
         .eq("entity_type", entityType)
         .eq("entity_id", liveId);
       if (docs && docs.length > 0) {
-        await removeLiveDocuments(docs.map((d) => d.id));
+        await removeLiveDocuments(
+          docs.map((d) => d.id),
+          { entityType, entityId: liveId }
+        );
       }
       const { error } = await adminClient.from(entityType).delete().eq("id", liveId);
-      if (error) return { ok: false, message: error.message };
+      if (error) {
+        console.error("[approvePendingEditAction:delete]", error);
+        throw new Error("Could not delete target item.");
+      }
     } else if (edit.action === "update" && liveId) {
       const parsed = validatePayloadByType(entityType, edit.payload as Record<string, unknown>);
-      const approvedNote =
-        typeof edit.summary_note === "string" && edit.summary_note.trim()
-          ? edit.summary_note.trim()
-          : null;
       const { data: updated, error } = await adminClient
         .from(entityType)
         .update({
           ...(parsed as Record<string, unknown>),
-          update_note: approvedNote,
           approved_by: admin.userId,
         })
         .eq("id", liveId)
         .select("id")
         .maybeSingle();
-      if (error) return { ok: false, message: error.message };
+      if (error) {
+        console.error("[approvePendingEditAction:update]", error);
+        throw new Error("Could not update live item.");
+      }
       if (!updated) {
         // Original live row was deleted before approval; insert as a new live entry.
         const { data: inserted, error: insertErr } = await adminClient
           .from(entityType)
           .insert({
             ...(parsed as Record<string, unknown>),
-            update_note: approvedNote,
             published_by: edit.submitted_by,
             approved_by: admin.userId,
           })
           .select("id")
           .single();
         if (insertErr || !inserted) {
-          return { ok: false, message: insertErr?.message ?? "Insert failed." };
+          console.error("[approvePendingEditAction:insertFallback]", insertErr);
+          throw new Error("Could not publish item.");
         }
         liveId = inserted.id;
       }
     } else if (edit.action === "create") {
       const parsed = validatePayloadByType(entityType, edit.payload as Record<string, unknown>);
-      const approvedNote =
-        typeof edit.summary_note === "string" && edit.summary_note.trim()
-          ? edit.summary_note.trim()
-          : null;
       const { data: inserted, error } = await adminClient
         .from(entityType)
         .insert({
           ...(parsed as Record<string, unknown>),
-          update_note: approvedNote,
           published_by: edit.submitted_by,
           approved_by: admin.userId,
         })
         .select("id")
         .single();
-      if (error || !inserted) return { ok: false, message: error?.message ?? "Insert failed." };
+      if (error || !inserted) {
+        console.error("[approvePendingEditAction:create]", error);
+        throw new Error("Could not publish item.");
+      }
       liveId = inserted.id;
     }
 
@@ -656,18 +968,18 @@ export async function approvePendingEditAction(
         ? (edit.removed_document_ids as string[])
         : [];
       if (removedIds.length > 0) {
-        await removeLiveDocuments(removedIds);
+        await removeLiveDocuments(removedIds, { entityType, entityId: liveId });
       }
 
       const files = Array.isArray(edit.pending_files)
         ? (edit.pending_files as PendingFileMeta[])
         : [];
       if (files.length > 0) {
-        await promotePendingFiles(entityType, liveId, files, edit.submitted_by);
+        await promotePendingFiles(entityType, liveId, files, edit.submitted_by, false);
       }
     }
 
-    await adminClient
+    const { error: finalErr } = await adminClient
       .from("pending_edits")
       .update({
         status: "approved",
@@ -675,9 +987,14 @@ export async function approvePendingEditAction(
         reviewed_at: new Date().toISOString(),
         review_note: reviewNote?.trim() || null,
       })
-      .eq("id", pendingEditId);
+      .eq("id", pendingEditId)
+      .eq("status", "processing");
 
-    await adminClient.from("audit_logs").insert({
+    if (finalErr) {
+      console.error("[approvePendingEditAction:finalize]", finalErr);
+    }
+
+    await writeAuditLog({
       actor_id: admin.userId,
       actor_email: admin.email,
       action: "approve",
@@ -693,8 +1010,19 @@ export async function approvePendingEditAction(
 
     revalidateContentEntity(entityType);
     return { ok: true, message: "Approved and published to the student portal." };
-  } catch (err: any) {
-    return { ok: false, message: err?.message ?? "Approval failed." };
+  } catch (err: unknown) {
+    unstable_rethrow(err);
+    // Release claim back to pending on failure
+    await adminClient
+      .from("pending_edits")
+      .update({ status: "pending" })
+      .eq("id", pendingEditId)
+      .eq("status", "processing");
+    console.error("[approvePendingEditAction]", err);
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : "Approval failed.",
+    };
   }
 }
 
@@ -703,21 +1031,33 @@ export async function rejectPendingEditAction(
   reviewNote: string
 ): Promise<{ ok: boolean; message: string }> {
   const admin = await requireMainAdmin();
-  const supabase = await createServerSupabaseClient();
+  if (!isValidUuid(pendingEditId)) {
+    return { ok: false, message: "Invalid submission identifier." };
+  }
 
-  const { error } = await supabase
+  const supabase = await createServerSupabaseClient();
+  const { data: updated, error } = await supabase
     .from("pending_edits")
     .update({
       status: "rejected",
       reviewed_by: admin.userId,
       reviewed_at: new Date().toISOString(),
-      review_note: reviewNote.trim() || "Please revise and resubmit.",
+      review_note: reviewNote.trim().slice(0, 1000) || "Please revise and resubmit.",
     })
-    .eq("id", pendingEditId);
+    .eq("id", pendingEditId)
+    .eq("status", "pending")
+    .select("id")
+    .maybeSingle();
 
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[rejectPendingEditAction]", error);
+    return { ok: false, message: "Could not reject submission." };
+  }
+  if (!updated) {
+    return { ok: false, message: "Submission is no longer pending." };
+  }
 
-  await supabase.from("audit_logs").insert({
+  await writeAuditLog({
     actor_id: admin.userId,
     actor_email: admin.email,
     action: "reject",
@@ -726,6 +1066,7 @@ export async function rejectPendingEditAction(
     metadata: { review_note: reviewNote.trim() || null },
   });
 
+  revalidateTag("admin-badges");
   revalidatePath("/admin", "layout");
   return { ok: true, message: "Returned to sub-admin with your note." };
 }
@@ -734,8 +1075,11 @@ export async function deleteDraftAction(
   pendingEditId: string
 ): Promise<{ ok: boolean; message: string }> {
   const admin = await requireAdmin();
-  const supabase = await createServerSupabaseClient();
+  if (!isValidUuid(pendingEditId)) {
+    return { ok: false, message: "Invalid submission identifier." };
+  }
 
+  const supabase = await createServerSupabaseClient();
   const { data: existing } = await supabase
     .from("pending_edits")
     .select("status, pending_files")
@@ -758,20 +1102,29 @@ export async function deleteDraftAction(
     .eq("submitted_by", admin.userId)
     .in("status", ["draft", "approved", "rejected"]);
 
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[deleteDraftAction]", error);
+    return { ok: false, message: "Could not delete draft." };
+  }
 
-  // Clean up any leftover staging files in pending-docs (live public-docs are untouched)
+  // Clean up any leftover staging files owned by this admin in pending-docs
   const pendingFiles = Array.isArray(existing.pending_files)
     ? (existing.pending_files as PendingFileMeta[])
     : [];
   const stagingPaths = pendingFiles
-    .filter((f) => f.bucket === "pending-docs" && Boolean(f.storage_path))
+    .filter(
+      (f) =>
+        f.bucket === "pending-docs" &&
+        typeof f.storage_path === "string" &&
+        isOwnedStoragePath(f.storage_path, admin.userId)
+    )
     .map((f) => f.storage_path);
   if (stagingPaths.length > 0 && isServiceRoleConfigured()) {
     const adminClient = createAdminSupabaseClient();
     await adminClient.storage.from("pending-docs").remove(stagingPaths);
   }
 
+  revalidateTag("admin-badges");
   revalidatePath("/admin", "layout");
   return {
     ok: true,
@@ -795,7 +1148,10 @@ export async function clearReviewedSubmissionsAction(
     .eq("submitted_by", admin.userId)
     .in("status", statuses);
 
-  if (fetchError) return { ok: false, message: fetchError.message };
+  if (fetchError) {
+    console.error("[clearReviewedSubmissionsAction:fetch]", fetchError);
+    return { ok: false, message: "Could not load submissions." };
+  }
   if (!rows || rows.length === 0) {
     return { ok: true, message: "Nothing to clear." };
   }
@@ -806,7 +1162,10 @@ export async function clearReviewedSubmissionsAction(
     .eq("submitted_by", admin.userId)
     .in("status", statuses);
 
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[clearReviewedSubmissionsAction:delete]", error);
+    return { ok: false, message: "Could not clear submissions." };
+  }
 
   const stagingPaths: string[] = [];
   for (const row of rows) {
@@ -814,16 +1173,23 @@ export async function clearReviewedSubmissionsAction(
       ? (row.pending_files as PendingFileMeta[])
       : [];
     for (const f of files) {
-      if (f.bucket === "pending-docs" && f.storage_path) {
+      if (
+        f.bucket === "pending-docs" &&
+        typeof f.storage_path === "string" &&
+        isOwnedStoragePath(f.storage_path, admin.userId)
+      ) {
         stagingPaths.push(f.storage_path);
       }
     }
   }
   if (stagingPaths.length > 0 && isServiceRoleConfigured()) {
     const adminClient = createAdminSupabaseClient();
-    await adminClient.storage.from("pending-docs").remove(stagingPaths);
+    for (let i = 0; i < stagingPaths.length; i += 100) {
+      await adminClient.storage.from("pending-docs").remove(stagingPaths.slice(i, i + 100));
+    }
   }
 
+  revalidateTag("admin-badges");
   revalidatePath("/admin", "layout");
   return {
     ok: true,
@@ -835,9 +1201,12 @@ export async function submitDraftAction(
   pendingEditId: string
 ): Promise<{ ok: boolean; message: string }> {
   const admin = await requireAdmin();
-  const supabase = await createServerSupabaseClient();
+  if (!isValidUuid(pendingEditId)) {
+    return { ok: false, message: "Invalid draft identifier." };
+  }
 
-  const { error } = await supabase
+  const supabase = await createServerSupabaseClient();
+  const { data: updated, error } = await supabase
     .from("pending_edits")
     .update({
       status: "pending",
@@ -847,9 +1216,19 @@ export async function submitDraftAction(
     })
     .eq("id", pendingEditId)
     .eq("submitted_by", admin.userId)
-    .in("status", ["draft", "rejected"]);
+    .in("status", ["draft", "rejected"])
+    .select("id")
+    .maybeSingle();
 
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[submitDraftAction]", error);
+    return { ok: false, message: "Could not submit draft." };
+  }
+  if (!updated) {
+    return { ok: false, message: "Draft not found or already submitted." };
+  }
+
+  revalidateTag("admin-badges");
   revalidatePath("/admin", "layout");
   return { ok: true, message: "Submitted for Main Admin approval." };
 }
@@ -902,7 +1281,6 @@ export async function createSubjectAction(input: {
   let subjectId = parsed.data.id ?? null;
 
   if (subjectId) {
-    // Explicit edit of an existing subject
     const { error: updErr } = await supabase
       .from("subjects")
       .update({
@@ -920,10 +1298,10 @@ export async function createSubjectAction(input: {
           message: `Subject code "${normalizedCode}" is already used by another subject.`,
         };
       }
-      return { ok: false, message: updErr.message };
+      console.error("[createSubjectAction:update]", updErr);
+      return { ok: false, message: "Could not update subject." };
     }
 
-    // Sync branch offerings for this (semester, session)
     await supabase
       .from("subject_offerings")
       .delete()
@@ -932,7 +1310,6 @@ export async function createSubjectAction(input: {
       .eq("session_id", parsed.data.sessionId)
       .not("branch_id", "in", `(${parsed.data.branchIds.join(",")})`);
   } else {
-    // Always INSERT new subjects so existing rows are never silently overwritten
     const { data: inserted, error: insErr } = await supabase
       .from("subjects")
       .insert({
@@ -951,7 +1328,8 @@ export async function createSubjectAction(input: {
           message: `A subject with code "${normalizedCode}" already exists. Use a different code or leave Code blank.`,
         };
       }
-      return { ok: false, message: insErr?.message ?? "Could not save subject." };
+      console.error("[createSubjectAction:insert]", insErr);
+      return { ok: false, message: "Could not save subject." };
     }
     subjectId = inserted.id;
   }
@@ -969,9 +1347,12 @@ export async function createSubjectAction(input: {
     .from("subject_offerings")
     .upsert(offerings, { onConflict: "subject_id,branch_id,semester_id,session_id" });
 
-  if (offErr) return { ok: false, message: offErr.message };
+  if (offErr) {
+    console.error("[createSubjectAction:offerings]", offErr);
+    return { ok: false, message: "Could not link subject to selected branches." };
+  }
 
-  await supabase.from("audit_logs").insert({
+  await writeAuditLog({
     actor_id: admin.userId,
     actor_email: admin.email,
     action: parsed.data.id ? "subject_update" : "subject_create",
@@ -992,12 +1373,18 @@ export async function toggleSemesterActiveAction(
   isActive: boolean
 ): Promise<{ ok: boolean; message: string }> {
   await requireMainAdmin();
+  if (!isValidUuid(semesterId)) {
+    return { ok: false, message: "Invalid semester identifier." };
+  }
   const supabase = await createServerSupabaseClient();
   const { error } = await supabase
     .from("semesters")
     .update({ is_active: isActive })
     .eq("id", semesterId);
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[toggleSemesterActiveAction]", error);
+    return { ok: false, message: "Could not update semester status." };
+  }
   revalidateStructure();
   return { ok: true, message: isActive ? "Semester activated." : "Semester marked coming soon." };
 }
@@ -1007,16 +1394,33 @@ export async function createSessionAction(
   makeCurrent: boolean
 ): Promise<{ ok: boolean; message: string }> {
   await requireMainAdmin();
-  const clean = label.trim();
+  const clean = label.trim().slice(0, 40);
   if (!clean) return { ok: false, message: "Enter a session label (e.g. 2027-28)." };
   const supabase = await createServerSupabaseClient();
-  if (makeCurrent) {
-    await supabase.from("academic_sessions").update({ is_current: false }).eq("is_current", true);
-  }
-  const { error } = await supabase
+
+  const { data: inserted, error } = await supabase
     .from("academic_sessions")
-    .insert({ label: clean, is_current: makeCurrent });
-  if (error) return { ok: false, message: error.message };
+    .insert({ label: clean, is_current: false })
+    .select("id")
+    .single();
+  if (error || !inserted) {
+    if (error?.code === "23505") {
+      return { ok: false, message: `Session "${clean}" already exists.` };
+    }
+    console.error("[createSessionAction]", error);
+    return { ok: false, message: "Could not create session." };
+  }
+
+  if (makeCurrent) {
+    const { error: switchErr } = await supabase.rpc("set_current_academic_session", {
+      p_session_id: inserted.id,
+    });
+    if (switchErr) {
+      console.error("[createSessionAction:setCurrent]", switchErr);
+      return { ok: false, message: `Session ${clean} added, but could not be marked current.` };
+    }
+  }
+
   revalidateStructure();
   return { ok: true, message: `Session ${clean} added.` };
 }
@@ -1026,20 +1430,20 @@ export async function setCurrentSessionAction(
   label: string
 ): Promise<{ ok: boolean; message: string }> {
   const admin = await requireMainAdmin();
+  if (!isValidUuid(sessionId)) {
+    return { ok: false, message: "Invalid session identifier." };
+  }
   const supabase = await createServerSupabaseClient();
 
-  await supabase
-    .from("academic_sessions")
-    .update({ is_current: false })
-    .eq("is_current", true);
+  const { error } = await supabase.rpc("set_current_academic_session", {
+    p_session_id: sessionId,
+  });
+  if (error) {
+    console.error("[setCurrentSessionAction]", error);
+    return { ok: false, message: "Could not switch current session." };
+  }
 
-  const { error } = await supabase
-    .from("academic_sessions")
-    .update({ is_current: true })
-    .eq("id", sessionId);
-  if (error) return { ok: false, message: error.message };
-
-  await supabase.from("audit_logs").insert({
+  await writeAuditLog({
     actor_id: admin.userId,
     actor_email: admin.email,
     action: "session_set_current",
@@ -1057,12 +1461,18 @@ export async function deleteSessionAction(
   label: string
 ): Promise<{ ok: boolean; message: string }> {
   const admin = await requireMainAdmin();
+  if (!isValidUuid(sessionId)) {
+    return { ok: false, message: "Invalid session identifier." };
+  }
   const supabase = await createServerSupabaseClient();
 
   const { data: allSessions, error: listErr } = await supabase
     .from("academic_sessions")
-    .select("id, is_current");
-  if (listErr) return { ok: false, message: listErr.message };
+    .select("id, is_current, label");
+  if (listErr) {
+    console.error("[deleteSessionAction:list]", listErr);
+    return { ok: false, message: "Could not load academic sessions." };
+  }
 
   if ((allSessions ?? []).length <= 1) {
     return {
@@ -1088,15 +1498,19 @@ export async function deleteSessionAction(
     .from("academic_sessions")
     .delete()
     .eq("id", sessionId);
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[deleteSessionAction:delete]", error);
+    return { ok: false, message: "Could not delete session." };
+  }
 
-  await supabase.from("audit_logs").insert({
+  const actualLabel = target.label || label;
+  await writeAuditLog({
     actor_id: admin.userId,
     actor_email: admin.email,
     action: "session_delete",
     entity_type: "academic_sessions",
     entity_id: sessionId,
-    metadata: { label, removed_files: removedFiles },
+    metadata: { label: actualLabel, removed_files: removedFiles },
   });
 
   revalidateStructure();
@@ -1104,8 +1518,8 @@ export async function deleteSessionAction(
     ok: true,
     message:
       removedFiles > 0
-        ? `Deleted session ${label} and cleaned up ${removedFiles} linked file(s).`
-        : `Deleted session ${label}.`,
+        ? `Deleted session ${actualLabel} and cleaned up ${removedFiles} linked file(s).`
+        : `Deleted session ${actualLabel}.`,
   };
 }
 
@@ -1114,14 +1528,20 @@ export async function deleteSubjectAction(
   subjectLabel: string
 ): Promise<{ ok: boolean; message: string }> {
   const admin = await requireMainAdmin();
+  if (!isValidUuid(subjectId)) {
+    return { ok: false, message: "Invalid subject identifier." };
+  }
   const supabase = await createServerSupabaseClient();
 
   const removedFiles = await cleanupCascadeDocuments("subject_id", subjectId);
 
   const { error } = await supabase.from("subjects").delete().eq("id", subjectId);
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[deleteSubjectAction]", error);
+    return { ok: false, message: "Could not delete subject." };
+  }
 
-  await supabase.from("audit_logs").insert({
+  await writeAuditLog({
     actor_id: admin.userId,
     actor_email: admin.email,
     action: "subject_delete",
@@ -1154,7 +1574,7 @@ export async function createSubAdminAction(input: {
   if (!isServiceRoleConfigured()) {
     return {
       ok: false,
-      message: "Set SUPABASE_SERVICE_ROLE_KEY in .env.local to create sub-admin accounts.",
+      message: "Server configuration is missing to create sub-admin accounts.",
     };
   }
 
@@ -1178,7 +1598,8 @@ export async function createSubAdminAction(input: {
   });
 
   if (authErr || !created.user) {
-    return { ok: false, message: authErr?.message ?? "Failed to create auth account." };
+    console.error("[createSubAdminAction:auth]", authErr);
+    return { ok: false, message: "Could not create account. Email may already be in use." };
   }
 
   const { error: profErr } = await adminClient.from("admin_profiles").insert({
@@ -1191,15 +1612,20 @@ export async function createSubAdminAction(input: {
     created_by: mainAdmin.userId,
   });
 
-  if (profErr) return { ok: false, message: profErr.message };
+  if (profErr) {
+    console.error("[createSubAdminAction:profile]", profErr);
+    // Roll back orphaned auth user
+    await adminClient.auth.admin.deleteUser(created.user.id);
+    return { ok: false, message: "Could not create admin profile. Please try again." };
+  }
 
-  await adminClient.from("audit_logs").insert({
+  await writeAuditLog({
     actor_id: mainAdmin.userId,
     actor_email: mainAdmin.email,
     action: "sub_admin_create",
     entity_type: "admin_profiles",
     entity_id: created.user.id,
-    metadata: { email: parsed.data.email, has_all_access: parsed.data.hasAllAccess },
+    metadata: { email: parsed.data.email.toLowerCase(), has_all_access: parsed.data.hasAllAccess },
   });
 
   revalidatePath("/admin/team");
@@ -1215,6 +1641,9 @@ export async function updateSubAdminFlagsAction(input: {
   isActive: boolean;
 }): Promise<{ ok: boolean; message: string }> {
   const mainAdmin = await requireMainAdmin();
+  if (!isValidUuid(input.userId)) {
+    return { ok: false, message: "Invalid user identifier." };
+  }
   if (input.userId === mainAdmin.userId && !input.isActive) {
     return { ok: false, message: "You cannot deactivate your own Main Admin account." };
   }
@@ -1226,7 +1655,10 @@ export async function updateSubAdminFlagsAction(input: {
       is_active: input.isActive,
     })
     .eq("user_id", input.userId);
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[updateSubAdminFlagsAction]", error);
+    return { ok: false, message: "Could not update permissions." };
+  }
   revalidatePath("/admin/team");
   return { ok: true, message: "Permissions updated." };
 }
@@ -1246,6 +1678,16 @@ export async function addAdminScopeAction(input: {
   can_manage_announcements: boolean;
 }): Promise<{ ok: boolean; message: string }> {
   await requireMainAdmin();
+  if (!isValidUuid(input.userId)) {
+    return { ok: false, message: "Invalid user identifier." };
+  }
+  if (
+    (input.branchId && !isValidUuid(input.branchId)) ||
+    (input.semesterId && !isValidUuid(input.semesterId)) ||
+    (input.subjectId && !isValidUuid(input.subjectId))
+  ) {
+    return { ok: false, message: "Invalid scope selection." };
+  }
   if (!input.branchId && !input.semesterId && !input.subjectId) {
     return {
       ok: false,
@@ -1267,16 +1709,25 @@ export async function addAdminScopeAction(input: {
     can_manage_opportunities: input.can_manage_opportunities,
     can_manage_announcements: input.can_manage_announcements,
   });
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[addAdminScopeAction]", error);
+    return { ok: false, message: "Could not assign scope rule." };
+  }
   revalidatePath("/admin/team");
   return { ok: true, message: "Scope rule assigned." };
 }
 
 export async function removeAdminScopeAction(scopeId: string): Promise<{ ok: boolean; message: string }> {
   await requireMainAdmin();
+  if (!isValidUuid(scopeId)) {
+    return { ok: false, message: "Invalid scope identifier." };
+  }
   const supabase = await createServerSupabaseClient();
   const { error } = await supabase.from("admin_scopes").delete().eq("id", scopeId);
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[removeAdminScopeAction]", error);
+    return { ok: false, message: "Could not remove scope." };
+  }
   revalidatePath("/admin/team");
   return { ok: true, message: "Scope removed." };
 }
@@ -1287,20 +1738,23 @@ export async function deleteSubAdminAction(input: {
   fullName: string;
 }): Promise<{ ok: boolean; message: string }> {
   const mainAdmin = await requireMainAdmin();
+  if (!isValidUuid(input.userId)) {
+    return { ok: false, message: "Invalid user identifier." };
+  }
   if (input.userId === mainAdmin.userId) {
     return { ok: false, message: "You cannot remove your own Main Admin account." };
   }
   if (!isServiceRoleConfigured()) {
     return {
       ok: false,
-      message: "SUPABASE_SERVICE_ROLE_KEY is required in .env.local to remove sub-admin accounts.",
+      message: "Server configuration is missing to remove sub-admin accounts.",
     };
   }
 
   const adminClient = createAdminSupabaseClient();
   const { data: target, error: fetchErr } = await adminClient
     .from("admin_profiles")
-    .select("user_id, role")
+    .select("user_id, role, email, full_name")
     .eq("user_id", input.userId)
     .maybeSingle();
 
@@ -1323,25 +1777,26 @@ export async function deleteSubAdminAction(input: {
 
   const { error: delAuthErr } = await adminClient.auth.admin.deleteUser(input.userId);
   if (delAuthErr) {
+    console.error("[deleteSubAdminAction:deleteUser]", delAuthErr);
     return {
       ok: false,
-      message: `Profile removed, but Auth deletion failed: ${delAuthErr.message}`,
+      message: "Profile removed, but Auth account deletion failed. Check Supabase Auth.",
     };
   }
 
-  await adminClient.from("audit_logs").insert({
+  await writeAuditLog({
     actor_id: mainAdmin.userId,
     actor_email: mainAdmin.email,
     action: "sub_admin_delete",
     entity_type: "admin_profiles",
     entity_id: input.userId,
-    metadata: { email: input.email, full_name: input.fullName },
+    metadata: { email: target.email, full_name: target.full_name },
   });
 
   revalidatePath("/admin/team");
   return {
     ok: true,
-    message: `Removed sub-admin ${input.fullName} (${input.email}). Their live published posts remain intact.`,
+    message: `Removed sub-admin ${target.full_name} (${target.email}). Their live published posts remain intact.`,
   };
 }
 
@@ -1359,6 +1814,9 @@ export async function quickUpdateSyllabusStatusAction(input: {
   status: "upcoming" | "ongoing" | "completed";
 }): Promise<{ ok: boolean; message: string }> {
   const admin = await requireAdmin();
+  if (!isValidUuid(input.topicId)) {
+    return { ok: false, message: "Invalid syllabus topic identifier." };
+  }
   const parsedStatus = z.enum(["upcoming", "ongoing", "completed"]).safeParse(input.status);
   if (!parsedStatus.success) {
     return { ok: false, message: "Invalid syllabus status." };
@@ -1375,12 +1833,7 @@ export async function quickUpdateSyllabusStatusAction(input: {
     return { ok: false, message: "Syllabus topic not found." };
   }
 
-  const branchIds =
-    Array.isArray(topic.branch_ids) && topic.branch_ids.length > 0
-      ? topic.branch_ids
-      : topic.branch_id
-        ? [topic.branch_id]
-        : null;
+  const branchIds = normalizeScopeBranchIds(topic);
 
   if (
     !canAdminManageBranches(
@@ -1399,9 +1852,12 @@ export async function quickUpdateSyllabusStatusAction(input: {
       .from("syllabus_topics")
       .update({ status: parsedStatus.data, approved_by: admin.userId })
       .eq("id", input.topicId);
-    if (error) return { ok: false, message: error.message };
+    if (error) {
+      console.error("[quickUpdateSyllabusStatusAction:update]", error);
+      return { ok: false, message: "Could not update syllabus topic status." };
+    }
 
-    await supabase.from("audit_logs").insert({
+    await writeAuditLog({
       actor_id: admin.userId,
       actor_email: admin.email,
       action: "syllabus_status",
@@ -1443,8 +1899,12 @@ export async function quickUpdateSyllabusStatusAction(input: {
     submitted_by: admin.userId,
     submitted_at: new Date().toISOString(),
   });
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[quickUpdateSyllabusStatusAction:pending]", error);
+    return { ok: false, message: "Could not submit status change." };
+  }
 
+  revalidateTag("admin-badges");
   revalidatePath("/admin", "layout");
   return {
     ok: true,
@@ -1471,7 +1931,10 @@ export async function bulkCreateSyllabusTopicsAction(input: {
     unit_number: z.coerce.number().int().min(1).max(20),
     unit_title: z.string().trim().min(2, "Unit title is required.").max(180),
     status: z.enum(["upcoming", "ongoing", "completed"]),
-    topics_text: z.string().min(1, "Paste at least one topic."),
+    topics_text: z
+      .string()
+      .min(1, "Paste at least one topic.")
+      .max(20000, "Topics text cannot exceed 20,000 characters."),
   });
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
@@ -1544,9 +2007,12 @@ export async function bulkCreateSyllabusTopicsAction(input: {
     }));
 
     const { error } = await supabase.from("syllabus_topics").insert(rows);
-    if (error) return { ok: false, message: error.message };
+    if (error) {
+      console.error("[bulkCreateSyllabusTopicsAction:insert]", error);
+      return { ok: false, message: "Could not add syllabus topics." };
+    }
 
-    await supabase.from("audit_logs").insert({
+    await writeAuditLog({
       actor_id: admin.userId,
       actor_email: admin.email,
       action: "syllabus_bulk_add",
@@ -1591,8 +2057,12 @@ export async function bulkCreateSyllabusTopicsAction(input: {
   }));
 
   const { error } = await supabase.from("pending_edits").insert(pendingRows);
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[bulkCreateSyllabusTopicsAction:pending]", error);
+    return { ok: false, message: "Could not submit syllabus topics." };
+  }
 
+  revalidateTag("admin-badges");
   revalidatePath("/admin", "layout");
   return {
     ok: true,
@@ -1618,9 +2088,9 @@ export async function reorderContentItemsAction(input: {
   entityType: ContentEntityType;
   orderedIds: string[];
 }): Promise<{ ok: boolean; message: string }> {
-  try {
-    await requireMainAdmin();
+  const admin = await requireMainAdmin();
 
+  try {
     if (!REORDERABLE_ENTITY_TYPES.has(input.entityType)) {
       return { ok: false, message: "Reordering is not supported for this section." };
     }
@@ -1638,27 +2108,30 @@ export async function reorderContentItemsAction(input: {
     const uniqueIds = Array.from(new Set(parsed.data.orderedIds));
     const supabase = await createServerSupabaseClient();
 
-    const results = await Promise.all(
-      uniqueIds.map((id, index) =>
-        supabase
-          .from(input.entityType)
-          .update({ sort_order: index })
-          .eq("id", id)
-      )
-    );
+    const { error } = await supabase.rpc("reorder_content_items", {
+      p_entity_type: input.entityType,
+      p_ordered_ids: uniqueIds,
+    });
 
-    const firstError = results.find((r) => r.error)?.error;
-    if (firstError) {
-      return { ok: false, message: firstError.message };
+    if (error) {
+      console.error("[reorderContentItemsAction]", error);
+      return { ok: false, message: "Could not save item order." };
     }
+
+    await writeAuditLog({
+      actor_id: admin.userId,
+      actor_email: admin.email,
+      action: "reorder",
+      entity_type: input.entityType,
+      metadata: { count: uniqueIds.length },
+    });
 
     revalidateContentEntity(input.entityType);
     return { ok: true, message: "Order updated." };
   } catch (err) {
-    return {
-      ok: false,
-      message: err instanceof Error ? err.message : "Could not save order.",
-    };
+    unstable_rethrow(err);
+    console.error("[reorderContentItemsAction]", err);
+    return { ok: false, message: "Could not save order." };
   }
 }
 
@@ -1691,67 +2164,73 @@ async function listAllBucketFiles(
   prefix = ""
 ): Promise<{ path: string; size_bytes: number; created_at: string | null }[]> {
   const results: { path: string; size_bytes: number; created_at: string | null }[] = [];
-  const { data, error } = await adminClient.storage.from(bucket).list(prefix, {
-    limit: 500,
-    sortBy: { column: "name", order: "asc" },
-  });
-  if (error || !data) return results;
+  const PAGE_LIMIT = 500;
+  let offset = 0;
 
-  for (const item of data) {
-    const fullPath = prefix ? `${prefix}/${item.name}` : item.name;
-    // Folders in Supabase Storage have id === null
-    if (item.id === null) {
-      const nested = await listAllBucketFiles(adminClient, bucket, fullPath);
-      results.push(...nested);
-    } else {
-      const size = Number((item.metadata as { size?: number } | null)?.size ?? 0);
-      results.push({
-        path: fullPath,
-        size_bytes: Number.isFinite(size) ? size : 0,
-        created_at: item.created_at ?? null,
-      });
+  while (true) {
+    const { data, error } = await adminClient.storage.from(bucket).list(prefix, {
+      limit: PAGE_LIMIT,
+      offset,
+      sortBy: { column: "name", order: "asc" },
+    });
+    if (error || !data || data.length === 0) break;
+
+    for (const item of data) {
+      const fullPath = prefix ? `${prefix}/${item.name}` : item.name;
+      // Folders in Supabase Storage have id === null
+      if (item.id === null) {
+        const nested = await listAllBucketFiles(adminClient, bucket, fullPath);
+        results.push(...nested);
+      } else {
+        const size = Number((item.metadata as { size?: number } | null)?.size ?? 0);
+        results.push({
+          path: fullPath,
+          size_bytes: Number.isFinite(size) ? size : 0,
+          created_at: item.created_at ?? null,
+        });
+      }
     }
+
+    if (data.length < PAGE_LIMIT) break;
+    offset += PAGE_LIMIT;
   }
+
   return results;
 }
 
-export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> {
-  await requireMainAdmin();
-  if (!isServiceRoleConfigured()) {
-    return {
-      ok: false,
-      message: "SUPABASE_SERVICE_ROLE_KEY is required in .env.local to inspect storage buckets.",
-      totalUsedBytes: 0,
-      pendingBucketBytes: 0,
-      pendingBucketCount: 0,
-      publicBucketBytes: 0,
-      publicBucketCount: 0,
-      staleObjects: [],
-    };
-  }
-
-  const adminClient = createAdminSupabaseClient();
-  const [
-    pendingFiles,
-    publicFiles,
-    { data: liveDocs },
-    { data: allEdits },
-    { data: teamRows },
-    { data: siteRows },
-  ] = await Promise.all([
-    listAllBucketFiles(adminClient, "pending-docs"),
-    listAllBucketFiles(adminClient, "public-docs"),
-    adminClient
-      .from("documents")
-      .select("id, entity_type, entity_id, bucket, storage_path"),
-    adminClient.from("pending_edits").select("status, pending_files"),
-    adminClient.from("team_members").select("photo_path"),
-    adminClient.from("site_settings").select("support_qr_path"),
+async function computeActiveStorageSets(
+  adminClient: ReturnType<typeof createAdminSupabaseClient>
+) {
+  const [liveDocs, allEdits, teamRows, siteRows] = await Promise.all([
+    fetchAllRows<{
+      id: string;
+      entity_type: string;
+      entity_id: string;
+      bucket: string;
+      storage_path: string;
+    }>((from, to) =>
+      adminClient
+        .from("documents")
+        .select("id, entity_type, entity_id, bucket, storage_path")
+        .range(from, to)
+    ),
+    fetchAllRows<{ status: string; pending_files: unknown }>((from, to) =>
+      adminClient
+        .from("pending_edits")
+        .select("status, pending_files")
+        .range(from, to)
+    ),
+    fetchAllRows<{ photo_path: string | null }>((from, to) =>
+      adminClient.from("team_members").select("photo_path").range(from, to)
+    ),
+    fetchAllRows<{ support_qr_path: string | null }>((from, to) =>
+      adminClient.from("site_settings").select("support_qr_path").range(from, to)
+    ),
   ]);
 
   const { activeDocs, orphanedDocs } = await splitActiveAndOrphanDocuments(
     adminClient,
-    liveDocs ?? []
+    liveDocs
   );
 
   const orphanedPublicPaths = new Set(
@@ -1764,21 +2243,24 @@ export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> 
     ...activeDocs
       .filter((d) => d.bucket === "public-docs")
       .map((d) => d.storage_path),
-    ...(teamRows ?? [])
+    ...teamRows
       .map((t) => t.photo_path)
       .filter((p): p is string => Boolean(p)),
-    ...(siteRows ?? [])
+    ...siteRows
       .map((s) => s.support_qr_path)
       .filter((p): p is string => Boolean(p)),
   ]);
+
   const activePendingPaths = new Set<string>();
   const finishedPendingPaths = new Set<string>();
 
-  for (const edit of allEdits ?? []) {
-    const files = Array.isArray(edit.pending_files) ? (edit.pending_files as PendingFileMeta[]) : [];
+  for (const edit of allEdits) {
+    const files = Array.isArray(edit.pending_files)
+      ? (edit.pending_files as PendingFileMeta[])
+      : [];
     for (const f of files) {
       if (f.bucket !== "pending-docs") continue;
-      if (edit.status === "draft" || edit.status === "pending") {
+      if (edit.status === "draft" || edit.status === "pending" || edit.status === "processing") {
         activePendingPaths.add(f.storage_path);
       } else {
         finishedPendingPaths.add(f.storage_path);
@@ -1786,16 +2268,47 @@ export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> 
     }
   }
 
+  return {
+    orphanedDocs,
+    orphanedPublicPaths,
+    activePublicPaths,
+    activePendingPaths,
+    finishedPendingPaths,
+  };
+}
+
+export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> {
+  await requireMainAdmin();
+  if (!isServiceRoleConfigured()) {
+    return {
+      ok: false,
+      message: "Server storage configuration is missing to inspect storage buckets.",
+      totalUsedBytes: 0,
+      pendingBucketBytes: 0,
+      pendingBucketCount: 0,
+      publicBucketBytes: 0,
+      publicBucketCount: 0,
+      staleObjects: [],
+    };
+  }
+
+  const adminClient = createAdminSupabaseClient();
+  const [pendingFiles, publicFiles, sets] = await Promise.all([
+    listAllBucketFiles(adminClient, "pending-docs"),
+    listAllBucketFiles(adminClient, "public-docs"),
+    computeActiveStorageSets(adminClient),
+  ]);
+
   const staleObjects: StorageObjectSummary[] = [];
 
   for (const obj of pendingFiles) {
-    if (!activePendingPaths.has(obj.path)) {
+    if (!sets.activePendingPaths.has(obj.path)) {
       staleObjects.push({
         bucket: "pending-docs",
         path: obj.path,
         size_bytes: obj.size_bytes,
         created_at: obj.created_at,
-        reason: finishedPendingPaths.has(obj.path)
+        reason: sets.finishedPendingPaths.has(obj.path)
           ? "rejected_or_approved"
           : "unreferenced",
       });
@@ -1803,13 +2316,13 @@ export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> 
   }
 
   for (const obj of publicFiles) {
-    if (!activePublicPaths.has(obj.path)) {
+    if (!sets.activePublicPaths.has(obj.path)) {
       staleObjects.push({
         bucket: "public-docs",
         path: obj.path,
         size_bytes: obj.size_bytes,
         created_at: obj.created_at,
-        reason: orphanedPublicPaths.has(obj.path)
+        reason: sets.orphanedPublicPaths.has(obj.path)
           ? "orphaned_record"
           : "unreferenced",
       });
@@ -1837,7 +2350,7 @@ export async function cleanupOrphanStorageAction(
   if (!isServiceRoleConfigured()) {
     return {
       ok: false,
-      message: "SUPABASE_SERVICE_ROLE_KEY is required.",
+      message: "Server storage configuration is missing.",
       removedCount: 0,
     };
   }
@@ -1846,9 +2359,22 @@ export async function cleanupOrphanStorageAction(
   }
 
   const adminClient = createAdminSupabaseClient();
+
+  // Re-verify server-side that every requested target is genuinely unreferenced/orphaned
+  const sets = await computeActiveStorageSets(adminClient);
+
   const byBucket = new Map<"pending-docs" | "public-docs", string[]>();
   for (const t of targets) {
-    if (t.path.includes("..") || t.path.startsWith("/")) continue;
+    if (t.bucket !== "pending-docs" && t.bucket !== "public-docs") continue;
+    if (!t.path || t.path.includes("..") || t.path.startsWith("/") || t.path.includes("\\") || t.path.includes("\0")) {
+      continue;
+    }
+    if (t.bucket === "pending-docs" && sets.activePendingPaths.has(t.path)) {
+      continue;
+    }
+    if (t.bucket === "public-docs" && sets.activePublicPaths.has(t.path)) {
+      continue;
+    }
     const list = byBucket.get(t.bucket) ?? [];
     list.push(t.path);
     byBucket.set(t.bucket, list);
@@ -1856,34 +2382,30 @@ export async function cleanupOrphanStorageAction(
 
   let removedCount = 0;
   for (const [bucket, paths] of byBucket.entries()) {
-    const { data, error } = await adminClient.storage.from(bucket).remove(paths);
-    if (error) {
-      return { ok: false, message: error.message, removedCount };
+    const uniquePaths = Array.from(new Set(paths));
+    for (let i = 0; i < uniquePaths.length; i += 100) {
+      const chunk = uniquePaths.slice(i, i + 100);
+      const { data, error } = await adminClient.storage.from(bucket).remove(chunk);
+      if (error) {
+        console.error("[cleanupOrphanStorageAction:remove]", error);
+        return { ok: false, message: "Could not remove some stale files.", removedCount };
+      }
+      removedCount += data?.length ?? chunk.length;
     }
-    removedCount += data?.length ?? paths.length;
   }
 
   // Remove any dangling documents rows whose parent was deleted
-  const { data: allDocs } = await adminClient
-    .from("documents")
-    .select("id, entity_type, entity_id, bucket, storage_path");
-  if (allDocs && allDocs.length > 0) {
-    const { orphanedDocs } = await splitActiveAndOrphanDocuments(
-      adminClient,
-      allDocs
-    );
-    if (orphanedDocs.length > 0) {
+  if (sets.orphanedDocs.length > 0) {
+    const orphanIds = sets.orphanedDocs.map((d) => d.id);
+    for (let i = 0; i < orphanIds.length; i += 200) {
       await adminClient
         .from("documents")
         .delete()
-        .in(
-          "id",
-          orphanedDocs.map((d) => d.id)
-        );
+        .in("id", orphanIds.slice(i, i + 200));
     }
   }
 
-  await adminClient.from("audit_logs").insert({
+  await writeAuditLog({
     actor_id: admin.userId,
     actor_email: admin.email,
     action: "storage_cleanup",
@@ -1898,4 +2420,3 @@ export async function cleanupOrphanStorageAction(
     removedCount,
   };
 }
-

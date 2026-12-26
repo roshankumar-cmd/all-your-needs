@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { FileText, Image as ImageIcon, Loader2, Trash2, UploadCloud } from "lucide-react";
 import {
   ALLOWED_ATTACHMENT_MIME_TYPES,
@@ -13,6 +13,125 @@ import { formatFileSize, sanitizeFileName } from "@/lib/utils";
 import type { PendingFileMeta } from "@/types/database";
 
 const ALLOWED_SET = new Set<string>(ALLOWED_ATTACHMENT_MIME_TYPES);
+const MAX_IMAGE_DIM = 1600;
+const IMAGE_QUALITY = 0.82;
+
+async function verifyMagicBytes(file: File): Promise<boolean> {
+  try {
+    const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    if (header.length < 4) return false;
+
+    switch (file.type) {
+      case "application/pdf":
+        // %PDF-
+        return (
+          header[0] === 0x25 &&
+          header[1] === 0x50 &&
+          header[2] === 0x44 &&
+          header[3] === 0x46 &&
+          header[4] === 0x2d
+        );
+      case "image/jpeg":
+        // FF D8 FF
+        return header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff;
+      case "image/png":
+        // 89 50 4E 47 0D 0A 1A 0A
+        return (
+          header.length >= 8 &&
+          header[0] === 0x89 &&
+          header[1] === 0x50 &&
+          header[2] === 0x4e &&
+          header[3] === 0x47 &&
+          header[4] === 0x0d &&
+          header[5] === 0x0a &&
+          header[6] === 0x1a &&
+          header[7] === 0x0a
+        );
+      case "image/gif":
+        // GIF87a or GIF89a
+        return (
+          header.length >= 6 &&
+          header[0] === 0x47 &&
+          header[1] === 0x49 &&
+          header[2] === 0x46 &&
+          header[3] === 0x38 &&
+          (header[4] === 0x37 || header[4] === 0x39) &&
+          header[5] === 0x61
+        );
+      case "image/webp":
+        // RIFF....WEBP
+        return (
+          header.length >= 12 &&
+          header[0] === 0x52 &&
+          header[1] === 0x49 &&
+          header[2] === 0x46 &&
+          header[3] === 0x46 &&
+          header[8] === 0x57 &&
+          header[9] === 0x45 &&
+          header[10] === 0x42 &&
+          header[11] === 0x50
+        );
+      default:
+        return false;
+    }
+  } catch {
+    return false;
+  }
+}
+
+async function compressImageIfNeeded(file: File): Promise<File> {
+  // Skip PDFs, animated GIFs, and already-small images (< 200 KB)
+  if (
+    file.type === "application/pdf" ||
+    file.type === "image/gif" ||
+    file.size < 200 * 1024 ||
+    typeof window === "undefined"
+  ) {
+    return file;
+  }
+
+  try {
+    const objectUrl = URL.createObjectURL(file);
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = objectUrl;
+    });
+    URL.revokeObjectURL(objectUrl);
+
+    const { naturalWidth: w, naturalHeight: h } = img;
+    if (!w || !h) return file;
+
+    const scale = Math.min(1, MAX_IMAGE_DIM / Math.max(w, h));
+    const targetW = Math.max(1, Math.round(w * scale));
+    const targetH = Math.max(1, Math.round(h * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    // Prefer WebP for best mobile payload size, fallback to JPEG
+    const targetMime =
+      file.type === "image/png" || file.type === "image/webp" ? "image/webp" : "image/jpeg";
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, targetMime, IMAGE_QUALITY)
+    );
+    if (!blob || blob.size >= file.size) {
+      return file;
+    }
+
+    const ext = targetMime === "image/webp" ? ".webp" : ".jpg";
+    const baseName = file.name.replace(/\.[^.]+$/, "");
+    return new File([blob], `${baseName}${ext}`, { type: targetMime });
+  } catch {
+    return file;
+  }
+}
 
 export function PdfUploader({
   userId,
@@ -27,6 +146,9 @@ export function PdfUploader({
 }) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Track files uploaded during this editor session so removing a pre-saved draft file
+  // doesn't immediately destroy storage before the user clicks Save.
+  const sessionPathsRef = useRef<Set<string>>(new Set());
 
   const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
@@ -38,22 +160,29 @@ export function PdfUploader({
     const nextFiles: PendingFileMeta[] = [...uploadedFiles];
 
     try {
-      for (const file of Array.from(fileList)) {
-        if (!ALLOWED_SET.has(file.type)) {
+      for (const rawFile of Array.from(fileList)) {
+        if (!ALLOWED_SET.has(rawFile.type)) {
           setError(
-            `"${file.name}" skipped — only PDF, JPG, PNG, WebP, and GIF files are allowed.`
+            `"${rawFile.name}" skipped — only PDF, JPG, PNG, WebP, and GIF files are allowed.`
           );
           continue;
         }
+        const validSignature = await verifyMagicBytes(rawFile);
+        if (!validSignature) {
+          setError(
+            `"${rawFile.name}" skipped — file contents do not match its declared format.`
+          );
+          continue;
+        }
+
+        const file = await compressImageIfNeeded(rawFile);
         if (file.size > MAX_PDF_BYTES) {
           setError(`"${file.name}" exceeds the 20 MB limit.`);
           continue;
         }
+
         const safeName = sanitizeFileName(file.name, file.type);
-        const path =
-          bucket === "pending-docs"
-            ? `${userId}/${Date.now()}-${safeName}`
-            : `direct/${Date.now()}-${safeName}`;
+        const path = `${userId}/${Date.now()}-${safeName}`;
 
         const { error: uploadErr } = await supabase.storage
           .from(bucket)
@@ -67,6 +196,7 @@ export function PdfUploader({
           continue;
         }
 
+        sessionPathsRef.current.add(path);
         nextFiles.push({
           bucket,
           storage_path: path,
@@ -86,11 +216,16 @@ export function PdfUploader({
     const target = uploadedFiles[idx];
     const remaining = uploadedFiles.filter((_, i) => i !== idx);
     onChange(remaining);
-    try {
-      const supabase = createClient();
-      await supabase.storage.from(target.bucket).remove([target.storage_path]);
-    } catch {
-      // Non-blocking cleanup
+    // Only immediately delete files uploaded in this unsaved session;
+    // previously saved draft attachments are cleaned up on save/delete.
+    if (sessionPathsRef.current.has(target.storage_path)) {
+      sessionPathsRef.current.delete(target.storage_path);
+      try {
+        const supabase = createClient();
+        await supabase.storage.from(target.bucket).remove([target.storage_path]);
+      } catch {
+        // Non-blocking cleanup
+      }
     }
   };
 
@@ -113,10 +248,10 @@ export function PdfUploader({
           <UploadCloud className="h-5 w-5" style={{ color: "var(--accent)" }} />
         )}
         <span className="mt-2 text-xs font-medium">
-          {uploading ? "Uploading file(s)..." : "Click to upload PDF or image file(s)"}
+          {uploading ? "Optimizing & uploading file(s)..." : "Click to upload PDF or image file(s)"}
         </span>
         <span className="mt-0.5 text-[11px]" style={{ color: "var(--fg-muted)" }}>
-          PDF, JPG, PNG, WebP, or GIF ·{" "}
+          PDF, JPG, PNG, WebP, or GIF (images auto-resized for fast mobile viewing) ·{" "}
           {bucket === "pending-docs"
             ? "stored privately until approved"
             : "published directly"}

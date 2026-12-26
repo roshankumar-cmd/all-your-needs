@@ -1,10 +1,73 @@
 import { z } from "zod";
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value: string): boolean {
+  return UUID_REGEX.test(value);
+}
+
+export function isSafeHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export function isSafeIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+export function isSafeStoragePath(storagePath: string): boolean {
+  if (!storagePath || storagePath.length > 300) return false;
+  if (
+    storagePath.startsWith("/") ||
+    storagePath.includes("..") ||
+    storagePath.includes("\\") ||
+    storagePath.includes("\0") ||
+    /[\x00-\x1f\x7f]/.test(storagePath)
+  ) {
+    return false;
+  }
+  const normalized = storagePath.toLowerCase();
+  if (normalized === "site" || normalized.startsWith("site/")) {
+    return false;
+  }
+  return true;
+}
+
 const uuidOrEmpty = z
   .string()
   .optional()
   .nullable()
-  .transform((v) => (v && v.trim() !== "" ? v.trim() : null));
+  .transform((v) => (v && v.trim() !== "" ? v.trim() : null))
+  .refine((v) => v === null || isValidUuid(v), "Invalid identifier.");
+
+const requiredIsoDate = (message = "Enter a valid date.") =>
+  z.string().trim().refine(isSafeIsoDate, message);
+
+const optionalIsoDate = z
+  .string()
+  .optional()
+  .nullable()
+  .transform((v) => (v && v.trim() !== "" ? v.trim() : null))
+  .refine((v) => v === null || isSafeIsoDate(v), "Enter a valid date (YYYY-MM-DD).");
+
+const optionalIsoDateTime = z
+  .string()
+  .optional()
+  .nullable()
+  .transform((v) => (v && v.trim() !== "" ? v.trim() : null))
+  .refine((v) => v === null || !Number.isNaN(Date.parse(v)), "Enter a valid date and time.");
 
 const branchIdsSchema = z
   .array(z.string().uuid())
@@ -24,17 +87,17 @@ export const scopeFieldsSchema = z.object({
 });
 
 export const dailyUpdateSchema = scopeFieldsSchema.extend({
-  update_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date."),
+  update_date: requiredIsoDate("Enter a valid date."),
   class_overview: z.string().max(4000).optional().nullable(),
   homework_text: z.string().max(4000).optional().nullable(),
-  homework_due_date: z.string().optional().nullable().transform((v) => (v && v.trim() !== "" ? v : null)),
+  homework_due_date: optionalIsoDate,
   highlights: z.string().max(1500).optional().nullable(),
 });
 
 export const classNoteSchema = scopeFieldsSchema
   .extend({
     title: z.string().trim().min(2, "Title is required.").max(200),
-    topic_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date."),
+    topic_date: requiredIsoDate("Enter a valid date."),
     summary: z.string().max(1000).optional().nullable(),
     content_markdown: z.string().max(20000).optional().nullable(),
     unit_number: z.coerce.number().int().min(1).max(20).optional().nullable(),
@@ -52,7 +115,7 @@ export const classNoteSchema = scopeFieldsSchema
 
 export const assignmentSchema = scopeFieldsSchema.extend({
   title: z.string().trim().min(2, "Title is required.").max(200),
-  due_at: z.string().optional().nullable().transform((v) => (v && v.trim() !== "" ? v : null)),
+  due_at: optionalIsoDateTime,
   professor_instructions: z.string().max(8000).optional().nullable(),
   how_to_make: z.string().max(8000).optional().nullable(),
   submission_mode: z.string().max(120).optional().nullable(),
@@ -87,7 +150,7 @@ export const importantQuestionSchema = scopeFieldsSchema.extend({
 export const examSchema = scopeFieldsSchema.extend({
   title: z.string().trim().min(2, "Exam title is required.").max(200),
   exam_type: z.enum(["quiz", "class_test", "mid_sem", "practical", "end_sem", "other"]),
-  exam_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid exam date."),
+  exam_date: requiredIsoDate("Enter a valid exam date."),
   start_time: z.string().max(40).optional().nullable(),
   end_time: z.string().max(40).optional().nullable(),
   room: z.string().max(120).optional().nullable(),
@@ -99,8 +162,8 @@ const safeHttpUrl = z
   .string()
   .trim()
   .refine(
-    (v) => v === "" || /^https?:\/\/.+/i.test(v),
-    "Links must start with http:// or https://"
+    (v) => v === "" || isSafeHttpUrl(v),
+    "Links must be valid http:// or https:// URLs."
   );
 
 export const externalLinkSchema = z.object({
@@ -108,7 +171,7 @@ export const externalLinkSchema = z.object({
   url: z
     .string()
     .trim()
-    .refine((v) => /^https?:\/\/.+/i.test(v), "Links must start with http:// or https://"),
+    .refine(isSafeHttpUrl, "Links must be valid http:// or https:// URLs."),
 });
 
 export const opportunitySchema = z.object({
@@ -131,21 +194,9 @@ export const opportunitySchema = z.object({
   location: z.string().max(180).optional().nullable(),
   prize_pool: z.string().max(120).optional().nullable(),
   team_size: z.string().max(80).optional().nullable(),
-  registration_deadline: z
-    .string()
-    .optional()
-    .nullable()
-    .transform((v) => (v && v.trim() !== "" ? v : null)),
-  event_start_date: z
-    .string()
-    .optional()
-    .nullable()
-    .transform((v) => (v && v.trim() !== "" ? v : null)),
-  event_end_date: z
-    .string()
-    .optional()
-    .nullable()
-    .transform((v) => (v && v.trim() !== "" ? v : null)),
+  registration_deadline: optionalIsoDate,
+  event_start_date: optionalIsoDate,
+  event_end_date: optionalIsoDate,
   details: z.string().max(10000).optional().nullable(),
   registration_url: safeHttpUrl
     .optional()
@@ -163,14 +214,8 @@ export const announcementSchema = z.object({
   body: z.string().trim().min(2, "Announcement message is required.").max(8000),
   priority: z.enum(["normal", "important", "urgent"]).default("normal"),
   is_pinned: z.boolean().default(false),
-  announcement_date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date."),
-  expires_on: z
-    .string()
-    .optional()
-    .nullable()
-    .transform((v) => (v && v.trim() !== "" ? v : null)),
+  announcement_date: requiredIsoDate("Enter a valid date."),
+  expires_on: optionalIsoDate,
   action_label: z
     .string()
     .max(80)
@@ -184,8 +229,12 @@ export const announcementSchema = z.object({
 });
 
 export const pendingFileMetaSchema = z.object({
-  bucket: z.string().min(1),
-  storage_path: z.string().min(1),
+  bucket: z.enum(["pending-docs", "public-docs"]),
+  storage_path: z
+    .string()
+    .min(1)
+    .max(300)
+    .refine(isSafeStoragePath, "Invalid file storage path."),
   file_name: z.string().min(1).max(200),
   mime_type: z.enum([
     "application/pdf",

@@ -1,6 +1,5 @@
 import { AdminShell } from "@/components/admin/admin-shell";
-import { getPendingApprovalsCount, requireAdmin } from "@/lib/auth";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getAdminBadgeCounts, requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -14,16 +13,9 @@ export default async function AdminPanelLayout({
   let unreadMessagesCount = 0;
 
   if (admin.profile.role === "main_admin") {
-    const supabase = await createServerSupabaseClient();
-    const [pendingTotal, messagesRes] = await Promise.all([
-      getPendingApprovalsCount(),
-      supabase
-        .from("contact_messages")
-        .select("id", { count: "exact", head: true })
-        .eq("is_read", false),
-    ]);
-    pendingCount = pendingTotal;
-    unreadMessagesCount = messagesRes.count ?? 0;
+    const counts = await getAdminBadgeCounts();
+    pendingCount = counts.pendingApprovals;
+    unreadMessagesCount = counts.unreadContacts;
   }
 
   return (

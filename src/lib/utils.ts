@@ -1,33 +1,39 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
+const IST_TIMEZONE = "Asia/Kolkata";
+const IST_ISO_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: IST_TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+export function formatISODateIST(date: Date): string {
+  return IST_ISO_FORMATTER.format(date);
+}
+
 export function getTodayISO(): string {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return formatISODateIST(new Date());
 }
 
 export function getTomorrowISO(): string {
   const now = new Date();
-  now.setDate(now.getDate() + 1);
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  now.setTime(now.getTime() + 24 * 60 * 60 * 1000);
+  return formatISODateIST(now);
 }
 
 export function formatShortDate(dateStr: string | null | undefined): string {
   if (!dateStr) return "TBD";
-  const safe = dateStr.length === 10 ? `${dateStr}T00:00:00` : dateStr;
+  const safe = dateStr.length === 10 ? `${dateStr}T00:00:00+05:30` : dateStr;
   const date = new Date(safe);
   if (Number.isNaN(date.getTime())) return dateStr;
   return date.toLocaleDateString("en-IN", {
+    timeZone: IST_TIMEZONE,
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -39,10 +45,11 @@ export function formatDayHeading(dateStr: string): string {
   const tomorrow = getTomorrowISO();
   if (dateStr === today) return "Today";
   if (dateStr === tomorrow) return "Tomorrow";
-  const safe = dateStr.length === 10 ? `${dateStr}T00:00:00` : dateStr;
+  const safe = dateStr.length === 10 ? `${dateStr}T00:00:00+05:30` : dateStr;
   const date = new Date(safe);
   if (Number.isNaN(date.getTime())) return dateStr;
   return date.toLocaleDateString("en-IN", {
+    timeZone: IST_TIMEZONE,
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -61,7 +68,7 @@ export function getDueMeta(dueAt: string | null | undefined): {
   daysLeft: number | null;
 } {
   if (!dueAt) return { label: "No due date", tone: "neutral", daysLeft: null };
-  const target = new Date(dueAt.length === 10 ? `${dueAt}T23:59:59` : dueAt);
+  const target = new Date(dueAt.length === 10 ? `${dueAt}T23:59:59+05:30` : dueAt);
   if (Number.isNaN(target.getTime())) {
     return { label: dueAt, tone: "neutral", daysLeft: null };
   }
@@ -80,8 +87,8 @@ export function getExamCountdown(examDate: string): {
   days: number;
   isPast: boolean;
 } {
-  const target = new Date(`${examDate}T00:00:00`);
-  const today = new Date(`${getTodayISO()}T00:00:00`);
+  const target = new Date(`${examDate}T00:00:00+05:30`);
+  const today = new Date(`${getTodayISO()}T00:00:00+05:30`);
   const diffDays = Math.round(
     (target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
   );
@@ -113,10 +120,6 @@ export function sanitizeFileName(name: string, mimeType = "application/pdf"): st
   return `${cleaned || "attachment"}.${safeExt}`;
 }
 
-export function buildWhatsAppShareUrl(text: string): string {
-  return `https://wa.me/?text=${encodeURIComponent(text)}`;
-}
-
 export function parseSemSlug(slug: string): number | null {
   const match = /^sem-([1-8])$/.exec(slug);
   if (!match) return null;
@@ -130,4 +133,3 @@ export function buildStudentHref(
 ): string {
   return `/${branchCode}/sem-${semNumber}${subPath}`;
 }
-

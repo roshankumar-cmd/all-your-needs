@@ -344,13 +344,21 @@ export function TeamManager({
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
+                      disabled={busy}
                       onClick={async () => {
-                        await updateSubAdminFlagsAction({
-                          userId: person.user_id,
-                          hasAllAccess: !person.has_all_access,
-                          isActive: person.is_active,
-                        });
-                        router.refresh();
+                        setBusy(true);
+                        setFeedback(null);
+                        try {
+                          const res = await updateSubAdminFlagsAction({
+                            userId: person.user_id,
+                            hasAllAccess: !person.has_all_access,
+                            isActive: person.is_active,
+                          });
+                          setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+                          if (res.ok) router.refresh();
+                        } finally {
+                          setBusy(false);
+                        }
                       }}
                       className="btn-secondary px-2.5 py-1 text-xs"
                     >
@@ -358,15 +366,23 @@ export function TeamManager({
                     </button>
                     <button
                       type="button"
+                      disabled={busy}
                       onClick={async () => {
-                        await updateSubAdminFlagsAction({
-                          userId: person.user_id,
-                          hasAllAccess: person.has_all_access,
-                          isActive: !person.is_active,
-                        });
-                        router.refresh();
+                        setBusy(true);
+                        setFeedback(null);
+                        try {
+                          const res = await updateSubAdminFlagsAction({
+                            userId: person.user_id,
+                            hasAllAccess: person.has_all_access,
+                            isActive: !person.is_active,
+                          });
+                          setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+                          if (res.ok) router.refresh();
+                        } finally {
+                          setBusy(false);
+                        }
                       }}
-                      className={person.is_active ? "btn-secondary px-2.5 py-1 text-xs" : "btn-secondary px-2.5 py-1 text-xs"}
+                      className="btn-secondary px-2.5 py-1 text-xs"
                     >
                       {person.is_active ? "Suspend" : "Restore"}
                     </button>
@@ -442,12 +458,20 @@ export function TeamManager({
                           </div>
                           <button
                             type="button"
+                            disabled={busy}
                             onClick={async () => {
-                              await removeAdminScopeAction(sc.id);
-                              router.refresh();
+                              setBusy(true);
+                              setFeedback(null);
+                              try {
+                                const res = await removeAdminScopeAction(sc.id);
+                                setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+                                if (res.ok) router.refresh();
+                              } finally {
+                                setBusy(false);
+                              }
                             }}
                             aria-label="Remove scope"
-                            className="rounded p-1 hover:bg-[var(--surface)]"
+                            className="rounded p-1 hover:bg-[var(--surface)] disabled:opacity-40"
                             style={{ color: "var(--status-danger)" }}
                           >
                             <Trash2 className="h-3.5 w-3.5" />

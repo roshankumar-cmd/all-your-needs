@@ -3,6 +3,61 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export const VERIFIED_USER_HEADER = "x-ayn-verified-uid";
+const VERIFIED_TTL_MS = 60_000;
+
+function getHeaderSigningSecret(): string | null {
+  return process.env.SUPABASE_SERVICE_ROLE_KEY || null;
+}
+
+async function hmacSignHex(secret: string, payload: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(payload));
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export async function signVerifiedUserHeader(userId: string): Promise<string | null> {
+  const secret = getHeaderSigningSecret();
+  if (!secret) return null;
+  const ts = Date.now().toString();
+  const payload = `${userId}.${ts}`;
+  const sig = await hmacSignHex(secret, payload);
+  return `${payload}.${sig}`;
+}
+
+export async function verifyVerifiedUserHeader(token: string | null): Promise<string | null> {
+  if (!token) return null;
+  const secret = getHeaderSigningSecret();
+  if (!secret) return null;
+
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [userId, tsStr, sig] = parts;
+  if (!userId || !tsStr || !sig) return null;
+
+  const ts = Number(tsStr);
+  if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > VERIFIED_TTL_MS) {
+    return null;
+  }
+
+  const expected = await hmacSignHex(secret, `${userId}.${tsStr}`);
+  if (expected.length !== sig.length) return null;
+
+  // Constant-time comparison
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) {
+    diff |= expected.charCodeAt(i) ^ sig.charCodeAt(i);
+  }
+  return diff === 0 ? userId : null;
+}
 
 export async function updateSession(request: NextRequest) {
   // Always strip any client-supplied internal header to prevent spoofing.
@@ -18,10 +73,9 @@ export async function updateSession(request: NextRequest) {
   }
 
   const pathname = request.nextUrl.pathname;
+  const fullNext = `${pathname}${request.nextUrl.search}`;
   const isLoginRoute = pathname === "/admin/login";
 
-  // Login page doesn't require an auth check (avoids wasted round-trips and
-  // prevents redirect loops if a deactivated account holds an auth cookie).
   if (isLoginRoute) {
     return supabaseResponse;
   }
@@ -30,12 +84,12 @@ export async function updateSession(request: NextRequest) {
     .getAll()
     .some((cookie) => cookie.name.startsWith("sb-"));
 
-  // Skip Supabase network round-trip when there is no session cookie.
   if (!hasAuthCookie) {
     if (pathname.startsWith("/admin")) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = "/admin/login";
-      loginUrl.searchParams.set("next", pathname);
+      loginUrl.search = "";
+      loginUrl.searchParams.set("next", fullNext);
       return NextResponse.redirect(loginUrl);
     }
     return supabaseResponse;
@@ -67,7 +121,6 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
-  // Refreshes session token if expired.
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -75,20 +128,24 @@ export async function updateSession(request: NextRequest) {
   if (pathname.startsWith("/admin") && !user) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/admin/login";
-    loginUrl.searchParams.set("next", pathname);
+    loginUrl.search = "";
+    loginUrl.searchParams.set("next", fullNext);
     return NextResponse.redirect(loginUrl);
   }
 
-  // Pass the middleware-verified user ID to RSC so getCurrentAdmin() avoids
-  // a redundant second supabase.auth.getUser() HTTPS round-trip on the same request.
+  // Pass an HMAC-signed, short-lived verified user token to RSC so getCurrentAdmin()
+  // avoids a redundant second supabase.auth.getUser() HTTPS round-trip safely.
   if (user) {
-    requestHeaders.set(VERIFIED_USER_HEADER, user.id);
-    supabaseResponse = NextResponse.next({
-      request: { headers: requestHeaders },
-    });
-    pendingCookies.forEach(({ name, value, options }) =>
-      supabaseResponse.cookies.set(name, value, options)
-    );
+    const signedToken = await signVerifiedUserHeader(user.id);
+    if (signedToken) {
+      requestHeaders.set(VERIFIED_USER_HEADER, signedToken);
+      supabaseResponse = NextResponse.next({
+        request: { headers: requestHeaders },
+      });
+      pendingCookies.forEach(({ name, value, options }) =>
+        supabaseResponse.cookies.set(name, value, options)
+      );
+    }
   }
 
   return supabaseResponse;

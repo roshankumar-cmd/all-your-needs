@@ -14,7 +14,8 @@ export default async function AdminStructurePage() {
 
   const { data: offerings } = await supabase
     .from("subject_offerings")
-    .select("*, branch:branches(short_label)");
+    .select("*, branch:branches(short_label)")
+    .limit(500);
 
   return (
     <div className="space-y-6">

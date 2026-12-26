@@ -4,8 +4,13 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { requireMainAdmin } from "@/lib/auth";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
+import {
+  isServiceRoleConfigured,
+  isSupabaseConfigured,
+} from "@/lib/supabase/config";
+import { isSafeHttpUrl, isValidUuid } from "@/lib/validators/content";
 
 // Lightweight sliding-window rate limiter for public contact submissions
 // (complements Vercel WAF edge rate limiting across regions).
@@ -34,14 +39,38 @@ function isContactRateLimited(ipKey: string): boolean {
   return false;
 }
 
+function isSafeSiteMediaPath(storagePath: string, prefix: "site/support/" | "site/team/"): boolean {
+  if (!storagePath || storagePath.length > 300) return false;
+  if (
+    !storagePath.startsWith(prefix) ||
+    storagePath.includes("..") ||
+    storagePath.includes("\\") ||
+    storagePath.includes("\0") ||
+    storagePath.startsWith("/") ||
+    /[\x00-\x1f\x7f]/.test(storagePath)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function buildPublicDocsUrl(storagePath: string): string {
+  const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+  const encodedPath = storagePath
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+  return `${baseUrl}/storage/v1/object/public/public-docs/${encodedPath}`;
+}
+
 const optionalUrl = z
   .string()
   .trim()
   .optional()
   .transform((v) => (v && v.length > 0 ? v : null))
   .refine(
-    (v) => v === null || /^https?:\/\//i.test(v),
-    "Links must start with http:// or https://"
+    (v) => v === null || isSafeHttpUrl(v),
+    "Links must be valid http:// or https:// URLs."
   );
 
 const optionalEmail = z
@@ -84,7 +113,7 @@ export async function submitContactMessageAction(input: {
   message: string;
   website?: string;
 }): Promise<{ ok: boolean; message: string }> {
-  if (!isSupabaseConfigured()) {
+  if (!isSupabaseConfigured() || !isServiceRoleConfigured()) {
     return {
       ok: false,
       message: "Contact form is unavailable right now.",
@@ -101,10 +130,11 @@ export async function submitContactMessageAction(input: {
 
   const hdrs = await headers();
   const clientIp =
-    hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    hdrs.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
     hdrs.get("x-real-ip")?.trim() ||
-    "unknown";
-  if (isContactRateLimited(clientIp)) {
+    hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    null;
+  if (clientIp && isContactRateLimited(clientIp)) {
     return {
       ok: false,
       message: "Too many messages sent recently. Please wait a few minutes and try again.",
@@ -119,8 +149,8 @@ export async function submitContactMessageAction(input: {
     };
   }
 
-  const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.from("contact_messages").insert({
+  const adminClient = createAdminSupabaseClient();
+  const { error } = await adminClient.from("contact_messages").insert({
     sender_name: parsed.data.sender_name,
     sender_email: parsed.data.sender_email,
     batch_label: parsed.data.batch_label,
@@ -130,9 +160,11 @@ export async function submitContactMessageAction(input: {
   });
 
   if (error) {
+    console.error("[submitContactMessageAction]", error);
     return { ok: false, message: "Could not send message. Please try again." };
   }
 
+  revalidateTag("admin-badges");
   revalidatePath("/admin/site");
   return {
     ok: true,
@@ -186,7 +218,10 @@ export async function updateSiteSettingsAction(input: {
     { onConflict: "id" }
   );
 
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[updateSiteSettingsAction]", error);
+    return { ok: false, message: "Could not save About & Contact details." };
+  }
 
   revalidateTag("site-settings");
   revalidatePath("/about");
@@ -204,7 +239,6 @@ const supportSettingsSchema = z.object({
   support_account_name: optionalText(120),
   support_upi_id: optionalText(120),
   support_qr_path: optionalText(300),
-  support_qr_url: optionalUrl,
 });
 
 export async function updateSupportSettingsAction(input: {
@@ -220,7 +254,6 @@ export async function updateSupportSettingsAction(input: {
     support_account_name: input.support_account_name ?? "",
     support_upi_id: input.support_upi_id ?? "",
     support_qr_path: input.support_qr_path ?? "",
-    support_qr_url: input.support_qr_url ?? "",
   });
 
   if (!parsed.success) {
@@ -231,13 +264,14 @@ export async function updateSupportSettingsAction(input: {
   }
 
   const fields = parsed.data;
-  if (
-    fields.support_qr_path &&
-    (fields.support_qr_path.includes("..") ||
-      !fields.support_qr_path.startsWith("site/support/"))
-  ) {
+  if (fields.support_qr_path && !isSafeSiteMediaPath(fields.support_qr_path, "site/support/")) {
     return { ok: false, message: "Invalid QR image path." };
   }
+
+  // Always derive public QR URL server-side from verified storage path
+  const derivedQrUrl = fields.support_qr_path
+    ? buildPublicDocsUrl(fields.support_qr_path)
+    : null;
 
   const supabase = await createServerSupabaseClient();
   const { data: existing } = await supabase
@@ -250,17 +284,21 @@ export async function updateSupportSettingsAction(input: {
     {
       id: "default",
       ...fields,
+      support_qr_url: derivedQrUrl,
     },
     { onConflict: "id" }
   );
 
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[updateSupportSettingsAction]", error);
+    return { ok: false, message: "Could not save support settings." };
+  }
 
   // Remove replaced or cleared QR image from storage cleanly
   if (
     existing?.support_qr_path &&
     existing.support_qr_path !== fields.support_qr_path &&
-    existing.support_qr_path.startsWith("site/support/")
+    isSafeSiteMediaPath(existing.support_qr_path, "site/support/")
   ) {
     await supabase.storage.from("public-docs").remove([existing.support_qr_path]);
   }
@@ -288,7 +326,6 @@ const teamMemberSchema = z.object({
   branch_label: optionalText(60),
   bio: optionalText(1000),
   photo_path: optionalText(300),
-  photo_url: optionalUrl,
   is_creator: z.boolean().default(false),
   email: optionalEmail,
   github_url: optionalUrl,
@@ -318,7 +355,6 @@ export async function upsertTeamMemberAction(input: {
   const parsed = teamMemberSchema.safeParse({
     ...input,
     photo_path: input.photo_path ?? "",
-    photo_url: input.photo_url ?? "",
   });
   if (!parsed.success) {
     return {
@@ -331,12 +367,19 @@ export async function upsertTeamMemberAction(input: {
   const { id, ...fields } = parsed.data;
 
   // Reject unsafe photo paths
-  if (
-    fields.photo_path &&
-    (fields.photo_path.includes("..") || !fields.photo_path.startsWith("site/team/"))
-  ) {
+  if (fields.photo_path && !isSafeSiteMediaPath(fields.photo_path, "site/team/")) {
     return { ok: false, message: "Invalid photo path." };
   }
+
+  // Always derive public photo URL server-side from verified storage path
+  const derivedPhotoUrl = fields.photo_path
+    ? buildPublicDocsUrl(fields.photo_path)
+    : null;
+
+  const rowPayload = {
+    ...fields,
+    photo_url: derivedPhotoUrl,
+  };
 
   if (id) {
     const { data: existing } = await supabase
@@ -347,21 +390,27 @@ export async function upsertTeamMemberAction(input: {
 
     const { error } = await supabase
       .from("team_members")
-      .update(fields)
+      .update(rowPayload)
       .eq("id", id);
-    if (error) return { ok: false, message: error.message };
+    if (error) {
+      console.error("[upsertTeamMemberAction:update]", error);
+      return { ok: false, message: "Could not update member." };
+    }
 
     // Remove replaced storage photo cleanly
     if (
       existing?.photo_path &&
       existing.photo_path !== fields.photo_path &&
-      existing.photo_path.startsWith("site/team/")
+      isSafeSiteMediaPath(existing.photo_path, "site/team/")
     ) {
       await supabase.storage.from("public-docs").remove([existing.photo_path]);
     }
   } else {
-    const { error } = await supabase.from("team_members").insert(fields);
-    if (error) return { ok: false, message: error.message };
+    const { error } = await supabase.from("team_members").insert(rowPayload);
+    if (error) {
+      console.error("[upsertTeamMemberAction:insert]", error);
+      return { ok: false, message: "Could not add member." };
+    }
   }
 
   revalidateTag("team-members");
@@ -377,6 +426,9 @@ export async function deleteTeamMemberAction(
   id: string
 ): Promise<{ ok: boolean; message: string }> {
   await requireMainAdmin();
+  if (!isValidUuid(id)) {
+    return { ok: false, message: "Invalid member identifier." };
+  }
   const supabase = await createServerSupabaseClient();
 
   const { data: existing } = await supabase
@@ -386,9 +438,12 @@ export async function deleteTeamMemberAction(
     .maybeSingle();
 
   const { error } = await supabase.from("team_members").delete().eq("id", id);
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[deleteTeamMemberAction]", error);
+    return { ok: false, message: "Could not delete member." };
+  }
 
-  if (existing?.photo_path && existing.photo_path.startsWith("site/team/")) {
+  if (existing?.photo_path && isSafeSiteMediaPath(existing.photo_path, "site/team/")) {
     await supabase.storage.from("public-docs").remove([existing.photo_path]);
   }
 
@@ -409,12 +464,19 @@ export async function markContactMessageReadAction(
   isRead: boolean
 ): Promise<{ ok: boolean; message: string }> {
   await requireMainAdmin();
+  if (!isValidUuid(id)) {
+    return { ok: false, message: "Invalid message identifier." };
+  }
   const supabase = await createServerSupabaseClient();
   const { error } = await supabase
     .from("contact_messages")
     .update({ is_read: isRead })
     .eq("id", id);
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[markContactMessageReadAction]", error);
+    return { ok: false, message: "Could not update message status." };
+  }
+  revalidateTag("admin-badges");
   revalidatePath("/admin/site");
   revalidatePath("/admin", "layout");
   return { ok: true, message: isRead ? "Marked as read." : "Marked as unread." };
@@ -424,9 +486,16 @@ export async function deleteContactMessageAction(
   id: string
 ): Promise<{ ok: boolean; message: string }> {
   await requireMainAdmin();
+  if (!isValidUuid(id)) {
+    return { ok: false, message: "Invalid message identifier." };
+  }
   const supabase = await createServerSupabaseClient();
   const { error } = await supabase.from("contact_messages").delete().eq("id", id);
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error("[deleteContactMessageAction]", error);
+    return { ok: false, message: "Could not delete message." };
+  }
+  revalidateTag("admin-badges");
   revalidatePath("/admin/site");
   revalidatePath("/admin", "layout");
   return { ok: true, message: "Message deleted." };

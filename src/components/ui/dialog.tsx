@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -140,7 +140,7 @@ export function ModalDialog({
     };
   }, [onClose]);
 
-  const titleId = `dlg-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  const titleId = useId();
 
   return (
     <dialog

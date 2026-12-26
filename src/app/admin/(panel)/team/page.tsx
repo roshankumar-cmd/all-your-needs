@@ -14,10 +14,11 @@ export default async function AdminTeamPage() {
   ]);
 
   const [{ data: profiles }, { data: scopes }] = await Promise.all([
-    supabase.from("admin_profiles").select("*").order("role").order("full_name"),
+    supabase.from("admin_profiles").select("*").order("role").order("full_name").limit(200),
     supabase
       .from("admin_scopes")
-      .select("*, branch:branches(*), semester:semesters(*), subject:subjects(*)"),
+      .select("*, branch:branches(*), semester:semesters(*), subject:subjects(*)")
+      .limit(500),
   ]);
 
   return (

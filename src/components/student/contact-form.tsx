@@ -80,7 +80,7 @@ export function ContactForm() {
             maxLength={120}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Ananya Verma"
+            placeholder="e.g. Roshan Kumar"
             className="field-input"
           />
         </div>

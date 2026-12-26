@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Search } from "lucide-react";
+import { ArrowRight, Loader2, Search } from "lucide-react";
 import { ModalDialog } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import type { SearchIndexItem } from "@/components/student/student-shell";
@@ -10,14 +10,53 @@ import type { SearchIndexItem } from "@/components/student/student-shell";
 export function GlobalSearchModal({
   open,
   onClose,
-  items,
+  branchCode,
+  semNumber,
 }: {
   open: boolean;
   onClose: () => void;
-  items: SearchIndexItem[];
+  branchCode: string;
+  semNumber: number;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
+  const [items, setItems] = useState<SearchIndexItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const loadedKeyRef = useRef<string | null>(null);
+
+  const scopeKey = `${branchCode}:sem-${semNumber}`;
+
+  useEffect(() => {
+    if (!open) return;
+    if (loadedKeyRef.current === scopeKey) return;
+
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+
+    fetch(
+      `/api/search?branch=${encodeURIComponent(branchCode)}&sem=${encodeURIComponent(`sem-${semNumber}`)}`,
+      { signal: controller.signal }
+    )
+      .then((res) => {
+        if (!res.ok) throw new Error("Search index unavailable.");
+        return res.json() as Promise<{ items?: SearchIndexItem[] }>;
+      })
+      .then((data) => {
+        setItems(Array.isArray(data.items) ? data.items : []);
+        loadedKeyRef.current = scopeKey;
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setError("Could not load search index. Try again.");
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [open, branchCode, semNumber, scopeKey]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -70,9 +109,18 @@ export function GlobalSearchModal({
       </search>
 
       <div className="mt-4 divide-y" style={{ borderColor: "var(--border)" }}>
-        {results.length === 0 ? (
+        {loading && items.length === 0 ? (
+          <div className="flex items-center justify-center gap-2 py-8 text-sm" style={{ color: "var(--fg-muted)" }}>
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Loading semester index...</span>
+          </div>
+        ) : error ? (
+          <p className="py-8 text-center text-sm" style={{ color: "var(--status-danger)" }}>
+            {error}
+          </p>
+        ) : results.length === 0 ? (
           <p className="py-8 text-center text-sm" style={{ color: "var(--fg-muted)" }}>
-            No matches found for &ldquo;{query}&rdquo;.
+            {query ? `No matches found for “${query}”.` : "No items indexed yet."}
           </p>
         ) : (
           results.map((item) => (
@@ -104,4 +152,3 @@ export function GlobalSearchModal({
     </ModalDialog>
   );
 }
-

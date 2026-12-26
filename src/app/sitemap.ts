@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
-import { createClient } from "@supabase/supabase-js";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { getSupportEnabled } from "@/lib/queries/site";
+import { getDirectoryOverview } from "@/lib/queries/student";
 
 export const revalidate = 300;
 
@@ -25,53 +25,31 @@ async function getActiveSitemapTargets(): Promise<{
   semesters: number[];
   supportEnabled: boolean;
 }> {
-  if (!isSupabaseConfigured()) {
-    return {
-      branches: FALLBACK_BRANCHES,
-      semesters: FALLBACK_SEMESTERS,
-      supportEnabled: false,
-    };
-  }
-
   try {
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      { auth: { persistSession: false, autoRefreshToken: false } }
-    );
+    const [{ branches: branchRows, semesters: semRows, isPreviewMode }, supportEnabled] =
+      await Promise.all([getDirectoryOverview(), getSupportEnabled()]);
 
-    const [{ data: branchRows }, { data: semRows }, { data: siteRow }] =
-      await Promise.all([
-        supabase
-          .from("branches")
-          .select("code")
-          .eq("is_active", true)
-          .order("sort_order", { ascending: true }),
-        supabase
-          .from("semesters")
-          .select("number")
-          .eq("is_active", true)
-          .order("number", { ascending: true }),
-        supabase
-          .from("site_settings")
-          .select("support_enabled")
-          .eq("id", "default")
-          .maybeSingle(),
-      ]);
+    if (isPreviewMode) {
+      return {
+        branches: FALLBACK_BRANCHES,
+        semesters: FALLBACK_SEMESTERS,
+        supportEnabled: false,
+      };
+    }
 
     const branches =
-      branchRows && branchRows.length > 0
+      branchRows.length > 0
         ? branchRows.map((b) => String(b.code).toLowerCase())
         : FALLBACK_BRANCHES;
-    const semesters =
-      semRows && semRows.length > 0
-        ? semRows.map((s) => Number(s.number)).filter((n) => Number.isFinite(n))
-        : FALLBACK_SEMESTERS;
+    const activeSems = semRows
+      .filter((s) => s.is_active)
+      .map((s) => Number(s.number))
+      .filter((n) => Number.isFinite(n));
 
     return {
       branches,
-      semesters: semesters.length > 0 ? semesters : FALLBACK_SEMESTERS,
-      supportEnabled: siteRow?.support_enabled === true,
+      semesters: activeSems.length > 0 ? activeSems : FALLBACK_SEMESTERS,
+      supportEnabled,
     };
   } catch {
     return {

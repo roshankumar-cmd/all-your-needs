@@ -193,6 +193,20 @@ export const getStudentContext = cache(
   }
 );
 
+function getSortedSubjectIdsKey(ctx: StudentContextData): string {
+  return ctx.subjects
+    .map((s) => s.id)
+    .sort()
+    .join(",");
+}
+
+function encodeStoragePath(storagePath: string): string {
+  return storagePath
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+}
+
 async function attachDocuments<T extends { id: string; documents?: DocumentAttachment[] }>(
   entityType: ContentEntityType,
   rows: T[]
@@ -202,7 +216,7 @@ async function attachDocuments<T extends { id: string; documents?: DocumentAttac
   const ids = rows.map((r) => r.id);
   const { data: docs } = await supabase
     .from("documents")
-    .select("*")
+    .select("id, entity_type, entity_id, bucket, storage_path, file_name, mime_type, size_bytes, created_at")
     .eq("entity_type", entityType)
     .in("entity_id", ids)
     .order("created_at", { ascending: true });
@@ -210,7 +224,7 @@ async function attachDocuments<T extends { id: string; documents?: DocumentAttac
   const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const grouped = new Map<string, DocumentAttachment[]>();
   for (const doc of (docs ?? []) as DocumentAttachment[]) {
-    const public_url = `${baseUrl}/storage/v1/object/public/${doc.bucket}/${doc.storage_path}`;
+    const public_url = `${baseUrl}/storage/v1/object/public/${encodeURIComponent(doc.bucket)}/${encodeStoragePath(doc.storage_path)}`;
     const list = grouped.get(doc.entity_id) ?? [];
     list.push({ ...doc, public_url });
     grouped.set(doc.entity_id, list);
@@ -248,9 +262,9 @@ export const getDailyUpdates = cache(async (ctx: StudentContextData): Promise<Da
   if (ctx.isPreviewMode) {
     return ctx.semester.number === 1 ? getPreviewDailyUpdates() : [];
   }
-  const subjectIds = ctx.subjects.map((s) => s.id);
-  if (subjectIds.length === 0) return [];
-  return fetchDailyUpdatesCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIds.join(","));
+  const subjectIdsKey = getSortedSubjectIdsKey(ctx);
+  if (!subjectIdsKey) return [];
+  return fetchDailyUpdatesCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIdsKey);
 });
 
 const fetchClassNotesCached = unstable_cache(
@@ -279,9 +293,9 @@ export const getClassNotes = cache(async (ctx: StudentContextData): Promise<Clas
   if (ctx.isPreviewMode) {
     return ctx.semester.number === 1 ? getPreviewNotes() : [];
   }
-  const subjectIds = ctx.subjects.map((s) => s.id);
-  if (subjectIds.length === 0) return [];
-  return fetchClassNotesCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIds.join(","));
+  const subjectIdsKey = getSortedSubjectIdsKey(ctx);
+  if (!subjectIdsKey) return [];
+  return fetchClassNotesCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIdsKey);
 });
 
 const fetchAssignmentsCached = unstable_cache(
@@ -309,9 +323,9 @@ export const getAssignments = cache(async (ctx: StudentContextData): Promise<Ass
   if (ctx.isPreviewMode) {
     return ctx.semester.number === 1 ? getPreviewAssignments() : [];
   }
-  const subjectIds = ctx.subjects.map((s) => s.id);
-  if (subjectIds.length === 0) return [];
-  return fetchAssignmentsCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIds.join(","));
+  const subjectIdsKey = getSortedSubjectIdsKey(ctx);
+  if (!subjectIdsKey) return [];
+  return fetchAssignmentsCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIdsKey);
 });
 
 const fetchSyllabusTopicsCached = unstable_cache(
@@ -339,9 +353,9 @@ export const getSyllabusTopics = cache(async (ctx: StudentContextData): Promise<
   if (ctx.isPreviewMode) {
     return ctx.semester.number === 1 ? getPreviewSyllabus() : [];
   }
-  const subjectIds = ctx.subjects.map((s) => s.id);
-  if (subjectIds.length === 0) return [];
-  return fetchSyllabusTopicsCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIds.join(","));
+  const subjectIdsKey = getSortedSubjectIdsKey(ctx);
+  if (!subjectIdsKey) return [];
+  return fetchSyllabusTopicsCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIdsKey);
 });
 
 const fetchImportantQuestionsCached = unstable_cache(
@@ -372,13 +386,13 @@ export const getImportantQuestions = cache(
     if (ctx.isPreviewMode) {
       return ctx.semester.number === 1 ? getPreviewQuestions() : [];
     }
-    const subjectIds = ctx.subjects.map((s) => s.id);
-    if (subjectIds.length === 0) return [];
+    const subjectIdsKey = getSortedSubjectIdsKey(ctx);
+    if (!subjectIdsKey) return [];
     return fetchImportantQuestionsCached(
       ctx.session.id,
       ctx.semester.id,
       ctx.branch.id,
-      subjectIds.join(",")
+      subjectIdsKey
     );
   }
 );
@@ -408,9 +422,9 @@ export const getExams = cache(async (ctx: StudentContextData): Promise<Exam[]> =
   if (ctx.isPreviewMode) {
     return ctx.semester.number === 1 ? getPreviewExams() : [];
   }
-  const subjectIds = ctx.subjects.map((s) => s.id);
-  if (subjectIds.length === 0) return [];
-  return fetchExamsCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIds.join(","));
+  const subjectIdsKey = getSortedSubjectIdsKey(ctx);
+  if (!subjectIdsKey) return [];
+  return fetchExamsCached(ctx.session.id, ctx.semester.id, ctx.branch.id, subjectIdsKey);
 });
 
 const fetchOpportunitiesCached = unstable_cache(
@@ -630,7 +644,7 @@ export const getStudentShellData = cache(async (ctx: StudentContextData) => {
     };
   }
 
-  const subjectIds = ctx.subjects.map((s) => s.id);
+  const subjectIds = ctx.subjects.map((s) => s.id).sort();
   const subjectIdsKey = subjectIds.join(",");
 
   const [daily, notes, assignments, syllabus, questions, exams, opportunities, announcements] =

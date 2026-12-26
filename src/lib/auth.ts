@@ -1,9 +1,14 @@
 import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
-import { VERIFIED_USER_HEADER } from "@/lib/supabase/middleware";
+import { isServiceRoleConfigured, isSupabaseConfigured } from "@/lib/supabase/config";
+import {
+  VERIFIED_USER_HEADER,
+  verifyVerifiedUserHeader,
+} from "@/lib/supabase/middleware";
 import type { AdminProfile, AdminScope, ContentEntityType } from "@/types/database";
 
 export interface AuthenticatedAdmin {
@@ -21,7 +26,7 @@ export const getCurrentAdmin = cache(async (): Promise<AuthenticatedAdmin | null
     headers(),
   ]);
 
-  let userId = reqHeaders.get(VERIFIED_USER_HEADER);
+  let userId = await verifyVerifiedUserHeader(reqHeaders.get(VERIFIED_USER_HEADER));
   if (!userId) {
     const {
       data: { user },
@@ -56,13 +61,60 @@ export const getCurrentAdmin = cache(async (): Promise<AuthenticatedAdmin | null
   };
 });
 
-export const getPendingApprovalsCount = cache(async (): Promise<number> => {
+export interface AdminBadgeCounts {
+  pendingApprovals: number;
+  unreadContacts: number;
+}
+
+const fetchCachedAdminBadgeCounts = unstable_cache(
+  async (): Promise<AdminBadgeCounts> => {
+    if (!isSupabaseConfigured() || !isServiceRoleConfigured()) {
+      return { pendingApprovals: 0, unreadContacts: 0 };
+    }
+    const adminClient = createAdminSupabaseClient();
+    const [pendingRes, unreadRes] = await Promise.all([
+      adminClient
+        .from("pending_edits")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "pending"),
+      adminClient
+        .from("contact_messages")
+        .select("id", { count: "exact", head: true })
+        .eq("is_read", false),
+    ]);
+    return {
+      pendingApprovals: pendingRes.count ?? 0,
+      unreadContacts: unreadRes.count ?? 0,
+    };
+  },
+  ["admin-badge-counts"],
+  { revalidate: 60, tags: ["admin-badges"] }
+);
+
+export const getAdminBadgeCounts = cache(async (): Promise<AdminBadgeCounts> => {
+  if (isServiceRoleConfigured()) {
+    return fetchCachedAdminBadgeCounts();
+  }
   const supabase = await createServerSupabaseClient();
-  const { count } = await supabase
-    .from("pending_edits")
-    .select("id", { count: "exact", head: true })
-    .eq("status", "pending");
-  return count ?? 0;
+  const [pendingRes, unreadRes] = await Promise.all([
+    supabase
+      .from("pending_edits")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "pending"),
+    supabase
+      .from("contact_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("is_read", false),
+  ]);
+  return {
+    pendingApprovals: pendingRes.count ?? 0,
+    unreadContacts: unreadRes.count ?? 0,
+  };
+});
+
+export const getPendingApprovalsCount = cache(async (): Promise<number> => {
+  const counts = await getAdminBadgeCounts();
+  return counts.pendingApprovals;
 });
 
 export async function requireAdmin(): Promise<AuthenticatedAdmin> {
