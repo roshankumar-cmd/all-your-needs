@@ -702,6 +702,9 @@ export function ContentManager({
                       {SYLLABUS_STATUS_LABELS[item.status as keyof typeof SYLLABUS_STATUS_LABELS]}
                     </Badge>
                   )}
+                  {entityType === "important_questions" && item.chapter_name && (
+                    <Badge tone="neutral">{item.chapter_name}</Badge>
+                  )}
                   {entityType === "important_questions" && item.is_professor_marked && (
                     <Badge tone="warn">
                       <Bookmark className="h-3 w-3" />
@@ -1383,16 +1386,15 @@ export function ContentManager({
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="f-q-unit" className="mb-1 block text-xs font-medium">
-                    Unit Number
+                  <label htmlFor="f-q-chapter" className="mb-1 block text-xs font-medium">
+                    Chapter Name
                   </label>
                   <input
-                    id="f-q-unit"
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={formState.unit_number ?? ""}
-                    onChange={(e) => updateField("unit_number", e.target.value)}
+                    id="f-q-chapter"
+                    type="text"
+                    value={formState.chapter_name ?? ""}
+                    onChange={(e) => updateField("chapter_name", e.target.value)}
+                    placeholder="e.g. Matrices & Determinants"
                     className="field-input"
                   />
                 </div>

@@ -70,6 +70,13 @@ export const syllabusTopicSchema = scopeFieldsSchema.extend({
 
 export const importantQuestionSchema = scopeFieldsSchema.extend({
   unit_number: z.coerce.number().int().min(1).max(20).optional().nullable(),
+  chapter_name: z
+    .string()
+    .trim()
+    .max(160)
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.trim() !== "" ? v.trim() : null)),
   question_text: z.string().trim().min(4, "Question text is required.").max(4000),
   answer_hint: z.string().max(4000).optional().nullable(),
   marks: z.string().max(60).optional().nullable(),

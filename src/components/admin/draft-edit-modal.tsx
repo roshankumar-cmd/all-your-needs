@@ -659,16 +659,15 @@ export function DraftEditModal({
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label htmlFor="de-q-unit" className="mb-1 block text-xs font-medium">
-                  Unit Number
+                <label htmlFor="de-q-chapter" className="mb-1 block text-xs font-medium">
+                  Chapter Name
                 </label>
                 <input
-                  id="de-q-unit"
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={formState.unit_number ?? ""}
-                  onChange={(e) => updateField("unit_number", e.target.value)}
+                  id="de-q-chapter"
+                  type="text"
+                  value={formState.chapter_name ?? ""}
+                  onChange={(e) => updateField("chapter_name", e.target.value)}
+                  placeholder="e.g. Matrices & Determinants"
                   className="field-input"
                 />
               </div>

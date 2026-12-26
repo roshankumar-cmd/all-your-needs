@@ -187,6 +187,7 @@ export interface ImportantQuestion {
   branch_ids?: string[] | null;
   subject_id: string;
   unit_number: number | null;
+  chapter_name?: string | null;
   question_text: string;
   answer_hint: string | null;
   marks: string | null;

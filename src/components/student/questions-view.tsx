@@ -27,7 +27,8 @@ export function QuestionsView({
       if (
         q &&
         !item.question_text.toLowerCase().includes(q) &&
-        !(item.answer_hint ?? "").toLowerCase().includes(q)
+        !(item.answer_hint ?? "").toLowerCase().includes(q) &&
+        !(item.chapter_name ?? "").toLowerCase().includes(q)
       ) {
         return false;
       }
@@ -107,7 +108,11 @@ export function QuestionsView({
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge tone="accent">{q.subject?.short_name ?? "Subject"}</Badge>
-                  {q.unit_number && <Badge tone="neutral">Unit {q.unit_number}</Badge>}
+                  {q.chapter_name ? (
+                    <Badge tone="neutral">{q.chapter_name}</Badge>
+                  ) : q.unit_number ? (
+                    <Badge tone="neutral">Unit {q.unit_number}</Badge>
+                  ) : null}
                   {q.marks && (
                     <Badge tone="neutral" className="font-mono">
                       {q.marks}
