@@ -496,7 +496,7 @@ export function ContentManager({
         <div
           role="tablist"
           aria-label="Class Notes section"
-          className="inline-flex max-w-full flex-wrap rounded-lg border p-1"
+          className="grid w-full grid-cols-2 gap-1 rounded-lg border p-1 sm:inline-flex sm:w-auto"
           style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
         >
           <button
@@ -504,17 +504,18 @@ export function ContentManager({
             role="tab"
             aria-selected={notesTab === "daily"}
             onClick={() => setNotesTab("daily")}
-            className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
             style={{
               backgroundColor: notesTab === "daily" ? "var(--surface)" : "transparent",
               color: notesTab === "daily" ? "var(--accent)" : "var(--fg-muted)",
               boxShadow: notesTab === "daily" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
             }}
           >
-            <Calendar className="h-3.5 w-3.5" />
-            Today&apos;s / Daily Notes
+            <Calendar className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate sm:hidden">Daily Notes</span>
+            <span className="hidden sm:inline">Today&apos;s / Daily Notes</span>
             <span
-              className="rounded-full px-1.5 py-0.5 font-mono text-[10px]"
+              className="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px]"
               style={{
                 backgroundColor:
                   notesTab === "daily" ? "var(--accent-soft)" : "var(--surface)",
@@ -529,17 +530,18 @@ export function ContentManager({
             role="tab"
             aria-selected={notesTab === "chapters"}
             onClick={() => setNotesTab("chapters")}
-            className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
             style={{
               backgroundColor: notesTab === "chapters" ? "var(--surface)" : "transparent",
               color: notesTab === "chapters" ? "var(--accent)" : "var(--fg-muted)",
               boxShadow: notesTab === "chapters" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
             }}
           >
-            <BookOpenCheck className="h-3.5 w-3.5" />
-            Complete Chapter Notes
+            <BookOpenCheck className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate sm:hidden">Complete Notes</span>
+            <span className="hidden sm:inline">Complete Chapter Notes</span>
             <span
-              className="rounded-full px-1.5 py-0.5 font-mono text-[10px]"
+              className="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px]"
               style={{
                 backgroundColor:
                   notesTab === "chapters" ? "var(--accent-soft)" : "var(--surface)",
