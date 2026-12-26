@@ -74,10 +74,28 @@ export function getDueMeta(dueAt: string | null | undefined): {
   }
   const now = new Date();
   const diffMs = target.getTime() - now.getTime();
-  const daysLeft = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-  if (diffMs < 0) return { label: "Past due", tone: "closed", daysLeft };
-  if (daysLeft === 0) return { label: "Due today", tone: "urgent", daysLeft: 0 };
-  if (daysLeft === 1) return { label: "Due tomorrow", tone: "urgent", daysLeft: 1 };
+  if (diffMs < 0) {
+    const overdueDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+    return { label: "Past due", tone: "closed", daysLeft: overdueDays };
+  }
+
+  const targetDateIST = formatISODateIST(target);
+  const todayISO = getTodayISO();
+  const tomorrowISO = getTomorrowISO();
+
+  if (targetDateIST === todayISO) {
+    return { label: "Due today", tone: "urgent", daysLeft: 0 };
+  }
+  if (targetDateIST === tomorrowISO) {
+    return { label: "Due tomorrow", tone: "urgent", daysLeft: 1 };
+  }
+
+  const targetMidnight = new Date(`${targetDateIST}T00:00:00+05:30`);
+  const todayMidnight = new Date(`${todayISO}T00:00:00+05:30`);
+  const daysLeft = Math.max(
+    1,
+    Math.round((targetMidnight.getTime() - todayMidnight.getTime()) / (1000 * 60 * 60 * 24))
+  );
   if (daysLeft <= 3) return { label: `${daysLeft} days left`, tone: "soon", daysLeft };
   return { label: `${daysLeft} days left`, tone: "neutral", daysLeft };
 }

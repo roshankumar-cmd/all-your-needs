@@ -48,6 +48,13 @@ export const DEFAULT_TEAM_MEMBERS: TeamMember[] = [
   },
 ];
 
+function encodeStoragePath(storagePath: string): string {
+  return storagePath
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+}
+
 function resolveTeamPhotoUrl(
   member: TeamMember,
   supabasePublicBase: string | null
@@ -55,7 +62,7 @@ function resolveTeamPhotoUrl(
   if (member.photo_path && supabasePublicBase) {
     return {
       ...member,
-      photo_url: `${supabasePublicBase}/${member.photo_path}`,
+      photo_url: `${supabasePublicBase}/${encodeStoragePath(member.photo_path)}`,
     };
   }
   return member;
@@ -84,7 +91,7 @@ const fetchSiteSettingsCached = unstable_cache(
     if (settings.support_qr_path && base) {
       return {
         ...settings,
-        support_qr_url: `${base}/${settings.support_qr_path}`,
+        support_qr_url: `${base}/${encodeStoragePath(settings.support_qr_path)}`,
       };
     }
     return settings;

@@ -23,7 +23,8 @@ export async function GET(request: NextRequest) {
     path.includes("..") ||
     path.includes("\\") ||
     path.includes("\0") ||
-    path.startsWith("/")
+    path.startsWith("/") ||
+    /[\x00-\x1f\x7f]/.test(path)
   ) {
     return NextResponse.json(
       { error: "Invalid request" },

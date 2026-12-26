@@ -8,16 +8,75 @@ import { ModalDialog } from "@/components/ui/dialog";
 import { approvePendingEditAction, rejectPendingEditAction } from "@/lib/actions/admin";
 import { ENTITY_LABELS, isImageMimeType } from "@/lib/constants";
 import { formatFileSize, formatShortDate } from "@/lib/utils";
-import type { Branch, PendingEdit, PendingFileMeta } from "@/types/database";
+import type { Branch, PendingEdit, PendingFileMeta, Semester, Subject } from "@/types/database";
+
+function formatScopeSummary(
+  record: Record<string, unknown>,
+  branches: Branch[],
+  semesters: Semester[],
+  subjects: Subject[]
+): string {
+  const parts: string[] = [];
+
+  const rawBranchIds = Array.isArray(record.branch_ids)
+    ? (record.branch_ids as string[])
+    : typeof record.branch_id === "string" && record.branch_id
+      ? [record.branch_id]
+      : [];
+  const branchText =
+    rawBranchIds.length > 0
+      ? rawBranchIds
+          .map((id) => branches.find((b) => b.id === id)?.short_label ?? id.slice(0, 8))
+          .join(" · ")
+      : "All branches";
+  parts.push(branchText);
+
+  if (typeof record.semester_id === "string" && record.semester_id) {
+    const sem = semesters.find((s) => s.id === record.semester_id);
+    parts.push(sem?.label ?? record.semester_id.slice(0, 8));
+  } else {
+    parts.push("All semesters");
+  }
+
+  if (typeof record.subject_id === "string" && record.subject_id) {
+    const subj = subjects.find((s) => s.id === record.subject_id);
+    parts.push(subj?.short_name ?? record.subject_id.slice(0, 8));
+  }
+
+  return parts.join(" / ");
+}
+
+function hasScopeChange(
+  live: Record<string, unknown> | null,
+  proposed: Record<string, unknown>
+): boolean {
+  if (!live) return false;
+  const normArr = (v: unknown, single: unknown) => {
+    if (Array.isArray(v) && v.length > 0) return [...new Set(v as string[])].sort().join(",");
+    if (typeof single === "string" && single) return single;
+    return "";
+  };
+  const liveBranches = normArr(live.branch_ids, live.branch_id);
+  const propBranches = normArr(proposed.branch_ids, proposed.branch_id);
+  if (liveBranches !== propBranches) return true;
+  if ((live.semester_id ?? null) !== (proposed.semester_id ?? null)) return true;
+  if ((live.subject_id ?? null) !== (proposed.subject_id ?? null)) return true;
+  if ((live.session_id ?? null) !== (proposed.session_id ?? null)) return true;
+  return false;
+}
 
 export function ApprovalsQueue({
   edits,
   liveMap,
   branches = [],
+  semesters = [],
+  subjects = [],
 }: {
   edits: PendingEdit[];
   liveMap: Record<string, Record<string, unknown>>;
   branches?: Branch[];
+  semesters?: Semester[];
+  subjects?: Subject[];
 }) {
   const router = useRouter();
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -82,7 +141,7 @@ export function ApprovalsQueue({
       )}
 
       {edits.map((edit) => {
-        const currentLive = edit.target_id ? liveMap[edit.target_id] : null;
+        const currentLive = edit.target_id ? liveMap[edit.target_id] ?? null : null;
         const payload = edit.payload ?? {};
         const pendingFiles = edit.pending_files ?? [];
         const hiddenKeys = new Set([
@@ -93,6 +152,19 @@ export function ApprovalsQueue({
           "subject_id",
         ]);
         const displayKeys = Object.keys(payload).filter((k) => !hiddenKeys.has(k));
+        const liveDeleteKeys = currentLive
+          ? Object.keys(currentLive).filter(
+              (k) =>
+                !hiddenKeys.has(k) &&
+                k !== "id" &&
+                k !== "created_at" &&
+                k !== "updated_at" &&
+                k !== "published_by" &&
+                k !== "approved_by" &&
+                k !== "sort_order"
+            )
+          : [];
+        const scopeChanged = edit.action === "update" && hasScopeChange(currentLive, payload);
         const branchLabel =
           Array.isArray(edit.branch_ids) && edit.branch_ids.length > 0
             ? edit.branch_ids
@@ -129,17 +201,77 @@ export function ApprovalsQueue({
               </div>
             </div>
 
+            {scopeChanged && currentLive && (
+              <div
+                className="mt-3 rounded-lg border px-3.5 py-2.5 text-xs"
+                style={{
+                  backgroundColor: "var(--status-warn-bg)",
+                  borderColor: "color-mix(in srgb, var(--status-warn) 30%, transparent)",
+                  color: "var(--status-warn)",
+                }}
+              >
+                <p className="font-semibold">Scope change detected:</p>
+                <p className="mt-0.5">
+                  <strong>Current:</strong> {formatScopeSummary(currentLive, branches, semesters, subjects)}
+                  {" → "}
+                  <strong>Proposed:</strong> {formatScopeSummary(payload, branches, semesters, subjects)}
+                </p>
+              </div>
+            )}
+
             {edit.action === "delete" ? (
               <div
-                className="mt-4 rounded-lg border p-3.5 text-sm"
+                className="mt-4 space-y-2.5 rounded-lg border p-3.5 text-sm"
                 style={{
                   backgroundColor: "var(--status-danger-bg)",
                   borderColor: "color-mix(in srgb, var(--status-danger) 25%, transparent)",
                   color: "var(--status-danger)",
                 }}
               >
-                Sub-admin requests deleting the live record:{" "}
-                <strong>{String(payload._delete_label ?? edit.target_id)}</strong>
+                <p>
+                  Sub-admin requests deleting the live record:{" "}
+                  <strong>
+                    {String(
+                      currentLive?.title ??
+                        currentLive?.topic_title ??
+                        currentLive?.question_text ??
+                        payload._delete_label ??
+                        edit.target_id
+                    )}
+                  </strong>
+                </p>
+                {currentLive ? (
+                  <div
+                    className="rounded-md border p-3 text-xs"
+                    style={{
+                      backgroundColor: "var(--surface)",
+                      borderColor: "var(--border)",
+                      color: "var(--fg)",
+                    }}
+                  >
+                    <p className="mb-1.5 font-semibold tracking-wider uppercase" style={{ color: "var(--fg-muted)" }}>
+                      Live Record Details · {formatScopeSummary(currentLive, branches, semesters, subjects)}
+                    </p>
+                    <dl className="space-y-1">
+                      {liveDeleteKeys.map((key) => (
+                        <div key={key}>
+                          <dt className="font-mono text-[10px] uppercase" style={{ color: "var(--fg-muted)" }}>
+                            {key.replace(/_/g, " ")}
+                          </dt>
+                          <dd className="whitespace-pre-wrap break-words">
+                            {typeof currentLive[key] === "object" && currentLive[key] !== null
+                              ? JSON.stringify(currentLive[key])
+                              : String(currentLive[key] ?? "—")}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                ) : (
+                  <p className="text-xs opacity-85">
+                    Note: The live record could not be found (it may already have been deleted).
+                  </p>
+                )}
               </div>
             ) : (
               <div className="mt-4 grid gap-3 lg:grid-cols-2">

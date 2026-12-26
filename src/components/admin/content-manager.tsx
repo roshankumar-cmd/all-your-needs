@@ -81,6 +81,7 @@ export function ContentManager({
   role,
   userId,
   items,
+  reorderOffset = 0,
   branches,
   semesters,
   sessions,
@@ -90,6 +91,7 @@ export function ContentManager({
   role: AdminRole;
   userId: string;
   items: any[];
+  reorderOffset?: number;
   branches: Branch[];
   semesters: Semester[];
   sessions: AcademicSession[];
@@ -147,6 +149,7 @@ export function ContentManager({
       const res = await reorderContentItemsAction({
         entityType,
         orderedIds: nextItems.map((entry) => entry.id),
+        offset: reorderOffset,
       });
       if (!res.ok) {
         setOrderedItems(previousItems);

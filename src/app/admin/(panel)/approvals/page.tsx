@@ -24,10 +24,10 @@ export default async function ApprovalsPage() {
     new Set((rawEdits ?? []).map((e) => e.submitted_by).filter(Boolean))
   );
 
-  // Group update target IDs by entity type so we can fetch live records in parallel
+  // Group update/delete target IDs by entity type so we can fetch live records in parallel
   const byType = new Map<ContentEntityType, string[]>();
   for (const edit of rawEdits ?? []) {
-    if (edit.action === "update" && edit.target_id) {
+    if ((edit.action === "update" || edit.action === "delete") && edit.target_id) {
       const list = byType.get(edit.entity_type as ContentEntityType) ?? [];
       list.push(edit.target_id);
       byType.set(edit.entity_type as ContentEntityType, list);
@@ -75,6 +75,8 @@ export default async function ApprovalsPage() {
         edits={(edits ?? []) as PendingEdit[]}
         liveMap={liveMap}
         branches={refData.branches}
+        semesters={refData.semesters}
+        subjects={refData.subjects}
       />
     </div>
   );

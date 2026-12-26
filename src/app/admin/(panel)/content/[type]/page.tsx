@@ -117,6 +117,7 @@ export default async function AdminContentPage({
         role={admin.profile.role}
         userId={admin.userId}
         items={hydratedItems}
+        reorderOffset={rangeFrom}
         branches={refData.branches}
         semesters={refData.semesters}
         sessions={refData.sessions}

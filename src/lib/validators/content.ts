@@ -194,7 +194,7 @@ export const opportunitySchema = z.object({
   location: z.string().max(180).optional().nullable(),
   prize_pool: z.string().max(120).optional().nullable(),
   team_size: z.string().max(80).optional().nullable(),
-  registration_deadline: optionalIsoDate,
+  registration_deadline: optionalIsoDateTime,
   event_start_date: optionalIsoDate,
   event_end_date: optionalIsoDate,
   details: z.string().max(10000).optional().nullable(),
@@ -203,7 +203,16 @@ export const opportunitySchema = z.object({
     .nullable()
     .transform((v) => (v && v.trim() !== "" ? v.trim() : null)),
   external_links: z.array(externalLinkSchema).max(12).default([]),
-});
+}).refine(
+  (data) =>
+    !data.event_start_date ||
+    !data.event_end_date ||
+    data.event_end_date >= data.event_start_date,
+  {
+    message: "Event end date cannot be earlier than start date.",
+    path: ["event_end_date"],
+  }
+);
 
 export const announcementSchema = z.object({
   session_id: z.string().uuid("Select an academic session."),
@@ -226,7 +235,13 @@ export const announcementSchema = z.object({
     .optional()
     .nullable()
     .transform((v) => (v && v.trim() !== "" ? v.trim() : null)),
-});
+}).refine(
+  (data) => !data.expires_on || data.expires_on >= data.announcement_date,
+  {
+    message: "Expiry date cannot be earlier than announcement date.",
+    path: ["expires_on"],
+  }
+);
 
 export const pendingFileMetaSchema = z.object({
   bucket: z.enum(["pending-docs", "public-docs"]),

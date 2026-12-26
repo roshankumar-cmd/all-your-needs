@@ -37,15 +37,15 @@ const VALID_ENTITY_TYPES: ContentEntityType[] = [
   "announcements",
 ];
 
-const ENTITY_PAGE_PATHS: Record<ContentEntityType, string> = {
-  daily_updates: "/[branch]/[sem]",
-  class_notes: "/[branch]/[sem]/notes",
-  assignments: "/[branch]/[sem]/assignments",
-  syllabus_topics: "/[branch]/[sem]/syllabus",
-  important_questions: "/[branch]/[sem]/questions",
-  exams: "/[branch]/[sem]/exams",
-  opportunities: "/[branch]/[sem]/opportunities",
-  announcements: "/[branch]/[sem]/announcements",
+const ENTITY_PAGE_PATHS: Record<ContentEntityType, string[]> = {
+  daily_updates: ["/[branch]/[sem]", "/[branch]/[sem]/homework"],
+  class_notes: ["/[branch]/[sem]/notes", "/[branch]/[sem]"],
+  assignments: ["/[branch]/[sem]/assignments", "/[branch]/[sem]"],
+  syllabus_topics: ["/[branch]/[sem]/syllabus"],
+  important_questions: ["/[branch]/[sem]/questions"],
+  exams: ["/[branch]/[sem]/exams", "/[branch]/[sem]"],
+  opportunities: ["/[branch]/[sem]/opportunities", "/[branch]/[sem]"],
+  announcements: ["/[branch]/[sem]/announcements", "/[branch]/[sem]"],
 };
 
 const SUBJECT_SCOPED_ENTITIES = new Set<ContentEntityType>([
@@ -59,15 +59,15 @@ const SUBJECT_SCOPED_ENTITIES = new Set<ContentEntityType>([
 
 function revalidateContentEntity(entityType: ContentEntityType) {
   revalidateTag(`content:${entityType}`);
-  revalidateTag("search-index");
   revalidateTag("admin-badges");
-  revalidatePath(ENTITY_PAGE_PATHS[entityType], "page");
+  for (const pagePath of ENTITY_PAGE_PATHS[entityType]) {
+    revalidatePath(pagePath, "page");
+  }
   revalidatePath("/admin", "layout");
 }
 
 function revalidateStructure() {
   revalidateTag("structure");
-  revalidateTag("search-index");
   revalidateTag("admin-badges");
   for (const entityType of VALID_ENTITY_TYPES) {
     revalidateTag(`content:${entityType}`);
@@ -322,6 +322,7 @@ async function cleanupCascadeDocuments(
           .from(table)
           .select("id")
           .eq(scopeColumn, scopeId)
+          .order("id", { ascending: true })
           .range(from, to)
       );
       return { table, ids: rows.map((r) => r.id) };
@@ -354,6 +355,7 @@ async function cleanupCascadeDocuments(
       .from("pending_edits")
       .select("pending_files")
       .eq(scopeColumn, scopeId)
+      .order("id", { ascending: true })
       .range(from, to)
   );
 
@@ -391,7 +393,7 @@ async function splitActiveAndOrphanDocuments(
   await Promise.all(
     VALID_ENTITY_TYPES.map(async (table) => {
       const rows = await fetchAllRows<{ id: string }>((from, to) =>
-        adminClient.from(table).select("id").range(from, to)
+        adminClient.from(table).select("id").order("id", { ascending: true }).range(from, to)
       );
       existingIdsByType.set(table, new Set(rows.map((r) => r.id)));
     })
@@ -885,11 +887,15 @@ export async function approvePendingEditAction(
     return { ok: false, message: "Pending submission not found or already processed." };
   }
 
+  let createdLiveId: string | null = null;
+  let resolvedEntityType: ContentEntityType | null = null;
+
   try {
     const entityType = edit.entity_type as ContentEntityType;
     if (!VALID_ENTITY_TYPES.includes(entityType)) {
       throw new Error("Invalid content section on submission.");
     }
+    resolvedEntityType = entityType;
 
     let liveId: string | null = edit.target_id;
     if (liveId && !isValidUuid(liveId)) {
@@ -944,6 +950,7 @@ export async function approvePendingEditAction(
           throw new Error("Could not publish item.");
         }
         liveId = inserted.id;
+        createdLiveId = inserted.id;
       }
     } else if (edit.action === "create") {
       const parsed = validatePayloadByType(entityType, edit.payload as Record<string, unknown>);
@@ -961,6 +968,7 @@ export async function approvePendingEditAction(
         throw new Error("Could not publish item.");
       }
       liveId = inserted.id;
+      createdLiveId = inserted.id;
     }
 
     if (edit.action !== "delete" && liveId) {
@@ -1012,6 +1020,25 @@ export async function approvePendingEditAction(
     return { ok: true, message: "Approved and published to the student portal." };
   } catch (err: unknown) {
     unstable_rethrow(err);
+    // Roll back any newly inserted live row so a retry cannot create duplicates
+    if (createdLiveId && resolvedEntityType) {
+      try {
+        const { data: partialDocs } = await adminClient
+          .from("documents")
+          .select("id")
+          .eq("entity_type", resolvedEntityType)
+          .eq("entity_id", createdLiveId);
+        if (partialDocs && partialDocs.length > 0) {
+          await removeLiveDocuments(
+            partialDocs.map((d) => d.id),
+            { entityType: resolvedEntityType, entityId: createdLiveId }
+          );
+        }
+        await adminClient.from(resolvedEntityType).delete().eq("id", createdLiveId);
+      } catch (rollbackErr) {
+        console.error("[approvePendingEditAction:rollback]", rollbackErr);
+      }
+    }
     // Release claim back to pending on failure
     await adminClient
       .from("pending_edits")
@@ -1978,13 +2005,19 @@ export async function bulkCreateSyllabusTopicsAction(input: {
   }
 
   const supabase = await createServerSupabaseClient();
-  const { data: existing } = await supabase
+  let existingQuery = supabase
     .from("syllabus_topics")
     .select("sort_order")
     .eq("session_id", parsed.data.session_id)
     .eq("semester_id", parsed.data.semester_id)
     .eq("subject_id", parsed.data.subject_id)
-    .eq("unit_number", parsed.data.unit_number)
+    .eq("unit_number", parsed.data.unit_number);
+  if (normalizedBranchIds) {
+    existingQuery = existingQuery.contains("branch_ids", normalizedBranchIds);
+  } else {
+    existingQuery = existingQuery.is("branch_ids", null);
+  }
+  const { data: existing } = await existingQuery
     .order("sort_order", { ascending: false })
     .limit(1);
 
@@ -2087,6 +2120,7 @@ const REORDERABLE_ENTITY_TYPES = new Set<ContentEntityType>([
 export async function reorderContentItemsAction(input: {
   entityType: ContentEntityType;
   orderedIds: string[];
+  offset?: number;
 }): Promise<{ ok: boolean; message: string }> {
   const admin = await requireMainAdmin();
 
@@ -2098,8 +2132,9 @@ export async function reorderContentItemsAction(input: {
     const parsed = z
       .object({
         orderedIds: z.array(z.string().uuid()).min(1).max(200),
+        offset: z.number().int().min(0).max(100000).default(0),
       })
-      .safeParse({ orderedIds: input.orderedIds });
+      .safeParse({ orderedIds: input.orderedIds, offset: input.offset ?? 0 });
 
     if (!parsed.success) {
       return { ok: false, message: "Invalid item order payload." };
@@ -2111,6 +2146,7 @@ export async function reorderContentItemsAction(input: {
     const { error } = await supabase.rpc("reorder_content_items", {
       p_entity_type: input.entityType,
       p_ordered_ids: uniqueIds,
+      p_offset: parsed.data.offset,
     });
 
     if (error) {
@@ -2123,7 +2159,7 @@ export async function reorderContentItemsAction(input: {
       actor_email: admin.email,
       action: "reorder",
       entity_type: input.entityType,
-      metadata: { count: uniqueIds.length },
+      metadata: { count: uniqueIds.length, offset: parsed.data.offset },
     });
 
     revalidateContentEntity(input.entityType);
@@ -2212,19 +2248,29 @@ async function computeActiveStorageSets(
       adminClient
         .from("documents")
         .select("id, entity_type, entity_id, bucket, storage_path")
+        .order("id", { ascending: true })
         .range(from, to)
     ),
     fetchAllRows<{ status: string; pending_files: unknown }>((from, to) =>
       adminClient
         .from("pending_edits")
         .select("status, pending_files")
+        .order("id", { ascending: true })
         .range(from, to)
     ),
     fetchAllRows<{ photo_path: string | null }>((from, to) =>
-      adminClient.from("team_members").select("photo_path").range(from, to)
+      adminClient
+        .from("team_members")
+        .select("photo_path")
+        .order("id", { ascending: true })
+        .range(from, to)
     ),
     fetchAllRows<{ support_qr_path: string | null }>((from, to) =>
-      adminClient.from("site_settings").select("support_qr_path").range(from, to)
+      adminClient
+        .from("site_settings")
+        .select("support_qr_path")
+        .order("id", { ascending: true })
+        .range(from, to)
     ),
   ]);
 

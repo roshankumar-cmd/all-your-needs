@@ -5,8 +5,13 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 export const VERIFIED_USER_HEADER = "x-ayn-verified-uid";
 const VERIFIED_TTL_MS = 60_000;
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 function getHeaderSigningSecret(): string | null {
-  return process.env.SUPABASE_SERVICE_ROLE_KEY || null;
+  // Dedicated signing secret for internal middleware->RSC header;
+  // when unset, getCurrentAdmin() safely falls back to supabase.auth.getUser().
+  return process.env.INTERNAL_HEADER_SECRET || null;
 }
 
 async function hmacSignHex(secret: string, payload: string): Promise<string> {
@@ -26,7 +31,7 @@ async function hmacSignHex(secret: string, payload: string): Promise<string> {
 
 export async function signVerifiedUserHeader(userId: string): Promise<string | null> {
   const secret = getHeaderSigningSecret();
-  if (!secret) return null;
+  if (!secret || !UUID_REGEX.test(userId)) return null;
   const ts = Date.now().toString();
   const payload = `${userId}.${ts}`;
   const sig = await hmacSignHex(secret, payload);
@@ -41,7 +46,7 @@ export async function verifyVerifiedUserHeader(token: string | null): Promise<st
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   const [userId, tsStr, sig] = parts;
-  if (!userId || !tsStr || !sig) return null;
+  if (!userId || !tsStr || !sig || !UUID_REGEX.test(userId)) return null;
 
   const ts = Number(tsStr);
   if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > VERIFIED_TTL_MS) {
