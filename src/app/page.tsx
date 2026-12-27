@@ -42,7 +42,7 @@ export default async function HomePage() {
             Everything for today&apos;s classes, in one calm place.
           </h1>
           <p
-            className="stagger-3 hidden text-base leading-relaxed sm:mt-3 sm:block"
+            className="stagger-3 mt-1.5 text-xs leading-snug sm:mt-3 sm:text-base sm:leading-relaxed"
             style={{ color: "var(--fg-muted)" }}
           >
             Daily class overviews, notes &amp; PDFs, homework, assignments, syllabus progress,

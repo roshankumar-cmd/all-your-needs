@@ -63,16 +63,16 @@ export function BranchPicker({
 
   return (
     <div className="surface-card p-4 sm:p-8">
-      <div className="flex items-center justify-between gap-3 border-b pb-3 sm:gap-4 sm:pb-4" style={{ borderColor: "var(--border)" }}>
-        <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3 sm:gap-4 sm:pb-4" style={{ borderColor: "var(--border)" }}>
+        <div className="flex items-center gap-2.5">
           <div
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:h-9 sm:w-9"
             style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
           >
             <BookOpen className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
           </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">Choose your batch</p>
+          <div>
+            <p className="text-sm font-semibold">Choose your batch</p>
             <p className="text-xs" style={{ color: "var(--fg-muted)" }}>
               Session <span className="font-mono">{sessionLabel}</span>
             </p>
@@ -89,7 +89,10 @@ export function BranchPicker({
             {isNavigating ? (
               <Loader2 className="h-3 w-3 animate-spin" />
             ) : null}
-            Resume {remembered.branch.toUpperCase()} · Sem {remembered.sem}
+            <span className="sm:hidden">Resume</span>
+            <span className="hidden sm:inline">
+              Resume {remembered.branch.toUpperCase()} · Sem {remembered.sem}
+            </span>
             {!isNavigating && <ArrowRight className="h-3 w-3" />}
           </button>
         )}
