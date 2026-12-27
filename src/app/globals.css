@@ -385,6 +385,7 @@ body > :not(.ambient-backdrop):not(script):not([data-fixed-overlay="true"]) {
 /* Native <dialog> modal scroll containment & top-layer entry/exit animation */
 dialog:modal:not(.nav-drawer) {
   overflow: hidden;
+  overflow: clip;
   overscroll-behavior: contain;
   background-color: var(--surface);
   color: var(--fg);

@@ -147,9 +147,9 @@ export function ModalDialog({
       ref={ref}
       aria-labelledby={titleId}
       {...({ closedby: "any" } as any)}
-      className={cn("w-[calc(100vw-2rem)] max-h-[88dvh] overflow-hidden", maxWidthClass)}
+      className={cn("w-[calc(100vw-2rem)] max-h-[88dvh] overflow-clip", maxWidthClass)}
     >
-      <div className="flex max-h-[88dvh] flex-col overflow-hidden">
+      <div className="flex max-h-[88dvh] flex-col overflow-clip">
         <div
           className="flex shrink-0 items-start justify-between gap-4 border-b px-5 py-4"
           style={{ borderColor: "var(--border)" }}
@@ -174,7 +174,7 @@ export function ModalDialog({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5 py-4">
+        <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5 py-4">
           {children}
         </div>
       </div>

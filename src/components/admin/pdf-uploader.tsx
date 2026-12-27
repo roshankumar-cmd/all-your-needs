@@ -149,6 +149,7 @@ export function PdfUploader({
   // Track files uploaded during this editor session so removing a pre-saved draft file
   // doesn't immediately destroy storage before the user clicks Save.
   const sessionPathsRef = useRef<Set<string>>(new Set());
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
@@ -238,8 +239,21 @@ export function PdfUploader({
         PDF &amp; Image Attachments (max 20 MB each)
       </label>
 
-      <label
-        className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-5 text-center transition-colors hover:bg-[var(--surface-muted)]"
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={ATTACHMENT_ACCEPT_ATTR}
+        multiple
+        disabled={uploading}
+        onChange={handleFilePick}
+        tabIndex={-1}
+        className="hidden"
+      />
+      <button
+        type="button"
+        disabled={uploading}
+        onClick={() => fileInputRef.current?.click()}
+        className="flex w-full cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-5 text-center transition-colors hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-70"
         style={{ borderColor: "var(--border-strong)" }}
       >
         {uploading ? (
@@ -256,15 +270,7 @@ export function PdfUploader({
             ? "stored privately until approved"
             : "published directly"}
         </span>
-        <input
-          type="file"
-          accept={ATTACHMENT_ACCEPT_ATTR}
-          multiple
-          disabled={uploading}
-          onChange={handleFilePick}
-          className="visually-hidden"
-        />
-      </label>
+      </button>
 
       {error && (
         <p role="alert" className="text-xs font-medium" style={{ color: "var(--status-danger)" }}>
