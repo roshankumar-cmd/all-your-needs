@@ -62,17 +62,17 @@ export function BranchPicker({
   const activeBranchObj = branches.find((b) => b.code === selectedBranch);
 
   return (
-    <div className="surface-card p-6 sm:p-8">
-      <div className="flex items-center justify-between gap-4 border-b pb-4" style={{ borderColor: "var(--border)" }}>
-        <div className="flex items-center gap-2.5">
+    <div className="surface-card p-4 sm:p-8">
+      <div className="flex items-center justify-between gap-3 border-b pb-3 sm:gap-4 sm:pb-4" style={{ borderColor: "var(--border)" }}>
+        <div className="flex min-w-0 items-center gap-2.5">
           <div
-            className="flex h-9 w-9 items-center justify-center rounded-lg"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:h-9 sm:w-9"
             style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
           >
-            <BookOpen className="h-4.5 w-4.5" />
+            <BookOpen className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
           </div>
-          <div>
-            <p className="text-sm font-semibold">Choose your batch</p>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold">Choose your batch</p>
             <p className="text-xs" style={{ color: "var(--fg-muted)" }}>
               Session <span className="font-mono">{sessionLabel}</span>
             </p>
@@ -83,7 +83,7 @@ export function BranchPicker({
             type="button"
             disabled={isNavigating}
             onClick={() => handleOpen(remembered.branch, remembered.sem)}
-            className="hidden items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors hover:bg-[var(--surface-muted)] disabled:opacity-60 sm:inline-flex"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-[var(--surface-muted)] disabled:opacity-60 sm:gap-1.5 sm:px-3 sm:text-xs"
             style={{ borderColor: "var(--accent-border)", color: "var(--accent)" }}
           >
             {isNavigating ? (
@@ -95,11 +95,11 @@ export function BranchPicker({
         )}
       </div>
 
-      <fieldset className="mt-6">
+      <fieldset className="mt-4 sm:mt-6">
         <legend className="text-xs font-semibold tracking-wider uppercase" style={{ color: "var(--fg-muted)" }}>
           1. Branch
         </legend>
-        <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <div className="mt-2 grid grid-cols-2 gap-2 sm:mt-3 sm:grid-cols-4 sm:gap-2.5">
           {branches.map((branch) => {
             const active = selectedBranch === branch.code;
             return (
@@ -109,7 +109,7 @@ export function BranchPicker({
                 aria-pressed={active}
                 onClick={() => setSelectedBranch(branch.code)}
                 className={cn(
-                  "group relative flex flex-col items-start rounded-xl border px-4 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm",
+                  "group relative flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm sm:px-4 sm:py-3",
                   active ? "shadow-xs" : "hover:bg-[var(--surface-muted)]"
                 )}
                 style={{
@@ -130,7 +130,7 @@ export function BranchPicker({
                     />
                   )}
                 </span>
-                <span className="mt-0.5 line-clamp-1 text-xs" style={{ color: "var(--fg-muted)" }}>
+                <span className="mt-0.5 line-clamp-1 text-[11px] sm:text-xs" style={{ color: "var(--fg-muted)" }}>
                   {branch.name}
                 </span>
               </button>
@@ -139,11 +139,11 @@ export function BranchPicker({
         </div>
       </fieldset>
 
-      <fieldset className="mt-6">
+      <fieldset className="mt-4 sm:mt-6">
         <legend className="text-xs font-semibold tracking-wider uppercase" style={{ color: "var(--fg-muted)" }}>
           2. Semester
         </legend>
-        <div className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-8">
+        <div className="mt-2 grid grid-cols-4 gap-1.5 sm:mt-3 sm:grid-cols-8 sm:gap-2">
           {semesters.map((sem) => {
             const active = selectedSem === sem.number;
             return (
@@ -153,17 +153,27 @@ export function BranchPicker({
                 aria-pressed={active}
                 onClick={() => setSelectedSem(sem.number)}
                 className={cn(
-                  "relative flex flex-col items-center justify-center rounded-lg border py-2.5 text-sm font-medium transition-all duration-200 hover:-translate-y-0.5",
+                  "relative flex flex-col items-center justify-center rounded-lg border py-2 text-sm font-medium transition-all duration-200 hover:-translate-y-0.5 sm:py-2.5",
                   active ? "shadow-xs" : "hover:bg-[var(--surface-muted)]"
                 )}
                 style={{
                   borderColor: active ? "var(--accent)" : "var(--border)",
                   backgroundColor: active ? "var(--accent-soft)" : "var(--surface)",
                   color: active ? "var(--accent)" : sem.is_active ? "var(--fg)" : "var(--fg-muted)",
+                  opacity: !active && !sem.is_active ? 0.65 : 1,
                 }}
               >
-                <span className="font-mono text-sm font-semibold">{sem.number}</span>
-                <span className="text-[10px]">
+                <span className="flex items-center gap-1 font-mono text-sm font-semibold">
+                  <span>{sem.number}</span>
+                  {sem.is_active && (
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 rounded-full sm:hidden"
+                      style={{ backgroundColor: "var(--accent)" }}
+                    />
+                  )}
+                </span>
+                <span className="hidden text-[10px] sm:inline">
                   {sem.is_active ? "Active" : "Soon"}
                 </span>
               </button>
@@ -172,7 +182,7 @@ export function BranchPicker({
         </div>
       </fieldset>
 
-      <div className="mt-7 flex justify-end">
+      <div className="mt-4 flex justify-end sm:mt-7">
         <button
           type="button"
           disabled={isNavigating}

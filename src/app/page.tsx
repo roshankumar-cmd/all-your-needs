@@ -16,10 +16,10 @@ export default async function HomePage() {
     <div className="flex min-h-screen flex-col">
       <PublicSiteHeader supportEnabled={supportEnabled} />
 
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-10 sm:px-6 sm:py-16">
+      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-4 sm:px-6 sm:py-16">
         {isPreviewMode && (
           <div
-            className="mb-6 rounded-xl border px-4 py-3 text-xs"
+            className="mb-4 rounded-xl border px-4 py-3 text-xs sm:mb-6"
             style={{
               backgroundColor: "var(--status-warn-bg)",
               borderColor: "color-mix(in srgb, var(--status-warn) 25%, transparent)",
@@ -33,16 +33,16 @@ export default async function HomePage() {
 
         <div className="max-w-2xl">
           <p
-            className="stagger-1 font-mono text-xs font-medium tracking-wider uppercase"
+            className="stagger-1 font-mono text-[11px] font-medium tracking-wider uppercase sm:text-xs"
             style={{ color: "var(--accent)" }}
           >
             B.Tech Academic Hub · CSE · IT · ECE · MECH
           </p>
-          <h1 className="stagger-2 mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
+          <h1 className="stagger-2 mt-1.5 text-2xl font-semibold tracking-tight sm:mt-3 sm:text-4xl">
             Everything for today&apos;s classes, in one calm place.
           </h1>
           <p
-            className="stagger-3 mt-3 text-base leading-relaxed"
+            className="stagger-3 hidden text-base leading-relaxed sm:mt-3 sm:block"
             style={{ color: "var(--fg-muted)" }}
           >
             Daily class overviews, notes &amp; PDFs, homework, assignments, syllabus progress,
@@ -50,7 +50,7 @@ export default async function HomePage() {
           </p>
         </div>
 
-        <div className="stagger-4 mt-8">
+        <div className="stagger-4 mt-4 sm:mt-8">
           <BranchPicker
             branches={branches}
             semesters={semesters}
