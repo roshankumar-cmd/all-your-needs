@@ -28,15 +28,17 @@ import { Badge } from "@/components/ui/badge";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { NavDrawer } from "@/components/ui/nav-drawer";
 import { signOutAction } from "@/lib/actions/admin";
-import type { AdminProfile } from "@/types/database";
+import type { AdminProfile, ContentEntityType } from "@/types/database";
 
 export function AdminShell({
   profile,
+  allowedEntityTypes,
   pendingCount,
   unreadMessagesCount = 0,
   children,
 }: {
   profile: AdminProfile;
+  allowedEntityTypes: ContentEntityType[];
   pendingCount: number;
   unreadMessagesCount?: number;
   children: React.ReactNode;
@@ -46,6 +48,7 @@ export function AdminShell({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const isMain = profile.role === "main_admin";
+  const allowedSet = new Set<ContentEntityType>(allowedEntityTypes);
 
   const navItems = [
     { label: "Dashboard", href: "/admin", icon: LayoutDashboard, show: true },
@@ -66,49 +69,49 @@ export function AdminShell({
       label: "Daily Overview & HW",
       href: "/admin/content/daily_updates",
       icon: NotebookPen,
-      show: true,
+      show: allowedSet.has("daily_updates"),
     },
     {
       label: "Class Notes",
       href: "/admin/content/class_notes",
       icon: FileText,
-      show: true,
+      show: allowedSet.has("class_notes"),
     },
     {
       label: "Assignments",
       href: "/admin/content/assignments",
       icon: ClipboardList,
-      show: true,
+      show: allowedSet.has("assignments"),
     },
     {
       label: "Syllabus",
       href: "/admin/content/syllabus_topics",
       icon: BookOpen,
-      show: true,
+      show: allowedSet.has("syllabus_topics"),
     },
     {
       label: "Important Questions",
       href: "/admin/content/important_questions",
       icon: HelpCircle,
-      show: true,
+      show: allowedSet.has("important_questions"),
     },
     {
       label: "Examinations",
       href: "/admin/content/exams",
       icon: CalendarDays,
-      show: true,
+      show: allowedSet.has("exams"),
     },
     {
       label: "Opportunities",
       href: "/admin/content/opportunities",
       icon: Trophy,
-      show: true,
+      show: allowedSet.has("opportunities"),
     },
     {
       label: "Announcements",
       href: "/admin/content/announcements",
       icon: Megaphone,
-      show: true,
+      show: allowedSet.has("announcements"),
     },
     {
       label: "Branches & Subjects",

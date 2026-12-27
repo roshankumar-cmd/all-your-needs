@@ -1,7 +1,19 @@
 import { AdminShell } from "@/components/admin/admin-shell";
-import { getAdminBadgeCounts, requireAdmin } from "@/lib/auth";
+import { canAdminSeeEntitySection, getAdminBadgeCounts, requireAdmin } from "@/lib/auth";
+import type { ContentEntityType } from "@/types/database";
 
 export const dynamic = "force-dynamic";
+
+const ALL_CONTENT_ENTITY_TYPES: ContentEntityType[] = [
+  "daily_updates",
+  "class_notes",
+  "assignments",
+  "syllabus_topics",
+  "important_questions",
+  "exams",
+  "opportunities",
+  "announcements",
+];
 
 export default async function AdminPanelLayout({
   children,
@@ -18,9 +30,14 @@ export default async function AdminPanelLayout({
     unreadMessagesCount = counts.unreadContacts;
   }
 
+  const allowedEntityTypes = ALL_CONTENT_ENTITY_TYPES.filter((type) =>
+    canAdminSeeEntitySection(admin, type)
+  );
+
   return (
     <AdminShell
       profile={admin.profile}
+      allowedEntityTypes={allowedEntityTypes}
       pendingCount={pendingCount}
       unreadMessagesCount={unreadMessagesCount}
     >
@@ -28,4 +45,3 @@ export default async function AdminPanelLayout({
     </AdminShell>
   );
 }
-

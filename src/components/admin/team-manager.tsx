@@ -1,17 +1,74 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Plus, Trash2, UserPlus } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+  UserPlus,
+  X,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
   addAdminScopeAction,
   createSubAdminAction,
   deleteSubAdminAction,
   removeAdminScopeAction,
+  updateAdminScopeAction,
   updateSubAdminFlagsAction,
 } from "@/lib/actions/admin";
 import type { AdminProfile, AdminScope, Branch, Semester, Subject } from "@/types/database";
+
+type FeedbackState = { tone: "success" | "danger"; text: string };
+type UserActionKind = "flags" | "status" | "delete";
+
+const DEFAULT_PERMS = {
+  can_manage_daily: true,
+  can_manage_notes: true,
+  can_manage_assignments: true,
+  can_manage_syllabus: true,
+  can_manage_questions: true,
+  can_manage_exams: true,
+  can_manage_opportunities: true,
+  can_manage_announcements: true,
+};
+
+const SECTION_ITEMS = [
+  ["can_manage_daily", "Daily & HW"],
+  ["can_manage_notes", "Notes"],
+  ["can_manage_assignments", "Assignments"],
+  ["can_manage_syllabus", "Syllabus"],
+  ["can_manage_questions", "Important Qs"],
+  ["can_manage_exams", "Exams"],
+  ["can_manage_opportunities", "Opportunities"],
+  ["can_manage_announcements", "Announcements"],
+] as const;
+
+function FeedbackBanner({ feedback }: { feedback: FeedbackState | null }) {
+  if (!feedback) return null;
+  return (
+    <div
+      role="status"
+      className="rounded-lg border px-3.5 py-2 text-xs font-medium"
+      style={{
+        backgroundColor:
+          feedback.tone === "success" ? "var(--status-success-bg)" : "var(--status-danger-bg)",
+        color:
+          feedback.tone === "success" ? "var(--status-success)" : "var(--status-danger)",
+        borderColor:
+          feedback.tone === "success"
+            ? "color-mix(in srgb, var(--status-success) 25%, transparent)"
+            : "color-mix(in srgb, var(--status-danger) 25%, transparent)",
+      }}
+    >
+      {feedback.text}
+    </div>
+  );
+}
 
 export function TeamManager({
   profiles,
@@ -27,35 +84,149 @@ export function TeamManager({
   subjects: Subject[];
 }) {
   const router = useRouter();
+  const scopeSectionRef = useRef<HTMLElement | null>(null);
+
+  const subAdmins = useMemo(
+    () => profiles.filter((p) => p.role === "sub_admin"),
+    [profiles]
+  );
+
+  // Add Sub-Admin form state
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [tempPassword, setTempPassword] = useState("");
   const [hasAllAccess, setHasAllAccess] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
-  // Per-user scope builder state
-  const [scopeUser, setScopeUser] = useState<string>(
-    profiles.find((p) => p.role === "sub_admin")?.user_id ?? ""
-  );
-  const [scopeBranch, setScopeBranch] = useState("");
+  // Per-action independent loading states
+  const [creatingSubAdmin, setCreatingSubAdmin] = useState(false);
+  const [assigningScope, setAssigningScope] = useState(false);
+  const [busyUserAction, setBusyUserAction] = useState<{
+    userId: string;
+    action: UserActionKind;
+  } | null>(null);
+  const [busyScopeId, setBusyScopeId] = useState<string | null>(null);
+
+  // Contextual feedback + dismissible toast
+  const [createFeedback, setCreateFeedback] = useState<FeedbackState | null>(null);
+  const [scopeFeedback, setScopeFeedback] = useState<FeedbackState | null>(null);
+  const [userFeedback, setUserFeedback] = useState<Record<string, FeedbackState | null>>({});
+  const [toast, setToast] = useState<FeedbackState | null>(null);
+
+  const showToast = (next: FeedbackState) => {
+    setToast(next);
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  // Scope builder state
+  const [scopeUser, setScopeUser] = useState<string>(subAdmins[0]?.user_id ?? "");
+  const [anyBranch, setAnyBranch] = useState<boolean>(false);
+  const [selectedBranchIds, setSelectedBranchIds] = useState<string[]>([]);
   const [scopeSem, setScopeSem] = useState("");
   const [scopeSubject, setScopeSubject] = useState("");
-  const [perms, setPerms] = useState({
-    can_manage_daily: true,
-    can_manage_notes: true,
-    can_manage_assignments: true,
-    can_manage_syllabus: true,
-    can_manage_questions: true,
-    can_manage_exams: true,
-    can_manage_opportunities: true,
-    can_manage_announcements: true,
-  });
+  const [perms, setPerms] = useState(DEFAULT_PERMS);
+  const [replaceExisting, setReplaceExisting] = useState<boolean>(false);
+  const [switchToScoped, setSwitchToScoped] = useState<boolean>(true);
+  const [editingScope, setEditingScope] = useState<AdminScope | null>(null);
+
+  // Keep scopeUser valid when sub-admins are created or deleted
+  useEffect(() => {
+    if (subAdmins.length === 0) {
+      setScopeUser("");
+      setEditingScope(null);
+      return;
+    }
+    const stillExists = subAdmins.some((p) => p.user_id === scopeUser);
+    if (!scopeUser || !stillExists) {
+      setScopeUser(subAdmins[0].user_id);
+      setEditingScope(null);
+    }
+  }, [subAdmins, scopeUser]);
+
+  const selectedSubAdmin = useMemo(
+    () => subAdmins.find((p) => p.user_id === scopeUser) ?? null,
+    [subAdmins, scopeUser]
+  );
+
+  const selectedUserScopes = useMemo(
+    () => scopes.filter((s) => s.user_id === scopeUser),
+    [scopes, scopeUser]
+  );
+
+  // Default "Replace existing rule(s)" to checked when the selected sub-admin already has rules
+  useEffect(() => {
+    if (!editingScope) {
+      setReplaceExisting(selectedUserScopes.length > 0);
+    }
+  }, [scopeUser, selectedUserScopes.length, editingScope]);
+
+  // Reset switchToScoped to true whenever switching to an All Access sub-admin
+  useEffect(() => {
+    if (selectedSubAdmin?.has_all_access) {
+      setSwitchToScoped(true);
+    }
+  }, [selectedSubAdmin?.user_id, selectedSubAdmin?.has_all_access]);
+
+  const allBranchesSelected =
+    !anyBranch && branches.length > 0 && selectedBranchIds.length === branches.length;
+
+  const hasAnySectionChecked = Object.values(perms).some(Boolean);
+
+  const resetScopeForm = () => {
+    setEditingScope(null);
+    setAnyBranch(false);
+    setSelectedBranchIds([]);
+    setScopeSem("");
+    setScopeSubject("");
+    setPerms(DEFAULT_PERMS);
+  };
+
+  const startEditScope = (sc: AdminScope) => {
+    setEditingScope(sc);
+    setScopeUser(sc.user_id);
+    if (sc.branch_id) {
+      setAnyBranch(false);
+      setSelectedBranchIds([sc.branch_id]);
+    } else {
+      setAnyBranch(true);
+      setSelectedBranchIds([]);
+    }
+    setScopeSem(sc.semester_id ?? "");
+    setScopeSubject(sc.subject_id ?? "");
+    setPerms({
+      can_manage_daily: sc.can_manage_daily,
+      can_manage_notes: sc.can_manage_notes,
+      can_manage_assignments: sc.can_manage_assignments,
+      can_manage_syllabus: sc.can_manage_syllabus,
+      can_manage_questions: sc.can_manage_questions,
+      can_manage_exams: sc.can_manage_exams,
+      can_manage_opportunities: sc.can_manage_opportunities,
+      can_manage_announcements: sc.can_manage_announcements,
+    });
+    setScopeFeedback(null);
+    scopeSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  const toggleBranchSelection = (branchId: string) => {
+    setAnyBranch(false);
+    if (editingScope) {
+      // Editing updates a single scope row in place
+      setSelectedBranchIds((prev) => (prev.includes(branchId) ? [] : [branchId]));
+      return;
+    }
+    setSelectedBranchIds((prev) =>
+      prev.includes(branchId) ? prev.filter((id) => id !== branchId) : [...prev, branchId]
+    );
+  };
 
   const handleCreateSubAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
-    setFeedback(null);
+    setCreatingSubAdmin(true);
+    setCreateFeedback(null);
     try {
       const res = await createSubAdminAction({
         email,
@@ -63,7 +234,9 @@ export function TeamManager({
         tempPassword,
         hasAllAccess,
       });
-      setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+      const fb: FeedbackState = { tone: res.ok ? "success" : "danger", text: res.message };
+      setCreateFeedback(fb);
+      showToast(fb);
       if (res.ok) {
         setFullName("");
         setEmail("");
@@ -72,61 +245,186 @@ export function TeamManager({
         router.refresh();
       }
     } finally {
-      setBusy(false);
+      setCreatingSubAdmin(false);
     }
   };
 
-  const handleAddScope = async (e: React.FormEvent) => {
+  const handleSubmitScope = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!scopeUser) return;
-    setBusy(true);
-    setFeedback(null);
+    if (!scopeUser) {
+      setScopeFeedback({ tone: "danger", text: "Select a sub-admin first." });
+      return;
+    }
+    if (!hasAnySectionChecked) {
+      const fb: FeedbackState = {
+        tone: "danger",
+        text: "Select at least one allowed section before saving.",
+      };
+      setScopeFeedback(fb);
+      showToast(fb);
+      return;
+    }
+
+    const useWildcardBranch = anyBranch || allBranchesSelected;
+    if (!useWildcardBranch && selectedBranchIds.length === 0) {
+      const fb: FeedbackState = {
+        tone: "danger",
+        text: "Select at least one branch or check \"Any / All Branches\".",
+      };
+      setScopeFeedback(fb);
+      showToast(fb);
+      return;
+    }
+
+    if (useWildcardBranch && !scopeSem && !scopeSubject) {
+      const fb: FeedbackState = {
+        tone: "danger",
+        text: "Pick at least one Semester, Subject, or specific Branch — or click \"Grant All Access\" on the sub-admin instead.",
+      };
+      setScopeFeedback(fb);
+      showToast(fb);
+      return;
+    }
+
+    setAssigningScope(true);
+    setScopeFeedback(null);
     try {
-      const res = await addAdminScopeAction({
-        userId: scopeUser,
-        branchId: scopeBranch || null,
-        semesterId: scopeSem || null,
-        subjectId: scopeSubject || null,
-        ...perms,
+      if (editingScope) {
+        const res = await updateAdminScopeAction({
+          scopeId: editingScope.id,
+          branchId: useWildcardBranch ? null : (selectedBranchIds[0] ?? null),
+          semesterId: scopeSem || null,
+          subjectId: scopeSubject || null,
+          ...perms,
+        });
+        const fb: FeedbackState = { tone: res.ok ? "success" : "danger", text: res.message };
+        setScopeFeedback(fb);
+        showToast(fb);
+        if (res.ok) {
+          resetScopeForm();
+          router.refresh();
+        }
+      } else {
+        const res = await addAdminScopeAction({
+          userId: scopeUser,
+          branchIds: useWildcardBranch ? null : selectedBranchIds,
+          semesterId: scopeSem || null,
+          subjectId: scopeSubject || null,
+          replaceExisting,
+          switchToScoped: Boolean(selectedSubAdmin?.has_all_access && switchToScoped),
+          ...perms,
+        });
+        const fb: FeedbackState = { tone: res.ok ? "success" : "danger", text: res.message };
+        setScopeFeedback(fb);
+        showToast(fb);
+        if (res.ok) {
+          resetScopeForm();
+          router.refresh();
+        }
+      }
+    } finally {
+      setAssigningScope(false);
+    }
+  };
+
+  const handleUpdateUserFlags = async (
+    person: AdminProfile,
+    action: "flags" | "status",
+    nextFlags: { hasAllAccess: boolean; isActive: boolean }
+  ) => {
+    setBusyUserAction({ userId: person.user_id, action });
+    setUserFeedback((prev) => ({ ...prev, [person.user_id]: null }));
+    try {
+      const res = await updateSubAdminFlagsAction({
+        userId: person.user_id,
+        hasAllAccess: nextFlags.hasAllAccess,
+        isActive: nextFlags.isActive,
       });
-      setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+      const fb: FeedbackState = { tone: res.ok ? "success" : "danger", text: res.message };
+      setUserFeedback((prev) => ({ ...prev, [person.user_id]: fb }));
+      showToast(fb);
+      if (res.ok) router.refresh();
+    } finally {
+      setBusyUserAction(null);
+    }
+  };
+
+  const handleDeleteSubAdmin = async (person: AdminProfile) => {
+    if (
+      !window.confirm(
+        `Permanently remove sub-admin "${person.full_name}" (${person.email})? They will lose access immediately. Already-published live posts remain intact.`
+      )
+    ) {
+      return;
+    }
+    setBusyUserAction({ userId: person.user_id, action: "delete" });
+    setUserFeedback((prev) => ({ ...prev, [person.user_id]: null }));
+    try {
+      const res = await deleteSubAdminAction({
+        userId: person.user_id,
+        email: person.email,
+        fullName: person.full_name,
+      });
+      const fb: FeedbackState = { tone: res.ok ? "success" : "danger", text: res.message };
+      setUserFeedback((prev) => ({ ...prev, [person.user_id]: fb }));
+      showToast(fb);
       if (res.ok) {
-        setScopeBranch("");
-        setScopeSem("");
-        setScopeSubject("");
+        if (editingScope?.user_id === person.user_id) {
+          resetScopeForm();
+        }
         router.refresh();
       }
     } finally {
-      setBusy(false);
+      setBusyUserAction(null);
     }
   };
 
-  const subAdmins = profiles.filter((p) => p.role === "sub_admin");
+  const handleRemoveScope = async (person: AdminProfile, sc: AdminScope) => {
+    const branchLabel = sc.branch?.short_label ?? "Any / All Branches";
+    const semLabel = sc.semester?.label ?? "Any Semester";
+    const subjLabel = sc.subject?.short_name ?? "Any Subject";
+
+    if (
+      !window.confirm(
+        `Remove scope rule for ${person.full_name}?\n\nBranch: ${branchLabel}\nSemester: ${semLabel}\nSubject: ${subjLabel}`
+      )
+    ) {
+      return;
+    }
+
+    setBusyScopeId(sc.id);
+    setUserFeedback((prev) => ({ ...prev, [person.user_id]: null }));
+    try {
+      const res = await removeAdminScopeAction(sc.id);
+      const fb: FeedbackState = { tone: res.ok ? "success" : "danger", text: res.message };
+      setUserFeedback((prev) => ({ ...prev, [person.user_id]: fb }));
+      showToast(fb);
+      if (res.ok) {
+        if (editingScope?.id === sc.id) {
+          resetScopeForm();
+        }
+        router.refresh();
+      }
+    } finally {
+      setBusyScopeId(null);
+    }
+  };
 
   return (
     <div className="space-y-8">
-      {feedback && (
-        <div
-          role="status"
-          className="rounded-lg border px-4 py-2.5 text-sm font-medium"
-          style={{
-            backgroundColor:
-              feedback.tone === "success" ? "var(--status-success-bg)" : "var(--status-danger-bg)",
-            color:
-              feedback.tone === "success" ? "var(--status-success)" : "var(--status-danger)",
-            borderColor: "var(--border)",
-          }}
-        >
-          {feedback.text}
-        </div>
-      )}
-
       {/* Add Sub-Admin */}
       <section className="surface-card p-5 sm:p-6">
         <h2 className="text-base font-semibold">Add Sub-Admin</h2>
         <p className="mt-0.5 text-xs" style={{ color: "var(--fg-muted)" }}>
           Sub-admins can save drafts and submit updates for approval. Nothing goes live until you approve it.
         </p>
+
+        {createFeedback && (
+          <div className="mt-3">
+            <FeedbackBanner feedback={createFeedback} />
+          </div>
+        )}
+
         <form onSubmit={handleCreateSubAdmin} className="mt-4 grid gap-3 sm:grid-cols-3">
           <div>
             <label htmlFor="t-name" className="mb-1 block text-xs font-medium">
@@ -170,18 +468,22 @@ export function TeamManager({
               className="field-input"
             />
           </div>
-          <label className="sm:col-span-3 flex items-center gap-2 text-xs">
+          <label className="flex items-center gap-2 text-xs sm:col-span-3">
             <input
               type="checkbox"
               checked={hasAllAccess}
               onChange={(e) => setHasAllAccess(e.target.checked)}
             />
-            Grant access to submit updates across ALL branches, semesters & subjects (still requires Main Admin approval)
+            Grant access to submit updates across ALL branches, semesters &amp; subjects (still requires Main Admin approval)
           </label>
           <div className="sm:col-span-3">
-            <button type="submit" disabled={busy} className="btn-primary">
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
-              Create Sub-Admin
+            <button type="submit" disabled={creatingSubAdmin} className="btn-primary">
+              {creatingSubAdmin ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <UserPlus className="h-4 w-4" />
+              )}
+              {creatingSubAdmin ? "Creating…" : "Create Sub-Admin"}
             </button>
           </div>
         </form>
@@ -189,14 +491,38 @@ export function TeamManager({
 
       {/* Flexible Scope Assignment Builder */}
       {subAdmins.length > 0 && (
-        <section className="surface-card p-5 sm:p-6">
-          <h2 className="text-base font-semibold">Assign Custom Scope Rule</h2>
-          <p className="mt-0.5 text-xs" style={{ color: "var(--fg-muted)" }}>
-            Assign whatever combination you want. Leave Branch, Semester, or Subject on &ldquo;Any&rdquo; to act as a wildcard.
-          </p>
+        <section ref={scopeSectionRef} className="surface-card p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold">
+                {editingScope ? "Edit Scope Rule" : "Assign Custom Scope Rule"}
+              </h2>
+              <p className="mt-0.5 text-xs" style={{ color: "var(--fg-muted)" }}>
+                {editingScope
+                  ? "Update the branch, semester, subject, or allowed sections for this existing rule."
+                  : "Pick one or more branches, or use Any / All Branches as a wildcard. Leave Semester or Subject on \"Any\" to act as a wildcard."}
+              </p>
+            </div>
+            {editingScope && (
+              <button
+                type="button"
+                onClick={resetScopeForm}
+                className="btn-secondary px-2.5 py-1 text-xs"
+              >
+                <X className="h-3.5 w-3.5" />
+                Cancel Edit
+              </button>
+            )}
+          </div>
 
-          <form onSubmit={handleAddScope} className="mt-4 space-y-4">
-            <div className="grid gap-3 sm:grid-cols-4">
+          {scopeFeedback && (
+            <div className="mt-3">
+              <FeedbackBanner feedback={scopeFeedback} />
+            </div>
+          )}
+
+          <form onSubmit={handleSubmitScope} className="mt-4 space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <label htmlFor="sc-user" className="mb-1 block text-xs font-medium">
                   Sub-Admin *
@@ -204,32 +530,19 @@ export function TeamManager({
                 <select
                   id="sc-user"
                   required
+                  disabled={Boolean(editingScope)}
                   value={scopeUser}
-                  onChange={(e) => setScopeUser(e.target.value)}
-                  className="field-input"
+                  onChange={(e) => {
+                    setScopeUser(e.target.value);
+                    setScopeFeedback(null);
+                  }}
+                  className="field-input disabled:opacity-70"
                 >
                   <option value="">Select person</option>
                   {subAdmins.map((p) => (
                     <option key={p.user_id} value={p.user_id}>
                       {p.full_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="sc-branch" className="mb-1 block text-xs font-medium">
-                  Branch
-                </label>
-                <select
-                  id="sc-branch"
-                  value={scopeBranch}
-                  onChange={(e) => setScopeBranch(e.target.value)}
-                  className="field-input"
-                >
-                  <option value="">Any Branch (incl. Shared)</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.short_label}
+                      {p.has_all_access ? " — All Access" : ""}
                     </option>
                   ))}
                 </select>
@@ -273,25 +586,139 @@ export function TeamManager({
               </div>
             </div>
 
+            {/* All Access warning & switch option */}
+            {!editingScope && selectedSubAdmin?.has_all_access && (
+              <div
+                className="space-y-2 rounded-lg border px-3.5 py-3 text-xs"
+                style={{
+                  backgroundColor: "var(--status-warn-bg)",
+                  borderColor: "color-mix(in srgb, var(--status-warn) 30%, transparent)",
+                  color: "var(--status-warn)",
+                }}
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <p>
+                    <strong>{selectedSubAdmin.full_name}</strong> currently has{" "}
+                    <strong>All Access</strong> enabled, which bypasses custom scope rules.
+                  </p>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={switchToScoped}
+                    onChange={(e) => setSwitchToScoped(e.target.checked)}
+                  />
+                  Switch this sub-admin from All Access to Scoped Access when saving
+                </label>
+              </div>
+            )}
+
+            {/* Multi-Branch Picker */}
+            <fieldset className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <legend className="text-xs font-medium">
+                  {editingScope ? "Branch (single rule)" : "Branches *"}
+                </legend>
+                {!editingScope && branches.length > 0 && (
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAnyBranch(false);
+                        setSelectedBranchIds(branches.map((b) => b.id));
+                      }}
+                      className="font-medium underline-offset-2 hover:underline"
+                      style={{ color: "var(--accent)" }}
+                    >
+                      Select All
+                    </button>
+                    <span style={{ color: "var(--fg-muted)" }}>·</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAnyBranch(false);
+                        setSelectedBranchIds([]);
+                      }}
+                      className="font-medium underline-offset-2 hover:underline"
+                      style={{ color: "var(--fg-muted)" }}
+                    >
+                      Clear All
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <label
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors"
+                  style={{
+                    borderColor: anyBranch ? "var(--accent)" : "var(--border)",
+                    backgroundColor: anyBranch ? "var(--accent-soft)" : "var(--surface)",
+                    color: anyBranch ? "var(--accent)" : "var(--fg)",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={anyBranch}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setAnyBranch(checked);
+                      if (checked) setSelectedBranchIds([]);
+                    }}
+                  />
+                  Any / All Branches (incl. shared &ldquo;All branches&rdquo; posts)
+                </label>
+
+                {branches.map((b) => {
+                  const checked = !anyBranch && selectedBranchIds.includes(b.id);
+                  return (
+                    <label
+                      key={b.id}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors"
+                      style={{
+                        borderColor: checked ? "var(--accent)" : "var(--border)",
+                        backgroundColor: checked ? "var(--accent-soft)" : "var(--surface)",
+                        color: checked ? "var(--accent)" : "var(--fg)",
+                        opacity: anyBranch ? 0.55 : 1,
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleBranchSelection(b.id)}
+                      />
+                      {b.short_label}
+                    </label>
+                  );
+                })}
+              </div>
+
+              {allBranchesSelected ? (
+                <p className="text-[11px]" style={{ color: "var(--accent)" }}>
+                  All {branches.length} branches selected — this will be saved as an{" "}
+                  <strong>Any / All Branches</strong> wildcard so this sub-admin can also submit shared &ldquo;All branches&rdquo; posts.
+                </p>
+              ) : (
+                <p className="text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                  Specific branches restrict submissions to those branches only. Choose{" "}
+                  <strong>Any / All Branches</strong> if this sub-admin should also submit shared &ldquo;All branches&rdquo; posts.
+                </p>
+              )}
+            </fieldset>
+
+            {/* Allowed Sections */}
             <fieldset>
-              <legend className="text-xs font-medium">Allowed Sections:</legend>
+              <legend className="text-xs font-medium">Allowed Sections *:</legend>
               <div className="mt-2 flex flex-wrap gap-2">
-                {(
-                  [
-                    ["can_manage_daily", "Daily & HW"],
-                    ["can_manage_notes", "Notes"],
-                    ["can_manage_assignments", "Assignments"],
-                    ["can_manage_syllabus", "Syllabus"],
-                    ["can_manage_questions", "Important Qs"],
-                    ["can_manage_exams", "Exams"],
-                    ["can_manage_opportunities", "Opportunities"],
-                    ["can_manage_announcements", "Announcements"],
-                  ] as const
-                ).map(([key, label]) => (
+                {SECTION_ITEMS.map(([key, label]) => (
                   <label
                     key={key}
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs"
-                    style={{ borderColor: "var(--border)" }}
+                    style={{
+                      borderColor: perms[key] ? "var(--accent-border)" : "var(--border)",
+                      backgroundColor: perms[key] ? "var(--accent-soft)" : "var(--surface)",
+                    }}
                   >
                     <input
                       type="checkbox"
@@ -304,12 +731,71 @@ export function TeamManager({
                   </label>
                 ))}
               </div>
+              {!hasAnySectionChecked && (
+                <p className="mt-1.5 text-[11px] font-medium" style={{ color: "var(--status-danger)" }}>
+                  Select at least one section above.
+                </p>
+              )}
             </fieldset>
 
-            <button type="submit" disabled={busy} className="btn-secondary">
-              <Plus className="h-4 w-4" />
-              Assign Scope Rule
-            </button>
+            {/* Replace vs Add toggle (create/assign mode only) */}
+            {!editingScope && selectedUserScopes.length > 0 && (
+              <div
+                className="rounded-lg border px-3.5 py-2.5 text-xs"
+                style={{
+                  backgroundColor: "var(--surface-muted)",
+                  borderColor: "var(--border)",
+                }}
+              >
+                <label className="flex cursor-pointer items-center gap-2 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={replaceExisting}
+                    onChange={(e) => setReplaceExisting(e.target.checked)}
+                  />
+                  Replace existing rule(s) for {selectedSubAdmin?.full_name ?? "this sub-admin"} (
+                  {selectedUserScopes.length} current)
+                </label>
+                <p className="mt-1 pl-5 text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                  {replaceExisting
+                    ? "Existing rules for this sub-admin will be cleared and replaced with the rule(s) above."
+                    : "Will add as an additional rule (or update an existing rule if the exact Branch, Semester, and Subject already match)."}
+                </p>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="submit"
+                disabled={assigningScope || !hasAnySectionChecked}
+                className="btn-primary"
+              >
+                {assigningScope ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : editingScope ? (
+                  <Check className="h-4 w-4" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )}
+                {assigningScope
+                  ? editingScope
+                    ? "Saving…"
+                    : "Assigning…"
+                  : editingScope
+                    ? "Save Changes"
+                    : "Assign Scope Rule"}
+              </button>
+              {editingScope && (
+                <button
+                  type="button"
+                  disabled={assigningScope}
+                  onClick={resetScopeForm}
+                  className="btn-secondary"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
           </form>
         </section>
       )}
@@ -319,6 +805,15 @@ export function TeamManager({
         <h2 className="text-base font-semibold">Admin Team ({profiles.length})</h2>
         {profiles.map((person) => {
           const personScopes = scopes.filter((s) => s.user_id === person.user_id);
+          const isFlagsBusy =
+            busyUserAction?.userId === person.user_id && busyUserAction.action === "flags";
+          const isStatusBusy =
+            busyUserAction?.userId === person.user_id && busyUserAction.action === "status";
+          const isDeleteBusy =
+            busyUserAction?.userId === person.user_id && busyUserAction.action === "delete";
+          const isAnyUserBusy = busyUserAction?.userId === person.user_id;
+          const cardFeedback = userFeedback[person.user_id] ?? null;
+
           return (
             <div key={person.user_id} className="surface-card p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -344,149 +839,185 @@ export function TeamManager({
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      disabled={busy}
-                      onClick={async () => {
-                        setBusy(true);
-                        setFeedback(null);
-                        try {
-                          const res = await updateSubAdminFlagsAction({
-                            userId: person.user_id,
-                            hasAllAccess: !person.has_all_access,
-                            isActive: person.is_active,
-                          });
-                          setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
-                          if (res.ok) router.refresh();
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
+                      disabled={isAnyUserBusy}
+                      onClick={() =>
+                        handleUpdateUserFlags(person, "flags", {
+                          hasAllAccess: !person.has_all_access,
+                          isActive: person.is_active,
+                        })
+                      }
                       className="btn-secondary px-2.5 py-1 text-xs"
                     >
+                      {isFlagsBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                       {person.has_all_access ? "Restrict to Scopes" : "Grant All Access"}
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
-                      onClick={async () => {
-                        setBusy(true);
-                        setFeedback(null);
-                        try {
-                          const res = await updateSubAdminFlagsAction({
-                            userId: person.user_id,
-                            hasAllAccess: person.has_all_access,
-                            isActive: !person.is_active,
-                          });
-                          setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
-                          if (res.ok) router.refresh();
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
+                      disabled={isAnyUserBusy}
+                      onClick={() =>
+                        handleUpdateUserFlags(person, "status", {
+                          hasAllAccess: person.has_all_access,
+                          isActive: !person.is_active,
+                        })
+                      }
                       className="btn-secondary px-2.5 py-1 text-xs"
                     >
+                      {isStatusBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                       {person.is_active ? "Suspend" : "Restore"}
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
-                      onClick={async () => {
-                        if (
-                          !window.confirm(
-                            `Permanently remove sub-admin "${person.full_name}" (${person.email})? They will lose access immediately. Already-published live posts remain intact.`
-                          )
-                        ) {
-                          return;
-                        }
-                        setBusy(true);
-                        setFeedback(null);
-                        try {
-                          const res = await deleteSubAdminAction({
-                            userId: person.user_id,
-                            email: person.email,
-                            fullName: person.full_name,
-                          });
-                          setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
-                          router.refresh();
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
+                      disabled={isAnyUserBusy}
+                      onClick={() => handleDeleteSubAdmin(person)}
                       className="btn-danger px-2.5 py-1 text-xs"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Remove
+                      {isDeleteBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
+                      {isDeleteBusy ? "Removing…" : "Remove"}
                     </button>
                   </div>
                 )}
               </div>
 
-              {person.role === "sub_admin" && !person.has_all_access && (
-                <div className="mt-3 space-y-2 border-t pt-3" style={{ borderColor: "var(--border)" }}>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--fg-muted)" }}>
-                    Assigned Scopes ({personScopes.length})
-                  </p>
-                  {personScopes.length === 0 ? (
-                    <p className="text-xs" style={{ color: "var(--fg-muted)" }}>
-                      No scopes assigned yet — this sub-admin cannot submit content until you add a rule above or grant All Access.
-                    </p>
-                  ) : (
-                    <ul className="space-y-1.5">
-                      {personScopes.map((sc) => (
-                        <li
-                          key={sc.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
-                          style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
-                        >
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge tone="neutral">{sc.branch?.short_label ?? "Any Branch"}</Badge>
-                            <Badge tone="neutral">{sc.semester?.label ?? "Any Sem"}</Badge>
-                            <Badge tone="accent">{sc.subject?.short_name ?? "Any Subject"}</Badge>
-                            <span className="ml-1 text-[11px]" style={{ color: "var(--fg-muted)" }}>
-                              {[
-                                sc.can_manage_daily && "Daily",
-                                sc.can_manage_notes && "Notes",
-                                sc.can_manage_assignments && "Assignments",
-                                sc.can_manage_syllabus && "Syllabus",
-                                sc.can_manage_questions && "Qs",
-                                sc.can_manage_exams && "Exams",
-                                sc.can_manage_opportunities && "Opportunities",
-                                sc.can_manage_announcements && "Announcements",
-                              ]
-                                .filter(Boolean)
-                                .join(" · ") || "No sections"}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={async () => {
-                              setBusy(true);
-                              setFeedback(null);
-                              try {
-                                const res = await removeAdminScopeAction(sc.id);
-                                setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
-                                if (res.ok) router.refresh();
-                              } finally {
-                                setBusy(false);
-                              }
-                            }}
-                            aria-label="Remove scope"
-                            className="rounded p-1 hover:bg-[var(--surface)] disabled:opacity-40"
-                            style={{ color: "var(--status-danger)" }}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+              {cardFeedback && (
+                <div className="mt-3">
+                  <FeedbackBanner feedback={cardFeedback} />
                 </div>
               )}
+
+              {person.role === "sub_admin" &&
+                (!person.has_all_access || personScopes.length > 0) && (
+                  <div
+                    className="mt-3 space-y-2 border-t pt-3"
+                    style={{ borderColor: "var(--border)" }}
+                  >
+                    <p
+                      className="text-[11px] font-semibold tracking-wider uppercase"
+                      style={{ color: "var(--fg-muted)" }}
+                    >
+                      {person.has_all_access
+                        ? `Saved Scopes (${personScopes.length}) — inactive while All Access is enabled`
+                        : `Assigned Scopes (${personScopes.length})`}
+                    </p>
+                    {personScopes.length === 0 ? (
+                      <p className="text-xs" style={{ color: "var(--fg-muted)" }}>
+                        No scopes assigned yet — this sub-admin cannot submit content until you add a rule above or grant All Access.
+                      </p>
+                    ) : (
+                      <ul className="space-y-1.5">
+                        {personScopes.map((sc) => {
+                          const isEditingThis = editingScope?.id === sc.id;
+                          const isDeletingThis = busyScopeId === sc.id;
+                          return (
+                            <li
+                              key={sc.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+                              style={{
+                                backgroundColor: isEditingThis
+                                  ? "var(--accent-soft)"
+                                  : "var(--surface-muted)",
+                                borderColor: isEditingThis ? "var(--accent)" : "var(--border)",
+                                opacity: person.has_all_access ? 0.72 : 1,
+                              }}
+                            >
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Badge tone="neutral">
+                                  {sc.branch?.short_label ?? "Any / All Branches"}
+                                </Badge>
+                                <Badge tone="neutral">{sc.semester?.label ?? "Any Sem"}</Badge>
+                                <Badge tone="accent">
+                                  {sc.subject?.short_name ?? "Any Subject"}
+                                </Badge>
+                                <span
+                                  className="ml-1 text-[11px]"
+                                  style={{ color: "var(--fg-muted)" }}
+                                >
+                                  {[
+                                    sc.can_manage_daily && "Daily",
+                                    sc.can_manage_notes && "Notes",
+                                    sc.can_manage_assignments && "Assignments",
+                                    sc.can_manage_syllabus && "Syllabus",
+                                    sc.can_manage_questions && "Qs",
+                                    sc.can_manage_exams && "Exams",
+                                    sc.can_manage_opportunities && "Opportunities",
+                                    sc.can_manage_announcements && "Announcements",
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ") || "No sections"}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={isDeletingThis || assigningScope}
+                                  onClick={() => startEditScope(sc)}
+                                  aria-label="Edit scope"
+                                  title="Edit scope rule"
+                                  className="rounded p-1 hover:bg-[var(--surface)] disabled:opacity-40"
+                                  style={{ color: "var(--accent)" }}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isDeletingThis}
+                                  onClick={() => handleRemoveScope(person, sc)}
+                                  aria-label="Remove scope"
+                                  title="Remove scope rule"
+                                  className="rounded p-1 hover:bg-[var(--surface)] disabled:opacity-40"
+                                  style={{ color: "var(--status-danger)" }}
+                                >
+                                  {isDeletingThis ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                )}
             </div>
           );
         })}
       </section>
+
+      {/* Dismissible bottom-right status toast */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-fixed-overlay="true"
+          className="fixed right-4 bottom-4 z-50 flex max-w-sm items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg"
+          style={{
+            backgroundColor:
+              toast.tone === "success" ? "var(--status-success-bg)" : "var(--status-danger-bg)",
+            color:
+              toast.tone === "success" ? "var(--status-success)" : "var(--status-danger)",
+            borderColor:
+              toast.tone === "success"
+                ? "color-mix(in srgb, var(--status-success) 30%, transparent)"
+                : "color-mix(in srgb, var(--status-danger) 30%, transparent)",
+          }}
+        >
+          <span className="min-w-0 flex-1">{toast.text}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            className="shrink-0 rounded p-0.5 hover:opacity-75"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
-

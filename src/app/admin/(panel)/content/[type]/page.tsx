@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ContentManager } from "@/components/admin/content-manager";
 import { SyllabusManager } from "@/components/admin/syllabus-manager";
-import { requireAdmin } from "@/lib/auth";
+import { canAdminSeeEntitySection, requireAdmin } from "@/lib/auth";
+import { ENTITY_LABELS } from "@/lib/constants";
 import { getCachedReferenceData } from "@/lib/queries/student";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { ContentEntityType, DocumentAttachment } from "@/types/database";
@@ -40,8 +41,24 @@ export default async function AdminContentPage({
   const rangeFrom = (currentPage - 1) * PAGE_SIZE;
   const rangeTo = rangeFrom + PAGE_SIZE - 1;
 
-  const [admin, supabase, refData] = await Promise.all([
-    requireAdmin(),
+  const admin = await requireAdmin();
+  if (!canAdminSeeEntitySection(admin, entityType)) {
+    return (
+      <div className="surface-card mx-auto max-w-lg p-6 text-center">
+        <h1 className="text-lg font-semibold">No Permission for {ENTITY_LABELS[entityType]}</h1>
+        <p className="mt-2 text-sm" style={{ color: "var(--fg-muted)" }}>
+          Your current scope rules do not include access to {ENTITY_LABELS[entityType]}. Ask the Main Admin if you need permission for this section.
+        </p>
+        <div className="mt-4">
+          <Link href="/admin" className="btn-secondary inline-flex">
+            Back to Dashboard
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const [supabase, refData] = await Promise.all([
     createServerSupabaseClient(),
     getCachedReferenceData(),
   ]);

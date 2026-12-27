@@ -1679,24 +1679,339 @@ export async function updateSubAdminFlagsAction(input: {
   if (input.userId === mainAdmin.userId && !input.isActive) {
     return { ok: false, message: "You cannot deactivate your own Main Admin account." };
   }
-  const supabase = await createServerSupabaseClient();
-  const { error } = await supabase
-    .from("admin_profiles")
-    .update({
-      has_all_access: input.hasAllAccess,
-      is_active: input.isActive,
-    })
-    .eq("user_id", input.userId);
-  if (error) {
-    console.error("[updateSubAdminFlagsAction]", error);
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data: target, error: lookupErr } = await supabase
+      .from("admin_profiles")
+      .select("user_id, role, email, full_name")
+      .eq("user_id", input.userId)
+      .maybeSingle();
+
+    if (lookupErr) {
+      console.error("[updateSubAdminFlagsAction:lookup]", lookupErr);
+      return { ok: false, message: "Could not verify admin account." };
+    }
+    if (!target) {
+      return { ok: false, message: "Admin account not found." };
+    }
+    if (target.role !== "sub_admin") {
+      return { ok: false, message: "Main Admin accounts cannot be modified here." };
+    }
+
+    const { data: updated, error } = await supabase
+      .from("admin_profiles")
+      .update({
+        has_all_access: input.hasAllAccess,
+        is_active: input.isActive,
+      })
+      .eq("user_id", input.userId)
+      .eq("role", "sub_admin")
+      .select("user_id")
+      .maybeSingle();
+
+    if (error) {
+      console.error("[updateSubAdminFlagsAction]", error);
+      return { ok: false, message: "Could not update permissions." };
+    }
+    if (!updated) {
+      return { ok: false, message: "Sub-admin account not found." };
+    }
+
+    await writeAuditLog({
+      actor_id: mainAdmin.userId,
+      actor_email: mainAdmin.email,
+      action: "update_sub_admin_flags",
+      entity_type: "admin_profiles",
+      entity_id: input.userId,
+      metadata: {
+        target_email: target.email,
+        target_name: target.full_name,
+        has_all_access: input.hasAllAccess,
+        is_active: input.isActive,
+      },
+    });
+
+    revalidatePath("/admin/team");
+    return { ok: true, message: "Permissions updated." };
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("[updateSubAdminFlagsAction]", err);
     return { ok: false, message: "Could not update permissions." };
   }
-  revalidatePath("/admin/team");
-  return { ok: true, message: "Permissions updated." };
+}
+
+const scopePermissionsSchema = z.object({
+  can_manage_daily: z.boolean(),
+  can_manage_notes: z.boolean(),
+  can_manage_assignments: z.boolean(),
+  can_manage_syllabus: z.boolean(),
+  can_manage_questions: z.boolean(),
+  can_manage_exams: z.boolean(),
+  can_manage_opportunities: z.boolean(),
+  can_manage_announcements: z.boolean(),
+});
+
+function hasAnyScopeSection(perms: z.infer<typeof scopePermissionsSchema>): boolean {
+  return (
+    perms.can_manage_daily ||
+    perms.can_manage_notes ||
+    perms.can_manage_assignments ||
+    perms.can_manage_syllabus ||
+    perms.can_manage_questions ||
+    perms.can_manage_exams ||
+    perms.can_manage_opportunities ||
+    perms.can_manage_announcements
+  );
 }
 
 export async function addAdminScopeAction(input: {
   userId: string;
+  branchIds: string[] | null;
+  semesterId: string | null;
+  subjectId: string | null;
+  replaceExisting?: boolean;
+  switchToScoped?: boolean;
+  can_manage_daily: boolean;
+  can_manage_notes: boolean;
+  can_manage_assignments: boolean;
+  can_manage_syllabus: boolean;
+  can_manage_questions: boolean;
+  can_manage_exams: boolean;
+  can_manage_opportunities: boolean;
+  can_manage_announcements: boolean;
+}): Promise<{ ok: boolean; message: string }> {
+  const mainAdmin = await requireMainAdmin();
+
+  const parsed = scopePermissionsSchema
+    .extend({
+      userId: z.string().uuid("Invalid sub-admin identifier."),
+      branchIds: z.array(z.string().uuid("Invalid branch identifier.")).nullable(),
+      semesterId: z.string().uuid("Invalid semester identifier.").nullable(),
+      subjectId: z.string().uuid("Invalid subject identifier.").nullable(),
+      replaceExisting: z.boolean().optional(),
+      switchToScoped: z.boolean().optional(),
+    })
+    .safeParse(input);
+
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid scope selection." };
+  }
+
+  const data = parsed.data;
+  if (!hasAnyScopeSection(data)) {
+    return { ok: false, message: "Select at least one allowed section." };
+  }
+
+  const normalizedBranchIds =
+    data.branchIds && data.branchIds.length > 0 ? Array.from(new Set(data.branchIds)) : null;
+
+  if (!normalizedBranchIds && !data.semesterId && !data.subjectId) {
+    return {
+      ok: false,
+      message: "Pick at least one Branch, Semester, or Subject — or use Grant All Access instead.",
+    };
+  }
+
+  try {
+    const supabase = await createServerSupabaseClient();
+
+    const { data: target, error: targetErr } = await supabase
+      .from("admin_profiles")
+      .select("user_id, role, email, full_name, has_all_access")
+      .eq("user_id", data.userId)
+      .maybeSingle();
+
+    if (targetErr) {
+      console.error("[addAdminScopeAction:target]", targetErr);
+      return { ok: false, message: "Could not verify sub-admin account." };
+    }
+    if (!target || target.role !== "sub_admin") {
+      return { ok: false, message: "Scope rules can only be assigned to Sub-Admin accounts." };
+    }
+
+    if (normalizedBranchIds) {
+      const { data: validBranches, error: branchErr } = await supabase
+        .from("branches")
+        .select("id")
+        .in("id", normalizedBranchIds);
+      if (branchErr) {
+        console.error("[addAdminScopeAction:branches]", branchErr);
+        return { ok: false, message: "Could not validate selected branches." };
+      }
+      if (!validBranches || validBranches.length !== normalizedBranchIds.length) {
+        return { ok: false, message: "One or more selected branches do not exist." };
+      }
+    }
+
+    let switchedToScoped = false;
+    if (target.has_all_access && data.switchToScoped) {
+      const { error: flagErr } = await supabase
+        .from("admin_profiles")
+        .update({ has_all_access: false })
+        .eq("user_id", data.userId)
+        .eq("role", "sub_admin");
+      if (flagErr) {
+        console.error("[addAdminScopeAction:switchToScoped]", flagErr);
+        return { ok: false, message: "Could not switch sub-admin to Scoped Access." };
+      }
+      switchedToScoped = true;
+    }
+
+    const permFields = {
+      can_manage_daily: data.can_manage_daily,
+      can_manage_notes: data.can_manage_notes,
+      can_manage_assignments: data.can_manage_assignments,
+      can_manage_syllabus: data.can_manage_syllabus,
+      can_manage_questions: data.can_manage_questions,
+      can_manage_exams: data.can_manage_exams,
+      can_manage_opportunities: data.can_manage_opportunities,
+      can_manage_announcements: data.can_manage_announcements,
+    };
+
+    const targetBranches: (string | null)[] = normalizedBranchIds ?? [null];
+    let insertedCount = 0;
+    let updatedCount = 0;
+
+    if (data.replaceExisting) {
+      const { error: delErr } = await supabase
+        .from("admin_scopes")
+        .delete()
+        .eq("user_id", data.userId);
+      if (delErr) {
+        console.error("[addAdminScopeAction:replaceDelete]", delErr);
+        return { ok: false, message: "Could not replace existing scope rules." };
+      }
+
+      const rowsToInsert = targetBranches.map((branchId) => ({
+        user_id: data.userId,
+        branch_id: branchId,
+        semester_id: data.semesterId,
+        subject_id: data.subjectId,
+        ...permFields,
+      }));
+      const { error: insErr } = await supabase.from("admin_scopes").insert(rowsToInsert);
+      if (insErr) {
+        console.error("[addAdminScopeAction:replaceInsert]", insErr);
+        return { ok: false, message: "Could not assign scope rule." };
+      }
+      insertedCount = rowsToInsert.length;
+    } else {
+      const { data: existingScopes, error: existingErr } = await supabase
+        .from("admin_scopes")
+        .select("id, branch_id, semester_id, subject_id")
+        .eq("user_id", data.userId);
+      if (existingErr) {
+        console.error("[addAdminScopeAction:existing]", existingErr);
+        return { ok: false, message: "Could not check existing scope rules." };
+      }
+
+      const toInsert: {
+        user_id: string;
+        branch_id: string | null;
+        semester_id: string | null;
+        subject_id: string | null;
+        can_manage_daily: boolean;
+        can_manage_notes: boolean;
+        can_manage_assignments: boolean;
+        can_manage_syllabus: boolean;
+        can_manage_questions: boolean;
+        can_manage_exams: boolean;
+        can_manage_opportunities: boolean;
+        can_manage_announcements: boolean;
+      }[] = [];
+
+      for (const branchId of targetBranches) {
+        const match = (existingScopes ?? []).find(
+          (row) =>
+            (row.branch_id ?? null) === branchId &&
+            (row.semester_id ?? null) === data.semesterId &&
+            (row.subject_id ?? null) === data.subjectId
+        );
+        if (match) {
+          const { error: updErr } = await supabase
+            .from("admin_scopes")
+            .update(permFields)
+            .eq("id", match.id);
+          if (updErr) {
+            console.error("[addAdminScopeAction:updateExisting]", updErr);
+            return { ok: false, message: "Could not update existing scope rule." };
+          }
+          updatedCount += 1;
+        } else {
+          toInsert.push({
+            user_id: data.userId,
+            branch_id: branchId,
+            semester_id: data.semesterId,
+            subject_id: data.subjectId,
+            ...permFields,
+          });
+        }
+      }
+
+      if (toInsert.length > 0) {
+        const { error: insErr } = await supabase.from("admin_scopes").insert(toInsert);
+        if (insErr) {
+          console.error("[addAdminScopeAction:insert]", insErr);
+          if (insErr.code === "23505") {
+            return {
+              ok: false,
+              message: "A matching scope rule already exists for this sub-admin.",
+            };
+          }
+          return { ok: false, message: "Could not assign scope rule." };
+        }
+        insertedCount = toInsert.length;
+      }
+    }
+
+    await writeAuditLog({
+      actor_id: mainAdmin.userId,
+      actor_email: mainAdmin.email,
+      action: data.replaceExisting ? "replace_admin_scopes" : "assign_admin_scope",
+      entity_type: "admin_scopes",
+      entity_id: data.userId,
+      metadata: {
+        target_email: target.email,
+        branch_ids: normalizedBranchIds,
+        semester_id: data.semesterId,
+        subject_id: data.subjectId,
+        replace_existing: Boolean(data.replaceExisting),
+        switched_to_scoped: switchedToScoped,
+        inserted_count: insertedCount,
+        updated_count: updatedCount,
+      },
+    });
+
+    revalidatePath("/admin/team");
+
+    const parts: string[] = [];
+    if (data.replaceExisting) {
+      parts.push(
+        `Replaced existing rules with ${insertedCount} scope ${insertedCount === 1 ? "rule" : "rules"}`
+      );
+    } else if (insertedCount > 0 && updatedCount > 0) {
+      parts.push(`Added ${insertedCount} and updated ${updatedCount} matching scope rules`);
+    } else if (updatedCount > 0) {
+      parts.push(
+        `Updated ${updatedCount} existing matching scope ${updatedCount === 1 ? "rule" : "rules"}`
+      );
+    } else {
+      parts.push(`Assigned ${insertedCount} scope ${insertedCount === 1 ? "rule" : "rules"}`);
+    }
+    if (switchedToScoped) {
+      parts.push("and switched account to Scoped Access");
+    }
+    return { ok: true, message: `${parts.join(" ")}.` };
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("[addAdminScopeAction]", err);
+    return { ok: false, message: "Could not assign scope rule." };
+  }
+}
+
+export async function updateAdminScopeAction(input: {
+  scopeId: string;
   branchId: string | null;
   semesterId: string | null;
   subjectId: string | null;
@@ -1709,59 +2024,165 @@ export async function addAdminScopeAction(input: {
   can_manage_opportunities: boolean;
   can_manage_announcements: boolean;
 }): Promise<{ ok: boolean; message: string }> {
-  await requireMainAdmin();
-  if (!isValidUuid(input.userId)) {
-    return { ok: false, message: "Invalid user identifier." };
+  const mainAdmin = await requireMainAdmin();
+
+  const parsed = scopePermissionsSchema
+    .extend({
+      scopeId: z.string().uuid("Invalid scope identifier."),
+      branchId: z.string().uuid("Invalid branch identifier.").nullable(),
+      semesterId: z.string().uuid("Invalid semester identifier.").nullable(),
+      subjectId: z.string().uuid("Invalid subject identifier.").nullable(),
+    })
+    .safeParse(input);
+
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid scope input." };
   }
-  if (
-    (input.branchId && !isValidUuid(input.branchId)) ||
-    (input.semesterId && !isValidUuid(input.semesterId)) ||
-    (input.subjectId && !isValidUuid(input.subjectId))
-  ) {
-    return { ok: false, message: "Invalid scope selection." };
+
+  const data = parsed.data;
+  if (!hasAnyScopeSection(data)) {
+    return { ok: false, message: "Select at least one allowed section." };
   }
-  if (!input.branchId && !input.semesterId && !input.subjectId) {
+  if (!data.branchId && !data.semesterId && !data.subjectId) {
     return {
       ok: false,
-      message: "Pick at least one Branch, Semester, or Subject — or toggle All Access instead.",
+      message: "Pick at least one Branch, Semester, or Subject — or use Grant All Access instead.",
     };
   }
-  const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.from("admin_scopes").insert({
-    user_id: input.userId,
-    branch_id: input.branchId || null,
-    semester_id: input.semesterId || null,
-    subject_id: input.subjectId || null,
-    can_manage_daily: input.can_manage_daily,
-    can_manage_notes: input.can_manage_notes,
-    can_manage_assignments: input.can_manage_assignments,
-    can_manage_syllabus: input.can_manage_syllabus,
-    can_manage_questions: input.can_manage_questions,
-    can_manage_exams: input.can_manage_exams,
-    can_manage_opportunities: input.can_manage_opportunities,
-    can_manage_announcements: input.can_manage_announcements,
-  });
-  if (error) {
-    console.error("[addAdminScopeAction]", error);
-    return { ok: false, message: "Could not assign scope rule." };
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data: existing, error: fetchErr } = await supabase
+      .from("admin_scopes")
+      .select("id, user_id")
+      .eq("id", data.scopeId)
+      .maybeSingle();
+
+    if (fetchErr) {
+      console.error("[updateAdminScopeAction:lookup]", fetchErr);
+      return { ok: false, message: "Could not load scope rule." };
+    }
+    if (!existing) {
+      return { ok: false, message: "Scope rule not found or already removed." };
+    }
+
+    const { data: targetProfile } = await supabase
+      .from("admin_profiles")
+      .select("user_id, role, email")
+      .eq("user_id", existing.user_id)
+      .maybeSingle();
+
+    if (!targetProfile || targetProfile.role !== "sub_admin") {
+      return { ok: false, message: "Scope rules can only be updated for Sub-Admin accounts." };
+    }
+
+    if (data.branchId) {
+      const { data: validBranch } = await supabase
+        .from("branches")
+        .select("id")
+        .eq("id", data.branchId)
+        .maybeSingle();
+      if (!validBranch) {
+        return { ok: false, message: "Selected branch does not exist." };
+      }
+    }
+
+    const { error: updErr } = await supabase
+      .from("admin_scopes")
+      .update({
+        branch_id: data.branchId,
+        semester_id: data.semesterId,
+        subject_id: data.subjectId,
+        can_manage_daily: data.can_manage_daily,
+        can_manage_notes: data.can_manage_notes,
+        can_manage_assignments: data.can_manage_assignments,
+        can_manage_syllabus: data.can_manage_syllabus,
+        can_manage_questions: data.can_manage_questions,
+        can_manage_exams: data.can_manage_exams,
+        can_manage_opportunities: data.can_manage_opportunities,
+        can_manage_announcements: data.can_manage_announcements,
+      })
+      .eq("id", data.scopeId);
+
+    if (updErr) {
+      console.error("[updateAdminScopeAction:update]", updErr);
+      if (updErr.code === "23505") {
+        return {
+          ok: false,
+          message: "A rule with this exact Branch, Semester, and Subject already exists for this sub-admin.",
+        };
+      }
+      return { ok: false, message: "Could not update scope rule." };
+    }
+
+    await writeAuditLog({
+      actor_id: mainAdmin.userId,
+      actor_email: mainAdmin.email,
+      action: "update_admin_scope",
+      entity_type: "admin_scopes",
+      entity_id: data.scopeId,
+      metadata: {
+        user_id: existing.user_id,
+        target_email: targetProfile.email,
+        branch_id: data.branchId,
+        semester_id: data.semesterId,
+        subject_id: data.subjectId,
+      },
+    });
+
+    revalidatePath("/admin/team");
+    return { ok: true, message: "Scope rule updated." };
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("[updateAdminScopeAction]", err);
+    return { ok: false, message: "Could not update scope rule." };
   }
-  revalidatePath("/admin/team");
-  return { ok: true, message: "Scope rule assigned." };
 }
 
 export async function removeAdminScopeAction(scopeId: string): Promise<{ ok: boolean; message: string }> {
-  await requireMainAdmin();
+  const mainAdmin = await requireMainAdmin();
   if (!isValidUuid(scopeId)) {
     return { ok: false, message: "Invalid scope identifier." };
   }
-  const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.from("admin_scopes").delete().eq("id", scopeId);
-  if (error) {
-    console.error("[removeAdminScopeAction]", error);
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data: deleted, error } = await supabase
+      .from("admin_scopes")
+      .delete()
+      .eq("id", scopeId)
+      .select("id, user_id, branch_id, semester_id, subject_id")
+      .maybeSingle();
+
+    if (error) {
+      console.error("[removeAdminScopeAction]", error);
+      return { ok: false, message: "Could not remove scope." };
+    }
+    if (!deleted) {
+      return { ok: false, message: "Scope rule not found or already removed." };
+    }
+
+    await writeAuditLog({
+      actor_id: mainAdmin.userId,
+      actor_email: mainAdmin.email,
+      action: "remove_admin_scope",
+      entity_type: "admin_scopes",
+      entity_id: scopeId,
+      metadata: {
+        user_id: deleted.user_id,
+        branch_id: deleted.branch_id,
+        semester_id: deleted.semester_id,
+        subject_id: deleted.subject_id,
+      },
+    });
+
+    revalidatePath("/admin/team");
+    return { ok: true, message: "Scope rule removed." };
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("[removeAdminScopeAction]", err);
     return { ok: false, message: "Could not remove scope." };
   }
-  revalidatePath("/admin/team");
-  return { ok: true, message: "Scope removed." };
 }
 
 export async function deleteSubAdminAction(input: {

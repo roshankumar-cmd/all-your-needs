@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, CheckSquare, FolderKanban, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { getPendingApprovalsCount, requireAdmin } from "@/lib/auth";
+import { canAdminSeeEntitySection, getPendingApprovalsCount, requireAdmin } from "@/lib/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { ENTITY_LABELS } from "@/lib/constants";
 import { formatShortDate } from "@/lib/utils";
@@ -43,7 +43,7 @@ export default async function AdminDashboardPage() {
       : Promise.resolve({ data: [] }),
   ]);
 
-  const sections: ContentEntityType[] = [
+  const allSections: ContentEntityType[] = [
     "daily_updates",
     "class_notes",
     "assignments",
@@ -53,6 +53,7 @@ export default async function AdminDashboardPage() {
     "opportunities",
     "announcements",
   ];
+  const sections = allSections.filter((type) => canAdminSeeEntitySection(admin, type));
 
   return (
     <div className="space-y-8">
@@ -155,18 +156,24 @@ export default async function AdminDashboardPage() {
 
       <section>
         <h2 className="text-base font-semibold">Manage Content</h2>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {sections.map((type) => (
-            <Link
-              key={type}
-              href={`/admin/content/${type}`}
-              className="surface-card flex items-center justify-between p-4 transition-colors hover:bg-[var(--surface-muted)]"
-            >
-              <span className="text-sm font-medium">{ENTITY_LABELS[type]}</span>
-              <ArrowRight className="h-4 w-4" style={{ color: "var(--fg-muted)" }} />
-            </Link>
-          ))}
-        </div>
+        {sections.length === 0 ? (
+          <div className="surface-card mt-3 p-5 text-sm" style={{ color: "var(--fg-muted)" }}>
+            No content sections are assigned to your account yet. Contact the Main Admin to assign a scope rule.
+          </div>
+        ) : (
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {sections.map((type) => (
+              <Link
+                key={type}
+                href={`/admin/content/${type}`}
+                className="surface-card flex items-center justify-between p-4 transition-colors hover:bg-[var(--surface-muted)]"
+              >
+                <span className="text-sm font-medium">{ENTITY_LABELS[type]}</span>
+                <ArrowRight className="h-4 w-4" style={{ color: "var(--fg-muted)" }} />
+              </Link>
+            ))}
+          </div>
+        )}
       </section>
 
       {isMain && recentLogs && recentLogs.length > 0 && (
