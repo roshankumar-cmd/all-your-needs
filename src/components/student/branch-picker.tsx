@@ -134,7 +134,7 @@ export function BranchPicker({
                 aria-pressed={active}
                 onClick={() => setSelectedSem(sem.number)}
                 className={cn(
-                  "relative flex flex-col items-center justify-center rounded-lg border py-2 text-sm font-medium transition-all duration-200 hover:-translate-y-0.5 sm:py-2.5",
+                  "relative flex flex-col items-center justify-center rounded-lg border py-1.5 text-sm font-medium transition-all duration-200 hover:-translate-y-0.5 sm:py-2.5",
                   active ? "shadow-xs" : "hover:bg-[var(--surface-muted)]"
                 )}
                 style={{
@@ -144,17 +144,8 @@ export function BranchPicker({
                   opacity: !active && !sem.is_active ? 0.65 : 1,
                 }}
               >
-                <span className="flex items-center gap-1 font-mono text-sm font-semibold">
-                  <span>{sem.number}</span>
-                  {sem.is_active && (
-                    <span
-                      aria-hidden="true"
-                      className="h-1.5 w-1.5 rounded-full sm:hidden"
-                      style={{ backgroundColor: "var(--accent)" }}
-                    />
-                  )}
-                </span>
-                <span className="hidden text-[10px] sm:inline">
+                <span className="font-mono text-sm font-semibold">{sem.number}</span>
+                <span className="text-[10px] leading-tight">
                   {sem.is_active ? "Active" : "Soon"}
                 </span>
               </button>
