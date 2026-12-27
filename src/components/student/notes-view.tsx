@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BookOpenCheck, Calendar, CheckCircle2, Clock, Download, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
@@ -27,7 +27,40 @@ export function NotesView({
   const [dateFilter, setDateFilter] = useState("");
   const [chapterStatusFilter, setChapterStatusFilter] = useState<"all" | ChapterNoteStatus>("all");
   const [query, setQuery] = useState("");
+  const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
   const today = getTodayISO();
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const targetId = params.get("note");
+    if (!targetId) return;
+
+    const target = notes.find((n) => n.id === targetId);
+    if (!target) return;
+
+    setActiveTab(target.is_chapter_complete ? "chapters" : "daily");
+    setSubjectId("all");
+    setDateFilter("");
+    setChapterStatusFilter("all");
+    setQuery("");
+    setHighlightedNoteId(target.id);
+
+    const scrollTimer = window.setTimeout(() => {
+      const el = document.getElementById(`note-${target.id}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 80);
+
+    const clearTimer = window.setTimeout(() => {
+      setHighlightedNoteId((prev) => (prev === target.id ? null : prev));
+    }, 2600);
+
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [notes]);
 
   const dailyNotes = useMemo(
     () => notes.filter((n) => !n.is_chapter_complete),
@@ -266,7 +299,17 @@ export function NotesView({
                   {list.map((note) => (
                     <article
                       key={note.id}
-                      className="surface-card min-w-0 overflow-hidden p-4 sm:p-5"
+                      id={`note-${note.id}`}
+                      className="surface-card min-w-0 scroll-mt-24 overflow-hidden p-4 transition-shadow duration-500 sm:p-5"
+                      style={
+                        highlightedNoteId === note.id
+                          ? {
+                              borderColor: "var(--accent)",
+                              boxShadow:
+                                "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                            }
+                          : undefined
+                      }
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
@@ -337,7 +380,17 @@ export function NotesView({
             return (
               <article
                 key={note.id}
-                className="surface-card min-w-0 overflow-hidden p-4 sm:p-5"
+                id={`note-${note.id}`}
+                className="surface-card min-w-0 scroll-mt-24 overflow-hidden p-4 transition-shadow duration-500 sm:p-5"
+                style={
+                  highlightedNoteId === note.id
+                    ? {
+                        borderColor: "var(--accent)",
+                        boxShadow:
+                          "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                      }
+                    : undefined
+                }
               >
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0 flex-1">

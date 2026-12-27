@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, FileText, Megaphone } from "lucide-react";
+import { ArrowRight, FileText, Megaphone, Paperclip } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { LocalCheck } from "@/components/ui/local-check";
@@ -51,6 +51,17 @@ export default async function StudentDashboardPage({
 
   const todayNotes = notes.filter((n) => n.topic_date === today);
   const displayNotes = todayNotes.length > 0 ? todayNotes : notes.slice(0, 2);
+
+  const findAttachedNote = (subjectId: string, updateDate: string) => {
+    const matching = notes.filter(
+      (n) =>
+        n.subject_id === subjectId &&
+        n.topic_date === updateDate &&
+        (n.documents?.length ?? 0) > 0
+    );
+    if (matching.length === 0) return null;
+    return matching.find((n) => !n.is_chapter_complete) ?? matching[0];
+  };
 
   const homeworkItems = daily.filter(
     (d) => d.homework_text && (d.homework_due_date === tomorrow || d.update_date === today)
@@ -124,36 +135,56 @@ export default async function StudentDashboardPage({
               </div>
             ) : (
               <div className="grid gap-3">
-                {displayUpdates.map((item) => (
-                  <article key={item.id} className="surface-card p-4 sm:p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <Badge tone="accent">{item.subject?.short_name ?? "Subject"}</Badge>
-                        {item.update_date !== today && (
-                          <Badge tone="neutral" className="font-mono">
-                            {formatShortDate(item.update_date)}
-                          </Badge>
+                {displayUpdates.map((item) => {
+                  const attachedNote = findAttachedNote(item.subject_id, item.update_date);
+                  const fileCount = attachedNote?.documents?.length ?? 0;
+
+                  return (
+                    <article key={item.id} className="surface-card p-4 sm:p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <Badge tone="accent">{item.subject?.short_name ?? "Subject"}</Badge>
+                          {item.update_date !== today && (
+                            <Badge tone="neutral" className="font-mono">
+                              {formatShortDate(item.update_date)}
+                            </Badge>
+                          )}
+                        </div>
+                        {attachedNote && (
+                          <Link
+                            href={`${basePath}/notes?note=${attachedNote.id}`}
+                            className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--surface-muted)]"
+                            style={{
+                              borderColor: "var(--accent-border)",
+                              backgroundColor: "var(--accent-soft)",
+                              color: "var(--accent)",
+                            }}
+                          >
+                            <Paperclip className="h-3 w-3 shrink-0" />
+                            <span>{fileCount > 1 ? `Notes (${fileCount})` : "View note"}</span>
+                            <ArrowRight className="h-2.5 w-2.5 shrink-0" />
+                          </Link>
                         )}
                       </div>
-                    </div>
-                    {item.class_overview && (
-                      <p className="mt-2.5 text-sm leading-relaxed">{item.class_overview}</p>
-                    )}
-                    {item.highlights && (
-                      <p
-                        className="mt-2 rounded-lg border px-3 py-1.5 text-xs"
-                        style={{
-                          backgroundColor: "var(--accent-soft)",
-                          borderColor: "var(--accent-border)",
-                          color: "var(--accent)",
-                        }}
-                      >
-                        {item.highlights}
-                      </p>
-                    )}
-                    <UpdateNote note={item.update_note} compact />
-                  </article>
-                ))}
+                      {item.class_overview && (
+                        <p className="mt-2.5 text-sm leading-relaxed">{item.class_overview}</p>
+                      )}
+                      {item.highlights && (
+                        <p
+                          className="mt-2 rounded-lg border px-3 py-1.5 text-xs"
+                          style={{
+                            backgroundColor: "var(--accent-soft)",
+                            borderColor: "var(--accent-border)",
+                            color: "var(--accent)",
+                          }}
+                        >
+                          {item.highlights}
+                        </p>
+                      )}
+                      <UpdateNote note={item.update_note} compact />
+                    </article>
+                  );
+                })}
               </div>
             )}
           </section>
