@@ -32,7 +32,7 @@ import {
   OPPORTUNITY_TYPE_LABELS,
   SYLLABUS_STATUS_LABELS,
 } from "@/lib/constants";
-import { formatShortDate, getTodayISO } from "@/lib/utils";
+import { formatShortDate, getTodayISO, toISTDateInput } from "@/lib/utils";
 import type {
   AcademicSession,
   AdminRole,
@@ -346,7 +346,7 @@ export function ContentManager({
       branch_id: item.branch_id ?? "",
       branch_ids: existingBranchIds,
       semester_id: item.semester_id ?? "",
-      due_at: item.due_at ? String(item.due_at).slice(0, 16) : "",
+      due_at: toISTDateInput(item.due_at),
       registration_deadline: item.registration_deadline
         ? String(item.registration_deadline).slice(0, 16)
         : "",
@@ -389,8 +389,11 @@ export function ContentManager({
       payload.branch_ids = isAllSelected ? null : selectedBranches;
       payload.branch_id =
         !isAllSelected && selectedBranches.length === 1 ? selectedBranches[0] : null;
-      if (entityType === "assignments" && payload.due_at && payload.due_at.length === 16) {
-        payload.due_at = new Date(payload.due_at).toISOString();
+      if (entityType === "assignments" && typeof payload.due_at === "string") {
+        const trimmedDue = payload.due_at.trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(trimmedDue)) {
+          payload.due_at = `${trimmedDue}T23:59:59+05:30`;
+        }
       }
       if (entityType === "opportunities") {
         if (payload.registration_deadline && payload.registration_deadline.length === 16) {
@@ -1215,11 +1218,11 @@ export function ContentManager({
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
                   <label htmlFor="f-due" className="mb-1 block text-xs font-medium">
-                    Last Date & Time
+                    Last Date
                   </label>
                   <input
                     id="f-due"
-                    type="datetime-local"
+                    type="date"
                     value={formState.due_at ?? ""}
                     onChange={(e) => updateField("due_at", e.target.value)}
                     className="field-input"
@@ -1893,13 +1896,20 @@ export function ContentManager({
                   return (
                     <div
                       key={doc.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+                      className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-lg border px-3 py-2 text-xs"
                       style={{
                         borderColor: "var(--border)",
                         opacity: markedRemove ? 0.55 : 1,
                       }}
                     >
-                      <span className={markedRemove ? "line-through" : "font-medium"}>
+                      <span
+                        title={doc.file_name}
+                        className={
+                          markedRemove
+                            ? "min-w-0 flex-1 truncate line-through"
+                            : "min-w-0 flex-1 truncate font-medium"
+                        }
+                      >
                         {doc.file_name}
                       </span>
                       <button
@@ -1911,7 +1921,7 @@ export function ContentManager({
                               : [...prev, doc.id]
                           )
                         }
-                        className="text-xs font-medium"
+                        className="shrink-0 whitespace-nowrap text-xs font-medium"
                         style={{ color: markedRemove ? "var(--accent)" : "var(--status-danger)" }}
                       >
                         {markedRemove ? "Undo remove" : "Mark to remove"}

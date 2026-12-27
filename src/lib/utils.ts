@@ -17,6 +17,15 @@ export function formatISODateIST(date: Date): string {
   return IST_ISO_FORMATTER.format(date);
 }
 
+export function toISTDateInput(dateStr: string | null | undefined): string {
+  if (!dateStr) return "";
+  const trimmed = String(dateStr).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return formatISODateIST(parsed);
+}
+
 export function getTodayISO(): string {
   return formatISODateIST(new Date());
 }

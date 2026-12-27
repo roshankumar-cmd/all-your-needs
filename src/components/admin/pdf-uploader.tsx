@@ -279,17 +279,22 @@ export function PdfUploader({
             return (
               <li
                 key={file.storage_path}
-                className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+                className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-lg border px-3 py-2 text-xs"
                 style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
               >
-                <div className="flex min-w-0 items-center gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
                   {isImage ? (
                     <ImageIcon className="h-4 w-4 shrink-0" style={{ color: "var(--accent)" }} />
                   ) : (
                     <FileText className="h-4 w-4 shrink-0" style={{ color: "var(--accent)" }} />
                   )}
-                  <span className="truncate font-medium">{file.file_name}</span>
-                  <span className="font-mono text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                  <span title={file.file_name} className="min-w-0 flex-1 truncate font-medium">
+                    {file.file_name}
+                  </span>
+                  <span
+                    className="shrink-0 font-mono text-[11px]"
+                    style={{ color: "var(--fg-muted)" }}
+                  >
                     {formatFileSize(file.size_bytes)}
                   </span>
                 </div>
@@ -297,7 +302,7 @@ export function PdfUploader({
                   type="button"
                   onClick={() => handleRemove(idx)}
                   aria-label={`Remove ${file.file_name}`}
-                  className="rounded p-1 hover:bg-[var(--surface)]"
+                  className="shrink-0 rounded p-1 hover:bg-[var(--surface)]"
                   style={{ color: "var(--status-danger)" }}
                 >
                   <Trash2 className="h-3.5 w-3.5" />

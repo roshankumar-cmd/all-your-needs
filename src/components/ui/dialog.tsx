@@ -147,11 +147,11 @@ export function ModalDialog({
       ref={ref}
       aria-labelledby={titleId}
       {...({ closedby: "any" } as any)}
-      className={cn("w-[calc(100vw-2rem)] max-h-[88vh]", maxWidthClass)}
+      className={cn("w-[calc(100vw-2rem)] max-h-[88dvh] overflow-hidden", maxWidthClass)}
     >
-      <div className="flex max-h-[88vh] flex-col">
+      <div className="flex max-h-[88dvh] flex-col overflow-hidden">
         <div
-          className="flex items-start justify-between gap-4 border-b px-5 py-4"
+          className="flex shrink-0 items-start justify-between gap-4 border-b px-5 py-4"
           style={{ borderColor: "var(--border)" }}
         >
           <div className="min-w-0">
@@ -168,13 +168,15 @@ export function ModalDialog({
             type="button"
             onClick={() => ref.current && void closeTopLayer(ref.current)}
             aria-label="Close dialog"
-            className="rounded-lg p-1.5 transition-colors hover:bg-[var(--surface-muted)]"
+            className="shrink-0 rounded-lg p-1.5 transition-colors hover:bg-[var(--surface-muted)]"
             style={{ color: "var(--fg-muted)" }}
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="overflow-y-auto px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5 py-4">
+          {children}
+        </div>
       </div>
     </dialog>
   );

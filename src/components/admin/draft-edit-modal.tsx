@@ -11,6 +11,7 @@ import {
   EXAM_TYPE_LABELS,
   OPPORTUNITY_TYPE_LABELS,
 } from "@/lib/constants";
+import { toISTDateInput } from "@/lib/utils";
 import type {
   AcademicSession,
   AdminRole,
@@ -88,7 +89,7 @@ export function DraftEditModal({
       branch_id: edit.branch_id ?? "",
       branch_ids: existingBranchIds,
       subject_id: edit.subject_id ?? "",
-      due_at: p.due_at ? String(p.due_at).slice(0, 16) : "",
+      due_at: toISTDateInput(p.due_at as string | null | undefined),
       registration_deadline: p.registration_deadline
         ? String(p.registration_deadline).slice(0, 16)
         : "",
@@ -138,8 +139,11 @@ export function DraftEditModal({
       payload.branch_id =
         !isAllSelected && selectedBranches.length === 1 ? selectedBranches[0] : null;
 
-      if (entityType === "assignments" && payload.due_at && payload.due_at.length === 16) {
-        payload.due_at = new Date(payload.due_at).toISOString();
+      if (entityType === "assignments" && typeof payload.due_at === "string") {
+        const trimmedDue = payload.due_at.trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(trimmedDue)) {
+          payload.due_at = `${trimmedDue}T23:59:59+05:30`;
+        }
       }
       if (entityType === "opportunities") {
         if (payload.registration_deadline && payload.registration_deadline.length === 16) {
@@ -488,11 +492,11 @@ export function DraftEditModal({
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <label htmlFor="de-due" className="mb-1 block text-xs font-medium">
-                  Last Date &amp; Time
+                  Last Date
                 </label>
                 <input
                   id="de-due"
-                  type="datetime-local"
+                  type="date"
                   value={formState.due_at ?? ""}
                   onChange={(e) => updateField("due_at", e.target.value)}
                   className="field-input"
