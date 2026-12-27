@@ -23,7 +23,6 @@ function readStoredScheme(): ResolvedScheme | null {
 
 export function ThemeToggle() {
   const [resolved, setResolved] = useState<ResolvedScheme>("light");
-  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -34,7 +33,6 @@ export function ThemeToggle() {
       setResolved(stored ?? (mq.matches ? "dark" : "light"));
     };
     sync();
-    setMounted(true);
     mq.addEventListener("change", sync);
     window.addEventListener("storage", sync);
     window.addEventListener(THEME_SYNC_EVENT, sync);
@@ -80,17 +78,14 @@ export function ThemeToggle() {
         borderColor: "var(--border-strong)",
       }}
     >
-      {/* Sliding circular active thumb */}
+      {/* Sliding circular active thumb (CSS-driven so dark mode paints in place from frame 0) */}
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute left-[3px] top-[3px] h-7 w-7 rounded-full motion-reduce:transition-none ${
-          mounted ? "transition-transform duration-200 ease-out" : ""
-        } ${isDark ? "translate-x-[30px]" : "translate-x-0"}`}
+        className="pointer-events-none absolute left-[3px] top-[3px] h-7 w-7 rounded-full transition-transform duration-200 ease-out motion-reduce:transition-none"
         style={{
-          backgroundColor: isDark ? "var(--border)" : "var(--surface)",
-          boxShadow: isDark
-            ? "0 1px 3px rgba(0, 0, 0, 0.45), inset 0 0 0 1px var(--border-strong)"
-            : "0 1px 2px rgba(26, 24, 21, 0.14), inset 0 0 0 1px var(--border)",
+          transform: "translateX(var(--theme-thumb-x))",
+          backgroundColor: "var(--theme-thumb-bg)",
+          boxShadow: "var(--theme-thumb-shadow)",
         }}
       />
 
@@ -99,8 +94,8 @@ export function ThemeToggle() {
         <span
           className="flex h-7 w-7 items-center justify-center transition-colors duration-200"
           style={{
-            color: !isDark ? "var(--fg)" : "var(--fg-muted)",
-            opacity: !isDark ? 1 : 0.72,
+            color: "var(--theme-sun-color)",
+            opacity: "var(--theme-sun-opacity)",
           }}
         >
           <Sun className="h-3.5 w-3.5" strokeWidth={2} />
@@ -108,8 +103,8 @@ export function ThemeToggle() {
         <span
           className="flex h-7 w-7 items-center justify-center transition-colors duration-200"
           style={{
-            color: isDark ? "var(--fg)" : "var(--fg-muted)",
-            opacity: isDark ? 1 : 0.72,
+            color: "var(--theme-moon-color)",
+            opacity: "var(--theme-moon-opacity)",
           }}
         >
           <Moon className="h-3.5 w-3.5" strokeWidth={2} />

@@ -103,12 +103,48 @@
 }
 
 /* Reflect explicit meta override from ThemeToggle back onto CSS color-scheme */
+:root {
+  --theme-thumb-x: 0px;
+  --theme-thumb-bg: var(--surface-light);
+  --theme-thumb-shadow: 0 1px 2px rgba(26, 24, 21, 0.14), inset 0 0 0 1px var(--border-light);
+  --theme-sun-color: var(--fg-light);
+  --theme-sun-opacity: 1;
+  --theme-moon-color: var(--fg-muted-light);
+  --theme-moon-opacity: 0.72;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --theme-thumb-x: 30px;
+    --theme-thumb-bg: var(--border-dark);
+    --theme-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 0 0 1px var(--border-strong-dark);
+    --theme-sun-color: var(--fg-muted-dark);
+    --theme-sun-opacity: 0.72;
+    --theme-moon-color: var(--fg-dark);
+    --theme-moon-opacity: 1;
+  }
+}
+
 :root:has(> head > meta[name="color-scheme"][content="dark"]) {
   color-scheme: dark;
+  --theme-thumb-x: 30px;
+  --theme-thumb-bg: var(--border-dark);
+  --theme-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 0 0 1px var(--border-strong-dark);
+  --theme-sun-color: var(--fg-muted-dark);
+  --theme-sun-opacity: 0.72;
+  --theme-moon-color: var(--fg-dark);
+  --theme-moon-opacity: 1;
 }
 
 :root:has(> head > meta[name="color-scheme"][content="light"]) {
   color-scheme: light;
+  --theme-thumb-x: 0px;
+  --theme-thumb-bg: var(--surface-light);
+  --theme-thumb-shadow: 0 1px 2px rgba(26, 24, 21, 0.14), inset 0 0 0 1px var(--border-light);
+  --theme-sun-color: var(--fg-light);
+  --theme-sun-opacity: 1;
+  --theme-moon-color: var(--fg-muted-light);
+  --theme-moon-opacity: 0.72;
 }
 
 @theme inline {
