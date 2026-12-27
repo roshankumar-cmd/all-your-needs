@@ -5,6 +5,8 @@ import { Moon, Sun } from "lucide-react";
 
 type ResolvedScheme = "light" | "dark";
 
+const THEME_SYNC_EVENT = "ayn-theme-change";
+
 function getSystemScheme(): ResolvedScheme {
   if (typeof window === "undefined") return "light";
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
@@ -21,6 +23,7 @@ function readStoredScheme(): ResolvedScheme | null {
 
 export function ThemeToggle() {
   const [resolved, setResolved] = useState<ResolvedScheme>("light");
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -31,11 +34,14 @@ export function ThemeToggle() {
       setResolved(stored ?? (mq.matches ? "dark" : "light"));
     };
     sync();
+    setMounted(true);
     mq.addEventListener("change", sync);
     window.addEventListener("storage", sync);
+    window.addEventListener(THEME_SYNC_EVENT, sync);
     return () => {
       mq.removeEventListener("change", sync);
       window.removeEventListener("storage", sync);
+      window.removeEventListener(THEME_SYNC_EVENT, sync);
     };
   }, []);
 
@@ -55,19 +61,60 @@ export function ThemeToggle() {
       if (meta) meta.content = target;
     }
     setResolved(target);
+    window.dispatchEvent(new Event(THEME_SYNC_EVENT));
   };
+
+  const isDark = resolved === "dark";
 
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={isDark}
       onClick={toggle}
-      aria-label={resolved === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-      title={resolved === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors hover:bg-[var(--surface-muted)]"
-      style={{ borderColor: "var(--border)", color: "var(--fg-muted)" }}
+      aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+      title={isDark ? "Switch to light theme" : "Switch to dark theme"}
+      className="relative inline-flex h-9 w-[66px] shrink-0 cursor-pointer items-center rounded-full border p-[3px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+      style={{
+        backgroundColor: "var(--surface-muted)",
+        borderColor: "var(--border-strong)",
+      }}
     >
-      {resolved === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+      {/* Sliding circular active thumb */}
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute left-[3px] top-[3px] h-7 w-7 rounded-full motion-reduce:transition-none ${
+          mounted ? "transition-transform duration-200 ease-out" : ""
+        } ${isDark ? "translate-x-[30px]" : "translate-x-0"}`}
+        style={{
+          backgroundColor: isDark ? "var(--border)" : "var(--surface)",
+          boxShadow: isDark
+            ? "0 1px 3px rgba(0, 0, 0, 0.45), inset 0 0 0 1px var(--border-strong)"
+            : "0 1px 2px rgba(26, 24, 21, 0.14), inset 0 0 0 1px var(--border)",
+        }}
+      />
+
+      {/* Sun (Light) & Moon (Dark) icons */}
+      <span className="relative z-10 flex w-full items-center justify-between">
+        <span
+          className="flex h-7 w-7 items-center justify-center transition-colors duration-200"
+          style={{
+            color: !isDark ? "var(--fg)" : "var(--fg-muted)",
+            opacity: !isDark ? 1 : 0.72,
+          }}
+        >
+          <Sun className="h-3.5 w-3.5" strokeWidth={2} />
+        </span>
+        <span
+          className="flex h-7 w-7 items-center justify-center transition-colors duration-200"
+          style={{
+            color: isDark ? "var(--fg)" : "var(--fg-muted)",
+            opacity: isDark ? 1 : 0.72,
+          }}
+        >
+          <Moon className="h-3.5 w-3.5" strokeWidth={2} />
+        </span>
+      </span>
     </button>
   );
 }
-
