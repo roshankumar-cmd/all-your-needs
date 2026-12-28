@@ -36,22 +36,31 @@ export const getCurrentAdmin = cache(async (): Promise<AuthenticatedAdmin | null
 
   if (!userId) return null;
 
-  const [{ data: profile }, { data: scopes }] = await Promise.all([
-    supabase
-      .from("admin_profiles")
-      .select("*")
-      .eq("user_id", userId)
-      .eq("is_active", true)
-      .maybeSingle(),
-    supabase
-      .from("admin_scopes")
-      .select("*")
-      .eq("user_id", userId),
-  ]);
+  const [{ data: profile, error: profileErr }, { data: scopes, error: scopesErr }] =
+    await Promise.all([
+      supabase
+        .from("admin_profiles")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("is_active", true)
+        .maybeSingle(),
+      supabase
+        .from("admin_scopes")
+        .select("*")
+        .eq("user_id", userId),
+    ]);
 
+  if (profileErr) {
+    console.error("[getCurrentAdmin:profile]", profileErr);
+    return null;
+  }
   if (!profile) return null;
 
   const isUnrestricted = profile.role === "main_admin" || profile.has_all_access;
+  if (!isUnrestricted && scopesErr) {
+    console.error("[getCurrentAdmin:scopes]", scopesErr);
+    return null;
+  }
 
   return {
     userId,
@@ -112,6 +121,8 @@ export const getAdminBadgeCounts = cache(async (): Promise<AdminBadgeCounts> => 
       .select("id", { count: "exact", head: true })
       .eq("is_read", false),
   ]);
+  if (pendingRes.error) console.error("[getAdminBadgeCounts:pending]", pendingRes.error);
+  if (unreadRes.error) console.error("[getAdminBadgeCounts:unread]", unreadRes.error);
   return {
     pendingApprovals: pendingRes.count ?? 0,
     unreadContacts: unreadRes.count ?? 0,

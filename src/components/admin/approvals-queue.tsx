@@ -91,6 +91,8 @@ export function ApprovalsQueue({
       const res = await approvePendingEditAction(editId, notes[editId]);
       setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
       router.refresh();
+    } catch {
+      setFeedback({ tone: "danger", text: "Network error while approving. Please try again." });
     } finally {
       setBusyId(null);
     }
@@ -103,6 +105,8 @@ export function ApprovalsQueue({
       const res = await rejectPendingEditAction(editId, notes[editId] ?? "");
       setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
       router.refresh();
+    } catch {
+      setFeedback({ tone: "danger", text: "Network error while rejecting. Please try again." });
     } finally {
       setBusyId(null);
     }

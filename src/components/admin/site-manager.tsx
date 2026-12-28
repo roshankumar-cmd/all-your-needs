@@ -196,6 +196,8 @@ export function SiteManager({
         ok: true,
         message: "QR image uploaded directly to storage. Click Save Support Details to publish it.",
       });
+    } catch {
+      setFeedback({ ok: false, message: "Network error while uploading QR image. Please try again." });
     } finally {
       setUploadingQr(false);
       if (qrInputRef.current) qrInputRef.current.value = "";
@@ -206,15 +208,19 @@ export function SiteManager({
     e.preventDefault();
     setFeedback(null);
     startTransition(async () => {
-      const res = await updateSupportSettingsAction({
-        support_enabled: supportEnabled,
-        support_account_name: supportAccountName,
-        support_upi_id: supportUpiId,
-        support_qr_path: supportQrPath,
-        support_qr_url: supportQrUrl,
-      });
-      setFeedback(res);
-      if (res.ok) router.refresh();
+      try {
+        const res = await updateSupportSettingsAction({
+          support_enabled: supportEnabled,
+          support_account_name: supportAccountName,
+          support_upi_id: supportUpiId,
+          support_qr_path: supportQrPath,
+          support_qr_url: supportQrUrl,
+        });
+        setFeedback(res);
+        if (res.ok) router.refresh();
+      } catch {
+        setFeedback({ ok: false, message: "Network error while saving support details. Please try again." });
+      }
     });
   };
 
@@ -223,10 +229,15 @@ export function SiteManager({
     setSupportEnabled(next);
     setFeedback(null);
     startTransition(async () => {
-      const res = await toggleSupportEnabledAction(next);
-      if (!res.ok) setSupportEnabled(!next);
-      setFeedback(res);
-      if (res.ok) router.refresh();
+      try {
+        const res = await toggleSupportEnabledAction(next);
+        if (!res.ok) setSupportEnabled(!next);
+        setFeedback(res);
+        if (res.ok) router.refresh();
+      } catch {
+        setSupportEnabled(!next);
+        setFeedback({ ok: false, message: "Network error while updating visibility. Please try again." });
+      }
     });
   };
 

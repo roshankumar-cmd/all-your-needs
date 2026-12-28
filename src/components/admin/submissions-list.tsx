@@ -84,6 +84,8 @@ export function SubmissionsList({
       const res = await clearReviewedSubmissionsAction(mode);
       setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
       router.refresh();
+    } catch {
+      setFeedback({ tone: "danger", text: "Network error while clearing submissions. Please try again." });
     } finally {
       setClearingMode(null);
     }
@@ -211,6 +213,8 @@ export function SubmissionsList({
                           const res = await submitDraftAction(edit.id);
                           setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
                           router.refresh();
+                        } catch {
+                          setFeedback({ tone: "danger", text: "Network error while submitting. Please try again." });
                         } finally {
                           setBusyId(null);
                         }
@@ -230,12 +234,23 @@ export function SubmissionsList({
                       type="button"
                       disabled={busyId === edit.id || clearingMode !== null}
                       onClick={async () => {
+                        if (
+                          !window.confirm(
+                            edit.status === "draft"
+                              ? "Delete this draft permanently?"
+                              : "Remove this entry from your submission history? Live published posts will not be affected."
+                          )
+                        ) {
+                          return;
+                        }
                         setBusyId(edit.id);
                         setFeedback(null);
                         try {
                           const res = await deleteDraftAction(edit.id);
                           setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
                           router.refresh();
+                        } catch {
+                          setFeedback({ tone: "danger", text: "Network error while deleting. Please try again." });
                         } finally {
                           setBusyId(null);
                         }

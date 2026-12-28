@@ -114,6 +114,8 @@ export function StructureManager({
         resetForm();
         router.refresh();
       }
+    } catch {
+      setFeedback({ tone: "danger", text: "Network error while saving subject. Please try again." });
     } finally {
       setBusy(false);
     }
@@ -126,6 +128,8 @@ export function StructureManager({
       const res = await toggleSemesterActiveAction(sem.id, !sem.is_active);
       setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
       router.refresh();
+    } catch {
+      setFeedback({ tone: "danger", text: "Network error while updating semester. Please try again." });
     } finally {
       setBusy(false);
     }
@@ -142,6 +146,8 @@ export function StructureManager({
         setNewSession("");
         router.refresh();
       }
+    } catch {
+      setFeedback({ tone: "danger", text: "Network error while creating session. Please try again." });
     } finally {
       setBusy(false);
     }
@@ -409,6 +415,8 @@ export function StructureManager({
                           const res = await deleteSubjectAction(subject.id, subject.name);
                           setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
                           router.refresh();
+                        } catch {
+                          setFeedback({ tone: "danger", text: "Network error while deleting subject. Please try again." });
                         } finally {
                           setBusy(false);
                         }
@@ -481,6 +489,8 @@ export function StructureManager({
                             const res = await setCurrentSessionAction(sess.id, sess.label);
                             setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
                             router.refresh();
+                          } catch {
+                            setFeedback({ tone: "danger", text: "Network error while switching session. Please try again." });
                           } finally {
                             setBusy(false);
                           }
@@ -513,6 +523,8 @@ export function StructureManager({
                           const res = await deleteSessionAction(sess.id, sess.label);
                           setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
                           router.refresh();
+                        } catch {
+                          setFeedback({ tone: "danger", text: "Network error while deleting session. Please try again." });
                         } finally {
                           setBusy(false);
                         }
