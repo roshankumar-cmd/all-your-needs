@@ -34,7 +34,7 @@ export function LocalCheck({
   };
 
   return (
-    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium select-none" style={{ color: checked ? "var(--status-success)" : "var(--fg-muted)" }}>
+    <label className="inline-flex min-h-[28px] cursor-pointer items-center gap-2 py-1 text-xs font-medium select-none" style={{ color: checked ? "var(--status-success)" : "var(--fg-muted)" }}>
       <input
         type="checkbox"
         checked={checked}

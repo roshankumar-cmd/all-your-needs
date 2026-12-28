@@ -28,6 +28,7 @@ export function GlobalSearchModal({
   const [activeIndex, setActiveIndex] = useState(0);
   const loadedKeyRef = useRef<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const scopeKey = `${branchCode}:sem-${semNumber}`;
 
@@ -93,6 +94,17 @@ export function GlobalSearchModal({
     setActiveIndex(0);
   }, [query, scopeKey, open]);
 
+  const safeActiveIndex = results.length > 0 ? Math.min(activeIndex, results.length - 1) : 0;
+  const activeOptionId =
+    results.length > 0
+      ? `search-option-${results[safeActiveIndex].category}-${results[safeActiveIndex].id}`
+      : undefined;
+
+  useEffect(() => {
+    if (!open || results.length === 0) return;
+    optionRefs.current[safeActiveIndex]?.scrollIntoView({ block: "nearest" });
+  }, [safeActiveIndex, open, results.length]);
+
   const handleSelect = (href: string) => {
     onClose();
     setQuery("");
@@ -121,6 +133,11 @@ export function GlobalSearchModal({
             ref={inputRef}
             id="global-search-input"
             type="search"
+            role="combobox"
+            aria-expanded={results.length > 0}
+            aria-controls="global-search-results"
+            aria-autocomplete="list"
+            aria-activedescendant={activeOptionId}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -135,7 +152,7 @@ export function GlobalSearchModal({
                 e.preventDefault();
                 setActiveIndex((idx) => (idx - 1 + results.length) % results.length);
               } else if (e.key === "Enter" && !e.nativeEvent.isComposing && results.length > 0) {
-                const chosen = results[activeIndex] ?? results[0];
+                const chosen = results[safeActiveIndex] ?? results[0];
                 if (chosen) {
                   e.preventDefault();
                   handleSelect(chosen.href);
@@ -150,7 +167,12 @@ export function GlobalSearchModal({
         </div>
       </search>
 
-      <div className="mt-4 space-y-1">
+      <div
+        id="global-search-results"
+        role="listbox"
+        aria-label="Search results"
+        className="mt-4 space-y-1"
+      >
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-8 text-sm" style={{ color: "var(--fg-muted)" }}>
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -175,11 +197,18 @@ export function GlobalSearchModal({
           </p>
         ) : (
           results.map((item, idx) => {
-            const isHighlighted = idx === activeIndex;
+            const isHighlighted = idx === safeActiveIndex;
+            const optionId = `search-option-${item.category}-${item.id}`;
             return (
               <button
                 key={`${item.category}-${item.id}`}
+                ref={(el) => {
+                  optionRefs.current[idx] = el;
+                }}
+                id={optionId}
                 type="button"
+                role="option"
+                aria-selected={isHighlighted}
                 onMouseEnter={() => setActiveIndex(idx)}
                 onClick={() => handleSelect(item.href)}
                 className="flex w-full items-center justify-between gap-3 rounded-lg border px-2.5 py-2.5 text-left transition-colors"

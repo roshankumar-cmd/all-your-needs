@@ -155,7 +155,7 @@ export function SubmissionsList({
         </div>
       )}
 
-      <div className="surface-card divide-y" style={{ borderColor: "var(--border)" }}>
+      <div className="surface-card divide-y divide-[var(--border)]" style={{ borderColor: "var(--border)" }}>
         {edits.map((edit) => {
           const tone =
             edit.status === "approved"

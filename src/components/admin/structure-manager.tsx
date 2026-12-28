@@ -350,7 +350,7 @@ export function StructureManager({
       {/* Current subjects overview */}
       <section className="surface-card p-5 sm:p-6">
         <h2 className="text-base font-semibold">Existing Subjects ({subjects.length})</h2>
-        <div className="mt-3 divide-y" style={{ borderColor: "var(--border)" }}>
+        <div className="mt-3 divide-y divide-[var(--border)]" style={{ borderColor: "var(--border)" }}>
           {subjects.length === 0 ? (
             <p className="py-4 text-xs" style={{ color: "var(--fg-muted)" }}>
               No subjects added yet.
@@ -457,7 +457,7 @@ export function StructureManager({
           <p className="mt-0.5 text-xs" style={{ color: "var(--fg-muted)" }}>
             Switch the active session or delete unused ones.
           </p>
-          <ul className="mt-3 divide-y" style={{ borderColor: "var(--border)" }}>
+          <ul className="mt-3 divide-y divide-[var(--border)]" style={{ borderColor: "var(--border)" }}>
             {sessions.map((sess) => {
               const canDelete = !sess.is_current && sessions.length > 1;
               return (

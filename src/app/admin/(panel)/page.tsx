@@ -179,7 +179,7 @@ export default async function AdminDashboardPage() {
       {isMain && recentLogs && recentLogs.length > 0 && (
         <section className="surface-card p-5">
           <h2 className="text-sm font-semibold">Recent Activity Log</h2>
-          <ul className="mt-3 divide-y text-xs" style={{ borderColor: "var(--border)" }}>
+          <ul className="mt-3 divide-y divide-[var(--border)] text-xs" style={{ borderColor: "var(--border)" }}>
             {recentLogs.map((log: any) => (
               <li key={log.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <div>

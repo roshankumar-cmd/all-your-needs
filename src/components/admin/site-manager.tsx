@@ -794,7 +794,7 @@ export function SiteManager({
               </form>
             )}
 
-            <div className="mt-5 divide-y" style={{ borderColor: "var(--border)" }}>
+            <div className="mt-5 divide-y divide-[var(--border)]" style={{ borderColor: "var(--border)" }}>
               {initialTeam.length === 0 ? (
                 <p className="py-6 text-center text-sm" style={{ color: "var(--fg-muted)" }}>
                   No team members added yet. Click &quot;Add Person&quot; to add yourself and others.

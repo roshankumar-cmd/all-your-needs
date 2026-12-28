@@ -8,7 +8,7 @@ export default function AdminLoading() {
         </div>
         <div className="skeleton h-9 w-28" />
       </div>
-      <div className="surface-card divide-y" style={{ borderColor: "var(--border)" }}>
+      <div className="surface-card divide-y divide-[var(--border)]" style={{ borderColor: "var(--border)" }}>
         {Array.from({ length: 4 }).map((_, i) => (
           <div key={i} className="flex items-center justify-between gap-4 p-4">
             <div className="flex-1 space-y-2">

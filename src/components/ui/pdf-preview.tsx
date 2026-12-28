@@ -85,20 +85,20 @@ export function AttachmentList({
                       rel="noopener noreferrer"
                       aria-label={`Open ${img.file_name} in new tab`}
                       title="Open in new tab"
-                      className="rounded p-1 transition-colors hover:bg-[var(--surface)]"
+                      className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 transition-colors hover:bg-[var(--surface)]"
                       style={{ color: "var(--fg-muted)" }}
                     >
-                      <ExternalLink className="h-3 w-3" />
+                      <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                     <a
                       href={imgDownloadUrl}
                       download={img.file_name}
                       aria-label={`Download ${img.file_name}`}
                       title="Download image"
-                      className="rounded p-1 transition-colors hover:bg-[var(--surface)]"
+                      className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 transition-colors hover:bg-[var(--surface)]"
                       style={{ color: "var(--accent)" }}
                     >
-                      <Download className="h-3 w-3" />
+                      <Download className="h-3.5 w-3.5" />
                     </a>
                   </div>
                 </div>
@@ -133,10 +133,10 @@ export function AttachmentList({
                 <button
                   type="button"
                   onClick={() => openPreview(doc)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium transition-colors hover:bg-[var(--surface)]"
+                  className="inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded px-2 py-1 font-medium transition-colors hover:bg-[var(--surface)]"
                   style={{ color: "var(--accent)" }}
                 >
-                  <Eye className="h-3 w-3" />
+                  <Eye className="h-3.5 w-3.5" />
                   View
                 </button>
                 <a
@@ -145,20 +145,20 @@ export function AttachmentList({
                   rel="noopener noreferrer"
                   aria-label={`Open ${doc.file_name} in new tab`}
                   title="Open in new tab"
-                  className="shrink-0 rounded p-1 transition-colors hover:bg-[var(--surface)]"
+                  className="inline-flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded p-1.5 transition-colors hover:bg-[var(--surface)]"
                   style={{ color: "var(--fg-muted)" }}
                 >
-                  <ExternalLink className="h-3 w-3" />
+                  <ExternalLink className="h-3.5 w-3.5" />
                 </a>
                 <a
                   href={downloadUrl}
                   download={doc.file_name}
                   aria-label={`Download ${doc.file_name}`}
                   title="Download PDF"
-                  className="shrink-0 rounded p-1 transition-colors hover:bg-[var(--surface)]"
+                  className="inline-flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded p-1.5 transition-colors hover:bg-[var(--surface)]"
                   style={{ color: "var(--accent)" }}
                 >
-                  <Download className="h-3 w-3" />
+                  <Download className="h-3.5 w-3.5" />
                 </a>
               </div>
             );

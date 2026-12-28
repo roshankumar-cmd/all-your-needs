@@ -69,6 +69,24 @@ const optionalIsoDateTime = z
   .transform((v) => (v && v.trim() !== "" ? v.trim() : null))
   .refine((v) => v === null || !Number.isNaN(Date.parse(v)), "Enter a valid date and time.");
 
+const optionalCoercedInt = (min: number, max: number) =>
+  z.preprocess(
+    (v) => (v === "" || v === null || v === undefined ? null : v),
+    z.coerce.number().int().min(min).max(max).nullable()
+  );
+
+const optionalCoercedNumber = (min: number, max: number) =>
+  z.preprocess(
+    (v) => (v === "" || v === null || v === undefined ? null : v),
+    z.coerce.number().min(min).max(max).nullable()
+  );
+
+const defaultZeroInt = (max: number) =>
+  z.preprocess(
+    (v) => (v === "" || v === null || v === undefined ? 0 : v),
+    z.coerce.number().int().min(0).max(max)
+  );
+
 const branchIdsSchema = z
   .array(z.string().uuid())
   .optional()
@@ -107,7 +125,7 @@ export const classNoteSchema = scopeFieldsSchema
     topic_date: requiredIsoDate("Enter a valid date."),
     summary: z.string().max(1000).optional().nullable(),
     content_markdown: z.string().max(20000).optional().nullable(),
-    unit_number: z.coerce.number().int().min(1).max(20).optional().nullable(),
+    unit_number: optionalCoercedInt(1, 20),
     unit_name: z
       .string()
       .trim()
@@ -133,7 +151,7 @@ export const assignmentSchema = scopeFieldsSchema.extend({
   professor_instructions: z.string().max(8000).optional().nullable(),
   how_to_make: z.string().max(8000).optional().nullable(),
   submission_mode: z.string().max(120).optional().nullable(),
-  max_marks: z.coerce.number().min(0).max(500).optional().nullable(),
+  max_marks: optionalCoercedNumber(0, 500),
 });
 
 export const syllabusTopicSchema = scopeFieldsSchema.extend({
@@ -142,11 +160,11 @@ export const syllabusTopicSchema = scopeFieldsSchema.extend({
   topic_title: z.string().trim().min(2, "Topic title is required.").max(240),
   notes: z.string().max(1500).optional().nullable(),
   status: z.enum(["upcoming", "ongoing", "completed"]),
-  sort_order: z.coerce.number().int().min(0).max(9999).default(0),
+  sort_order: defaultZeroInt(9999),
 });
 
 export const importantQuestionSchema = scopeFieldsSchema.extend({
-  unit_number: z.coerce.number().int().min(1).max(20).optional().nullable(),
+  unit_number: optionalCoercedInt(1, 20),
   chapter_name: z
     .string()
     .trim()

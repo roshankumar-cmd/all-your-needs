@@ -184,7 +184,7 @@ export function StorageHygieneManager({
             Storage is completely clean — no stale or orphan files found.
           </p>
         ) : (
-          <ul className="mt-4 divide-y text-xs" style={{ borderColor: "var(--border)" }}>
+          <ul className="mt-4 divide-y divide-[var(--border)] text-xs" style={{ borderColor: "var(--border)" }}>
             {report.staleObjects.map((obj) => (
               <li
                 key={`${obj.bucket}:${obj.path}`}

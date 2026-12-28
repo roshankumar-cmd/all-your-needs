@@ -662,6 +662,7 @@ progress::-moz-progress-bar {
 
 /* Subtle staggered reveal on article & section cards inside main content */
 main article.surface-card {
+  overflow-wrap: anywhere;
   @media (prefers-reduced-motion: no-preference) {
     animation: card-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }

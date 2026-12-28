@@ -786,7 +786,7 @@ export function SyllabusManager({
                     </p>
                   </div>
                 ) : (
-                  <div className="divide-y" style={{ borderColor: "var(--border)" }}>
+                  <div className="divide-y divide-[var(--border)]" style={{ borderColor: "var(--border)" }}>
                     {units.map((unit) => {
                       const doneCount = unit.topics.filter(
                         (t) => t.status === "completed"

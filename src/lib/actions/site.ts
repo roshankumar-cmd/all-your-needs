@@ -87,8 +87,34 @@ const optionalText = (max: number) =>
   z
     .string()
     .trim()
+    .max(max, `Must be at most ${max} characters.`)
     .optional()
-    .transform((v) => (v && v.length > 0 ? v.slice(0, max) : null));
+    .transform((v) => (v && v.length > 0 ? v : null));
+
+async function writeSiteAuditLog(entry: {
+  actor_id: string;
+  actor_email: string;
+  action: string;
+  entity_type: string;
+  entity_id?: string | null;
+  metadata?: Record<string, unknown>;
+}) {
+  if (!isServiceRoleConfigured()) return;
+  try {
+    const adminClient = createAdminSupabaseClient();
+    const { error } = await adminClient.from("audit_logs").insert({
+      actor_id: entry.actor_id,
+      actor_email: entry.actor_email,
+      action: entry.action,
+      entity_type: entry.entity_type,
+      entity_id: entry.entity_id ?? null,
+      metadata: entry.metadata ?? {},
+    });
+    if (error) console.error("[writeSiteAuditLog]", error);
+  } catch (err) {
+    console.error("[writeSiteAuditLog]", err);
+  }
+}
 
 // ----------------------------------------------------------------------------
 // Public Contact Form Submission
@@ -200,7 +226,7 @@ export async function updateSiteSettingsAction(input: {
   instagram_url?: string;
   website_url?: string;
 }): Promise<{ ok: boolean; message: string }> {
-  await requireMainAdmin();
+  const admin = await requireMainAdmin();
   const parsed = siteSettingsSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -222,6 +248,14 @@ export async function updateSiteSettingsAction(input: {
     console.error("[updateSiteSettingsAction]", error);
     return { ok: false, message: "Could not save About & Contact details." };
   }
+
+  await writeSiteAuditLog({
+    actor_id: admin.userId,
+    actor_email: admin.email,
+    action: "update_site_settings",
+    entity_type: "site_settings",
+    entity_id: "default",
+  });
 
   revalidateTag("site-settings");
   revalidatePath("/about");
@@ -248,7 +282,7 @@ export async function updateSupportSettingsAction(input: {
   support_qr_path?: string | null;
   support_qr_url?: string | null;
 }): Promise<{ ok: boolean; message: string }> {
-  await requireMainAdmin();
+  const admin = await requireMainAdmin();
   const parsed = supportSettingsSchema.safeParse({
     support_enabled: input.support_enabled,
     support_account_name: input.support_account_name ?? "",
@@ -310,6 +344,15 @@ export async function updateSupportSettingsAction(input: {
     }
   }
 
+  await writeSiteAuditLog({
+    actor_id: admin.userId,
+    actor_email: admin.email,
+    action: "update_support_settings",
+    entity_type: "site_settings",
+    entity_id: "default",
+    metadata: { support_enabled: fields.support_enabled, has_qr: Boolean(fields.support_qr_path) },
+  });
+
   revalidateTag("site-settings");
   revalidatePath("/", "layout");
   revalidatePath("/support");
@@ -325,7 +368,7 @@ export async function updateSupportSettingsAction(input: {
 export async function toggleSupportEnabledAction(
   enabled: boolean
 ): Promise<{ ok: boolean; message: string }> {
-  await requireMainAdmin();
+  const admin = await requireMainAdmin();
   if (typeof enabled !== "boolean") {
     return { ok: false, message: "Invalid toggle value." };
   }
@@ -343,6 +386,15 @@ export async function toggleSupportEnabledAction(
     console.error("[toggleSupportEnabledAction]", error);
     return { ok: false, message: "Could not update support page visibility." };
   }
+
+  await writeSiteAuditLog({
+    actor_id: admin.userId,
+    actor_email: admin.email,
+    action: "toggle_support_enabled",
+    entity_type: "site_settings",
+    entity_id: "default",
+    metadata: { support_enabled: enabled },
+  });
 
   revalidateTag("site-settings");
   revalidatePath("/", "layout");
@@ -372,7 +424,10 @@ const teamMemberSchema = z.object({
   github_url: optionalUrl,
   linkedin_url: optionalUrl,
   instagram_url: optionalUrl,
-  sort_order: z.coerce.number().int().min(0).max(999).default(0),
+  sort_order: z.preprocess(
+    (v) => (v === "" || v === null || v === undefined ? 0 : v),
+    z.coerce.number().int().min(0).max(999)
+  ),
   is_visible: z.boolean().default(true),
 });
 
@@ -392,7 +447,7 @@ export async function upsertTeamMemberAction(input: {
   sort_order: number;
   is_visible: boolean;
 }): Promise<{ ok: boolean; message: string }> {
-  await requireMainAdmin();
+  const admin = await requireMainAdmin();
   const parsed = teamMemberSchema.safeParse({
     ...input,
     photo_path: input.photo_path ?? "",
@@ -461,6 +516,15 @@ export async function upsertTeamMemberAction(input: {
     }
   }
 
+  await writeSiteAuditLog({
+    actor_id: admin.userId,
+    actor_email: admin.email,
+    action: id ? "update_team_member" : "create_team_member",
+    entity_type: "team_members",
+    entity_id: id ?? null,
+    metadata: { full_name: fields.full_name, is_visible: fields.is_visible },
+  });
+
   revalidateTag("team-members");
   revalidatePath("/about");
   revalidatePath("/admin/site");
@@ -473,7 +537,7 @@ export async function upsertTeamMemberAction(input: {
 export async function deleteTeamMemberAction(
   id: string
 ): Promise<{ ok: boolean; message: string }> {
-  await requireMainAdmin();
+  const admin = await requireMainAdmin();
   if (!isValidUuid(id)) {
     return { ok: false, message: "Invalid member identifier." };
   }
@@ -501,6 +565,15 @@ export async function deleteTeamMemberAction(
       console.error("[deleteTeamMemberAction:cleanupPhoto]", rmErr);
     }
   }
+
+  await writeSiteAuditLog({
+    actor_id: admin.userId,
+    actor_email: admin.email,
+    action: "delete_team_member",
+    entity_type: "team_members",
+    entity_id: id,
+    metadata: { full_name: existing?.full_name ?? null },
+  });
 
   revalidateTag("team-members");
   revalidatePath("/about");
@@ -540,7 +613,7 @@ export async function markContactMessageReadAction(
 export async function deleteContactMessageAction(
   id: string
 ): Promise<{ ok: boolean; message: string }> {
-  await requireMainAdmin();
+  const admin = await requireMainAdmin();
   if (!isValidUuid(id)) {
     return { ok: false, message: "Invalid message identifier." };
   }
@@ -550,6 +623,13 @@ export async function deleteContactMessageAction(
     console.error("[deleteContactMessageAction]", error);
     return { ok: false, message: "Could not delete message." };
   }
+  await writeSiteAuditLog({
+    actor_id: admin.userId,
+    actor_email: admin.email,
+    action: "delete_contact_message",
+    entity_type: "contact_messages",
+    entity_id: id,
+  });
   revalidateTag("admin-badges");
   revalidatePath("/admin/site");
   revalidatePath("/admin", "layout");

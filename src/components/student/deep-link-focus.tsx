@@ -61,12 +61,21 @@ function DeepLinkFocusInner({
   const searchParams = useSearchParams();
   const onTargetRef = useRef(onTarget);
   onTargetRef.current = onTarget;
+  const lastHandledRef = useRef<{ id: string; at: number } | null>(null);
+
+  const dispatchOnce = (id: string) => {
+    const now = Date.now();
+    const prev = lastHandledRef.current;
+    if (prev && prev.id === id && now - prev.at < 300) return;
+    lastHandledRef.current = { id, at: now };
+    onTargetRef.current(id);
+  };
 
   const value = searchParams.get(param);
 
   useEffect(() => {
     if (value) {
-      onTargetRef.current(value);
+      dispatchOnce(value);
     }
   }, [value]);
 
@@ -77,7 +86,7 @@ function DeepLinkFocusInner({
       const params = new URLSearchParams(detail.search);
       const id = params.get(param);
       if (id) {
-        onTargetRef.current(id);
+        dispatchOnce(id);
       }
     };
     window.addEventListener(DEEP_LINK_FOCUS_EVENT, handleCustomFocus);

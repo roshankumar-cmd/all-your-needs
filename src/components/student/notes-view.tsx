@@ -37,6 +37,7 @@ export function NotesView({
   const [activeTab, setActiveTab] = useState<"daily" | "chapters">("daily");
   const [subjectId, setSubjectId] = useState("all");
   const [dateFilter, setDateFilter] = useState("");
+  const [dateFocused, setDateFocused] = useState(false);
   const [chapterStatusFilter, setChapterStatusFilter] = useState<"all" | ChapterNoteStatus>("all");
   const [query, setQuery] = useState("");
   const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
@@ -144,10 +145,20 @@ export function NotesView({
           style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
         >
           <button
+            id="notes-tab-daily"
             type="button"
             role="tab"
             aria-selected={activeTab === "daily"}
+            aria-controls="notes-panel-daily"
+            tabIndex={activeTab === "daily" ? 0 : -1}
             onClick={() => setActiveTab("daily")}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight" || e.key === "End") {
+                e.preventDefault();
+                setActiveTab("chapters");
+                document.getElementById("notes-tab-chapters")?.focus();
+              }
+            }}
             className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
             style={{
               backgroundColor: activeTab === "daily" ? "var(--surface)" : "transparent",
@@ -171,10 +182,20 @@ export function NotesView({
           </button>
 
           <button
+            id="notes-tab-chapters"
             type="button"
             role="tab"
             aria-selected={activeTab === "chapters"}
+            aria-controls="notes-panel-chapters"
+            tabIndex={activeTab === "chapters" ? 0 : -1}
             onClick={() => setActiveTab("chapters")}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft" || e.key === "Home") {
+                e.preventDefault();
+                setActiveTab("daily");
+                document.getElementById("notes-tab-daily")?.focus();
+              }
+            }}
             className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
             style={{
               backgroundColor: activeTab === "chapters" ? "var(--surface)" : "transparent",
@@ -256,6 +277,8 @@ export function NotesView({
                 title="Filter by archive date"
                 value={dateFilter}
                 onChange={(e) => setDateFilter(e.target.value)}
+                onFocus={() => setDateFocused(true)}
+                onBlur={() => setDateFocused(false)}
                 onClick={(e) => {
                   try {
                     e.currentTarget.showPicker?.();
@@ -263,9 +286,9 @@ export function NotesView({
                     // Ignore browsers that disallow programmatic showPicker
                   }
                 }}
-                className={`field-input ${dateFilter ? "" : "field-input-date-empty"}`}
+                className={`field-input ${dateFilter || dateFocused ? "" : "field-input-date-empty"}`}
               />
-              {!dateFilter && (
+              {!dateFilter && !dateFocused && (
                 <span
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[15px]"
@@ -306,6 +329,11 @@ export function NotesView({
         )}
       </search>
 
+      <div
+        id={activeTab === "daily" ? "notes-panel-daily" : "notes-panel-chapters"}
+        role="tabpanel"
+        aria-labelledby={activeTab === "daily" ? "notes-tab-daily" : "notes-tab-chapters"}
+      >
       {activeTab === "daily" ? (
         groupedDaily.length === 0 ? (
           <div className="surface-card px-6 py-12 text-center">
@@ -496,6 +524,7 @@ export function NotesView({
           })}
         </div>
       )}
+      </div>
     </div>
   );
 }

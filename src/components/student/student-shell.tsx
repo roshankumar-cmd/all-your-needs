@@ -87,8 +87,18 @@ export function StudentShell({
   useEffect(() => {
     try {
       const raw = localStorage.getItem(seenStorageKey);
-      if (raw) setSeenMap(JSON.parse(raw) as Record<string, string>);
-      else setSeenMap({});
+      if (raw) {
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          const clean: Record<string, string> = {};
+          for (const [k, v] of Object.entries(parsed)) {
+            if (typeof v === "string") clean[k] = v;
+          }
+          setSeenMap(clean);
+          return;
+        }
+      }
+      setSeenMap({});
     } catch {
       setSeenMap({});
     }

@@ -644,7 +644,7 @@ export function ContentManager({
           </p>
         </div>
       ) : (
-        <div className="surface-card divide-y" style={{ borderColor: "var(--border)" }}>
+        <div className="surface-card divide-y divide-[var(--border)]" style={{ borderColor: "var(--border)" }}>
           {visibleItems.map((item, idx) => {
             const isDragging = draggedId === item.id;
             const isDropTarget = dragOverId === item.id && draggedId !== null && draggedId !== item.id;
