@@ -7,7 +7,8 @@ import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
 import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
 import { isImageMimeType } from "@/lib/constants";
-import { formatDayHeading, formatFileSize, formatShortDate, getTodayISO } from "@/lib/utils";
+import { useIstClock } from "@/lib/use-ist-clock";
+import { formatDayHeading, formatFileSize, formatShortDate } from "@/lib/utils";
 import type { ChapterNoteStatus, ClassNote, Subject } from "@/types/database";
 
 function buildDownloadUrl(publicUrl: string, fileName: string): string {
@@ -19,11 +20,13 @@ export function NotesView({
   notes,
   subjects,
   unitTitleByKey,
+  renderedAt,
 }: {
   notes: ClassNote[];
   subjects: Subject[];
   unitTitleByKey?: Record<string, string>;
   basePath?: string;
+  renderedAt?: string;
 }) {
   const getUnitLabel = (note: ClassNote) => {
     const explicit = note.unit_name?.trim();
@@ -37,7 +40,7 @@ export function NotesView({
   const [chapterStatusFilter, setChapterStatusFilter] = useState<"all" | ChapterNoteStatus>("all");
   const [query, setQuery] = useState("");
   const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
-  const today = getTodayISO();
+  const { today } = useIstClock(renderedAt);
 
   const cleanupRef = useRef<(() => void) | null>(null);
 
@@ -318,7 +321,7 @@ export function NotesView({
                 <div className="flex items-center gap-2">
                   <Calendar className="h-4 w-4" style={{ color: "var(--accent)" }} />
                   <h2 className="text-sm font-semibold tracking-tight">
-                    {formatDayHeading(date)}
+                    {formatDayHeading(date, today)}
                   </h2>
                   <span className="font-mono text-xs" style={{ color: "var(--fg-muted)" }}>
                     {date === today ? formatShortDate(date) : date.slice(0, 4)}

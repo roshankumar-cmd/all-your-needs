@@ -226,6 +226,7 @@ async function attachDocuments<T extends { id: string; documents?: DocumentAttac
     .from("documents")
     .select("id, entity_type, entity_id, bucket, storage_path, file_name, mime_type, size_bytes, created_at")
     .eq("entity_type", entityType)
+    .eq("bucket", "public-docs")
     .in("entity_id", ids)
     .order("created_at", { ascending: true });
   if (docsErr) throw new Error(`Failed to fetch ${entityType} documents: ${docsErr.message}`);
@@ -251,7 +252,7 @@ const fetchDailyUpdatesCached = unstable_cache(
     const supabase = createPublicSupabaseClient();
     const { data, error } = await supabase
       .from("daily_updates")
-      .select("*, subject:subjects(*)")
+      .select("id, session_id, semester_id, branch_id, branch_ids, subject_id, update_date, unit_name, class_overview, homework_text, homework_due_date, highlights, sort_order, update_note, created_at, updated_at, subject:subjects(*)")
       .eq("session_id", sessionId)
       .eq("semester_id", semesterId)
       .in("subject_id", subjectIds)
@@ -262,7 +263,7 @@ const fetchDailyUpdatesCached = unstable_cache(
       .limit(150);
     if (error) throw new Error(`Failed to fetch daily updates: ${error.message}`);
 
-    return attachDocuments("daily_updates", (data ?? []) as DailyUpdate[]);
+    return attachDocuments("daily_updates", (data ?? []) as unknown as DailyUpdate[]);
   },
   ["daily-updates"],
   { revalidate: REVALIDATE_SECONDS, tags: ["content:daily_updates"] }
@@ -281,20 +282,44 @@ const fetchClassNotesCached = unstable_cache(
   async (sessionId: string, semesterId: string, branchId: string, subjectIdsKey: string) => {
     const subjectIds = subjectIdsKey.split(",");
     const supabase = createPublicSupabaseClient();
-    const { data, error } = await supabase
-      .from("class_notes")
-      .select("*, subject:subjects(*)")
-      .eq("session_id", sessionId)
-      .eq("semester_id", semesterId)
-      .in("subject_id", subjectIds)
-      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
-      .order("sort_order", { ascending: true, nullsFirst: true })
-      .order("topic_date", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(150);
-    if (error) throw new Error(`Failed to fetch class notes: ${error.message}`);
+    const [dailyRes, chapterRes] = await Promise.all([
+      supabase
+        .from("class_notes")
+        .select("id, session_id, semester_id, branch_id, branch_ids, subject_id, title, topic_date, summary, content_markdown, unit_number, unit_name, is_chapter_complete, chapter_status, sort_order, update_note, created_at, updated_at, subject:subjects(*)")
+        .eq("session_id", sessionId)
+        .eq("semester_id", semesterId)
+        .eq("is_chapter_complete", false)
+        .in("subject_id", subjectIds)
+        .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+        .order("sort_order", { ascending: true, nullsFirst: true })
+        .order("topic_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(150),
+      supabase
+        .from("class_notes")
+        .select("id, session_id, semester_id, branch_id, branch_ids, subject_id, title, topic_date, summary, content_markdown, unit_number, unit_name, is_chapter_complete, chapter_status, sort_order, update_note, created_at, updated_at, subject:subjects(*)")
+        .eq("session_id", sessionId)
+        .eq("semester_id", semesterId)
+        .eq("is_chapter_complete", true)
+        .in("subject_id", subjectIds)
+        .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+        .order("sort_order", { ascending: true, nullsFirst: true })
+        .order("topic_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(150),
+    ]);
+    if (dailyRes.error) {
+      throw new Error(`Failed to fetch daily class notes: ${dailyRes.error.message}`);
+    }
+    if (chapterRes.error) {
+      throw new Error(`Failed to fetch chapter class notes: ${chapterRes.error.message}`);
+    }
 
-    return attachDocuments("class_notes", (data ?? []) as ClassNote[]);
+    const combined = [
+      ...((dailyRes.data ?? []) as unknown as ClassNote[]),
+      ...((chapterRes.data ?? []) as unknown as ClassNote[]),
+    ];
+    return attachDocuments("class_notes", combined);
   },
   ["class-notes"],
   { revalidate: REVALIDATE_SECONDS, tags: ["content:class_notes"] }
@@ -315,7 +340,7 @@ const fetchAssignmentsCached = unstable_cache(
     const supabase = createPublicSupabaseClient();
     const { data, error } = await supabase
       .from("assignments")
-      .select("*, subject:subjects(*)")
+      .select("id, session_id, semester_id, branch_id, branch_ids, subject_id, title, due_at, professor_instructions, how_to_make, submission_mode, max_marks, sort_order, update_note, created_at, updated_at, subject:subjects(*)")
       .eq("session_id", sessionId)
       .eq("semester_id", semesterId)
       .in("subject_id", subjectIds)
@@ -325,7 +350,7 @@ const fetchAssignmentsCached = unstable_cache(
       .limit(150);
     if (error) throw new Error(`Failed to fetch assignments: ${error.message}`);
 
-    return attachDocuments("assignments", (data ?? []) as Assignment[]);
+    return attachDocuments("assignments", (data ?? []) as unknown as Assignment[]);
   },
   ["assignments"],
   { revalidate: REVALIDATE_SECONDS, tags: ["content:assignments"] }
@@ -346,7 +371,7 @@ const fetchSyllabusTopicsCached = unstable_cache(
     const supabase = createPublicSupabaseClient();
     const { data, error } = await supabase
       .from("syllabus_topics")
-      .select("*, subject:subjects(*)")
+      .select("id, session_id, semester_id, branch_id, branch_ids, subject_id, unit_number, unit_title, topic_title, notes, status, sort_order, update_note, created_at, updated_at, subject:subjects(*)")
       .eq("session_id", sessionId)
       .eq("semester_id", semesterId)
       .in("subject_id", subjectIds)
@@ -356,7 +381,7 @@ const fetchSyllabusTopicsCached = unstable_cache(
       .limit(500);
     if (error) throw new Error(`Failed to fetch syllabus topics: ${error.message}`);
 
-    return (data ?? []) as SyllabusTopic[];
+    return (data ?? []) as unknown as SyllabusTopic[];
   },
   ["syllabus-topics"],
   { revalidate: REVALIDATE_SECONDS, tags: ["content:syllabus_topics"] }
@@ -377,7 +402,7 @@ const fetchImportantQuestionsCached = unstable_cache(
     const supabase = createPublicSupabaseClient();
     const { data, error } = await supabase
       .from("important_questions")
-      .select("*, subject:subjects(*)")
+      .select("id, session_id, semester_id, branch_id, branch_ids, subject_id, unit_number, chapter_name, question_text, answer_hint, marks, is_professor_marked, professor_note, sort_order, update_note, created_at, updated_at, subject:subjects(*)")
       .eq("session_id", sessionId)
       .eq("semester_id", semesterId)
       .in("subject_id", subjectIds)
@@ -389,7 +414,7 @@ const fetchImportantQuestionsCached = unstable_cache(
       .limit(200);
     if (error) throw new Error(`Failed to fetch important questions: ${error.message}`);
 
-    return attachDocuments("important_questions", (data ?? []) as ImportantQuestion[]);
+    return attachDocuments("important_questions", (data ?? []) as unknown as ImportantQuestion[]);
   },
   ["important-questions"],
   { revalidate: REVALIDATE_SECONDS, tags: ["content:important_questions"] }
@@ -417,7 +442,7 @@ const fetchExamsCached = unstable_cache(
     const supabase = createPublicSupabaseClient();
     const { data, error } = await supabase
       .from("exams")
-      .select("*, subject:subjects(*)")
+      .select("id, session_id, semester_id, branch_id, branch_ids, subject_id, title, exam_type, exam_date, start_time, end_time, room, syllabus_scope, instructions, sort_order, update_note, created_at, updated_at, subject:subjects(*)")
       .eq("session_id", sessionId)
       .eq("semester_id", semesterId)
       .in("subject_id", subjectIds)
@@ -427,7 +452,7 @@ const fetchExamsCached = unstable_cache(
       .limit(100);
     if (error) throw new Error(`Failed to fetch exams: ${error.message}`);
 
-    return attachDocuments("exams", (data ?? []) as Exam[]);
+    return attachDocuments("exams", (data ?? []) as unknown as Exam[]);
   },
   ["exams"],
   { revalidate: REVALIDATE_SECONDS, tags: ["content:exams"] }
@@ -447,7 +472,7 @@ const fetchOpportunitiesCached = unstable_cache(
     const supabase = createPublicSupabaseClient();
     const { data, error } = await supabase
       .from("opportunities")
-      .select("*, branch:branches(*), semester:semesters(*)")
+      .select("id, session_id, semester_id, branch_id, branch_ids, title, opportunity_type, organizer, mode, location, prize_pool, team_size, registration_deadline, event_start_date, event_end_date, details, registration_url, external_links, sort_order, update_note, created_at, updated_at, branch:branches(*), semester:semesters(*)")
       .eq("session_id", sessionId)
       .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
       .or(`semester_id.is.null,semester_id.eq.${semesterId}`)
@@ -457,7 +482,7 @@ const fetchOpportunitiesCached = unstable_cache(
       .limit(100);
     if (error) throw new Error(`Failed to fetch opportunities: ${error.message}`);
 
-    return attachDocuments("opportunities", (data ?? []) as Opportunity[]);
+    return attachDocuments("opportunities", (data ?? []) as unknown as Opportunity[]);
   },
   ["opportunities"],
   { revalidate: REVALIDATE_SECONDS, tags: ["content:opportunities"] }
@@ -475,7 +500,7 @@ const fetchAnnouncementsCached = unstable_cache(
     const supabase = createPublicSupabaseClient();
     const { data, error } = await supabase
       .from("announcements")
-      .select("*, branch:branches(*), semester:semesters(*)")
+      .select("id, session_id, semester_id, branch_id, branch_ids, title, body, priority, is_pinned, announcement_date, expires_on, action_label, action_url, sort_order, update_note, created_at, updated_at, branch:branches(*), semester:semesters(*)")
       .eq("session_id", sessionId)
       .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
       .or(`semester_id.is.null,semester_id.eq.${semesterId}`)
@@ -486,7 +511,7 @@ const fetchAnnouncementsCached = unstable_cache(
       .limit(100);
     if (error) throw new Error(`Failed to fetch announcements: ${error.message}`);
 
-    return attachDocuments("announcements", (data ?? []) as Announcement[]);
+    return attachDocuments("announcements", (data ?? []) as unknown as Announcement[]);
   },
   ["announcements"],
   { revalidate: REVALIDATE_SECONDS, tags: ["content:announcements"] }
@@ -509,7 +534,7 @@ const fetchShellDailyCached = unstable_cache(
     const supabase = createPublicSupabaseClient();
     const { data, error } = await supabase
       .from("daily_updates")
-      .select("id, homework_text, homework_due_date, update_date, created_at, updated_at, subject:subjects(short_name)")
+      .select("id, unit_name, homework_text, homework_due_date, update_date, created_at, updated_at, subject:subjects(short_name)")
       .eq("session_id", sessionId)
       .eq("semester_id", semesterId)
       .in("subject_id", subjectIdsKey.split(","))
@@ -528,7 +553,7 @@ const fetchShellNotesCached = unstable_cache(
     const supabase = createPublicSupabaseClient();
     const { data, error } = await supabase
       .from("class_notes")
-      .select("id, title, topic_date, created_at, updated_at, subject:subjects(short_name)")
+      .select("id, title, unit_name, unit_number, topic_date, created_at, updated_at, subject:subjects(short_name)")
       .eq("session_id", sessionId)
       .eq("semester_id", semesterId)
       .in("subject_id", subjectIdsKey.split(","))
@@ -566,7 +591,7 @@ const fetchShellSyllabusCached = unstable_cache(
     const supabase = createPublicSupabaseClient();
     const { data, error } = await supabase
       .from("syllabus_topics")
-      .select("id, topic_title, unit_number, status, created_at, updated_at, subject:subjects(short_name)")
+      .select("id, topic_title, unit_number, unit_title, status, created_at, updated_at, subject:subjects(short_name)")
       .eq("session_id", sessionId)
       .eq("semester_id", semesterId)
       .in("subject_id", subjectIdsKey.split(","))
@@ -585,7 +610,7 @@ const fetchShellQuestionsCached = unstable_cache(
     const supabase = createPublicSupabaseClient();
     const { data, error } = await supabase
       .from("important_questions")
-      .select("id, question_text, marks, is_professor_marked, created_at, updated_at, subject:subjects(short_name)")
+      .select("id, question_text, chapter_name, unit_number, marks, is_professor_marked, created_at, updated_at, subject:subjects(short_name)")
       .eq("session_id", sessionId)
       .eq("semester_id", semesterId)
       .in("subject_id", subjectIdsKey.split(","))

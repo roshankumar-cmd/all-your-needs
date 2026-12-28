@@ -49,14 +49,20 @@ export function toISTDateTimeInput(dateStr: string | null | undefined): string {
   return `${get("year")}-${get("month")}-${get("day")}T${hour}:${get("minute")}`;
 }
 
-export function getTodayISO(): string {
-  return formatISODateIST(new Date());
+export function getNextDayISO(isoDate: string): string {
+  const base = new Date(`${isoDate}T00:00:00+05:30`);
+  if (Number.isNaN(base.getTime())) return getTomorrowISO();
+  base.setTime(base.getTime() + 24 * 60 * 60 * 1000);
+  return formatISODateIST(base);
 }
 
-export function getTomorrowISO(): string {
-  const now = new Date();
-  now.setTime(now.getTime() + 24 * 60 * 60 * 1000);
+export function getTodayISO(now: Date = new Date()): string {
   return formatISODateIST(now);
+}
+
+export function getTomorrowISO(now: Date = new Date()): string {
+  const next = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  return formatISODateIST(next);
 }
 
 export function formatShortDate(dateStr: string | null | undefined): string {
@@ -72,9 +78,9 @@ export function formatShortDate(dateStr: string | null | undefined): string {
   });
 }
 
-export function formatDayHeading(dateStr: string): string {
-  const today = getTodayISO();
-  const tomorrow = getTomorrowISO();
+export function formatDayHeading(dateStr: string, todayISO?: string): string {
+  const today = todayISO ?? getTodayISO();
+  const tomorrow = todayISO ? getNextDayISO(today) : getTomorrowISO();
   if (dateStr === today) return "Today";
   if (dateStr === tomorrow) return "Tomorrow";
   const safe = dateStr.length === 10 ? `${dateStr}T00:00:00+05:30` : dateStr;
@@ -94,7 +100,10 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function getDueMeta(dueAt: string | null | undefined): {
+export function getDueMeta(
+  dueAt: string | null | undefined,
+  now: Date = new Date()
+): {
   label: string;
   tone: "neutral" | "soon" | "urgent" | "closed";
   daysLeft: number | null;
@@ -104,7 +113,6 @@ export function getDueMeta(dueAt: string | null | undefined): {
   if (Number.isNaN(target.getTime())) {
     return { label: dueAt, tone: "neutral", daysLeft: null };
   }
-  const now = new Date();
   const diffMs = target.getTime() - now.getTime();
   if (diffMs < 0) {
     const overdueDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
@@ -112,8 +120,8 @@ export function getDueMeta(dueAt: string | null | undefined): {
   }
 
   const targetDateIST = formatISODateIST(target);
-  const todayISO = getTodayISO();
-  const tomorrowISO = getTomorrowISO();
+  const todayISO = getTodayISO(now);
+  const tomorrowISO = getNextDayISO(todayISO);
 
   if (targetDateIST === todayISO) {
     return { label: "Due today", tone: "urgent", daysLeft: 0 };
@@ -132,13 +140,19 @@ export function getDueMeta(dueAt: string | null | undefined): {
   return { label: `${daysLeft} days left`, tone: "neutral", daysLeft };
 }
 
-export function getExamCountdown(examDate: string): {
+export function getExamCountdown(
+  examDate: string,
+  todayISO?: string
+): {
   label: string;
   days: number;
   isPast: boolean;
 } {
   const target = new Date(`${examDate}T00:00:00+05:30`);
-  const today = new Date(`${getTodayISO()}T00:00:00+05:30`);
+  if (Number.isNaN(target.getTime())) {
+    return { label: examDate || "TBD", days: 0, isPast: false };
+  }
+  const today = new Date(`${todayISO ?? getTodayISO()}T00:00:00+05:30`);
   const diffDays = Math.round(
     (target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
   );

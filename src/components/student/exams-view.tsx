@@ -8,18 +8,22 @@ import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
 import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
 import { EXAM_TYPE_LABELS } from "@/lib/constants";
+import { useIstClock } from "@/lib/use-ist-clock";
 import { formatShortDate, getExamCountdown } from "@/lib/utils";
 import type { Exam } from "@/types/database";
 
 export function ExamsView({
   exams,
   basePath,
+  renderedAt,
 }: {
   exams: Exam[];
   basePath: string;
+  renderedAt?: string;
 }) {
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
+  const { today } = useIstClock(renderedAt);
 
   const handleFocusTarget = useCallback(
     (targetId: string) => {
@@ -59,7 +63,7 @@ export function ExamsView({
     <div className="grid gap-4">
       <DeepLinkFocus param="item" onTarget={handleFocusTarget} />
       {exams.map((exam) => {
-        const countdown = getExamCountdown(exam.exam_date);
+        const countdown = getExamCountdown(exam.exam_date, today);
         const tone = countdown.isPast
           ? "neutral"
           : countdown.days <= 3

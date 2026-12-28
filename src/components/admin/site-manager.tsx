@@ -22,6 +22,7 @@ import {
   deleteContactMessageAction,
   deleteTeamMemberAction,
   markContactMessageReadAction,
+  toggleSupportEnabledAction,
   updateSiteSettingsAction,
   updateSupportSettingsAction,
   upsertTeamMemberAction,
@@ -222,13 +223,7 @@ export function SiteManager({
     setSupportEnabled(next);
     setFeedback(null);
     startTransition(async () => {
-      const res = await updateSupportSettingsAction({
-        support_enabled: next,
-        support_account_name: supportAccountName,
-        support_upi_id: supportUpiId,
-        support_qr_path: supportQrPath,
-        support_qr_url: supportQrUrl,
-      });
+      const res = await toggleSupportEnabledAction(next);
       if (!res.ok) setSupportEnabled(!next);
       setFeedback(res);
       if (res.ok) router.refresh();

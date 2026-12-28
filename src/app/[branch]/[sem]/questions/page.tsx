@@ -17,6 +17,7 @@ export async function generateMetadata({
     sem,
     sectionTitle: "Important Questions",
     sectionDescription: "High-yield exam questions and professor-marked topics by subject.",
+    sectionSlug: "questions",
   });
 }
 

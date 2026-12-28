@@ -17,6 +17,7 @@ export async function generateMetadata({
     sem,
     sectionTitle: "Homework",
     sectionDescription: "Tomorrow's homework, upcoming tasks, and past class homework archive.",
+    sectionSlug: "homework",
   });
 }
 
@@ -30,6 +31,7 @@ export default async function HomeworkPage({
   if (!ctx) notFound();
 
   const updates = await getDailyUpdates(ctx);
+  const renderedAt = new Date().toISOString();
 
   return (
     <div className="space-y-6">
@@ -43,6 +45,7 @@ export default async function HomeworkPage({
         updates={updates}
         subjects={ctx.subjects}
         basePath={buildStudentHref(ctx.branch.code, ctx.semester.number)}
+        renderedAt={renderedAt}
       />
     </div>
   );

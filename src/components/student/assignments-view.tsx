@@ -7,6 +7,7 @@ import { AttachmentList } from "@/components/ui/pdf-preview";
 import { LocalCheck } from "@/components/ui/local-check";
 import { UpdateNote } from "@/components/ui/update-note";
 import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
+import { useIstClock } from "@/lib/use-ist-clock";
 import { formatShortDate, getDueMeta } from "@/lib/utils";
 import type { Assignment, Subject } from "@/types/database";
 
@@ -67,15 +68,18 @@ function ExpandableText({ text }: { text: string }) {
 export function AssignmentsView({
   assignments,
   subjects,
+  renderedAt,
 }: {
   assignments: Assignment[];
   subjects: Subject[];
   basePath?: string;
+  renderedAt?: string;
 }) {
   const [subjectId, setSubjectId] = useState("all");
   const [statusFilter, setStatusFilter] = useState<"active" | "all" | "closed">("all");
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
+  const { now } = useIstClock(renderedAt);
 
   const handleFocusTarget = useCallback(
     (targetId: string) => {
@@ -105,12 +109,12 @@ export function AssignmentsView({
   const filtered = useMemo(() => {
     return assignments.filter((a) => {
       if (subjectId !== "all" && a.subject_id !== subjectId) return false;
-      const meta = getDueMeta(a.due_at);
+      const meta = getDueMeta(a.due_at, now);
       if (statusFilter === "active") return meta.tone !== "closed";
       if (statusFilter === "closed") return meta.tone === "closed";
       return true;
     });
-  }, [assignments, subjectId, statusFilter]);
+  }, [assignments, subjectId, statusFilter, now]);
 
   return (
     <div className="space-y-5">
@@ -177,7 +181,7 @@ export function AssignmentsView({
       ) : (
         <div key={`${statusFilter}-${subjectId}`} className="page-enter grid min-w-0 grid-cols-1 gap-5">
           {filtered.map((a) => {
-            const due = getDueMeta(a.due_at);
+            const due = getDueMeta(a.due_at, now);
             const dueTone =
               due.tone === "urgent"
                 ? "danger"

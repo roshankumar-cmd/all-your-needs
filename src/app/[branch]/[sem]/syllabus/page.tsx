@@ -16,6 +16,7 @@ export async function generateMetadata({
     sem,
     sectionTitle: "Syllabus Tracker",
     sectionDescription: "Unit-by-unit syllabus progress across ongoing, completed, and upcoming topics.",
+    sectionSlug: "syllabus",
   });
 }
 

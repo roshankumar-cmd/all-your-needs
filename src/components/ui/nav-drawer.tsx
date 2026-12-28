@@ -29,10 +29,19 @@ export function NavDrawer({
   const sheetRef = useRef<HTMLElement>(null);
   const onCloseRef = useRef(onClose);
   const hasBeenVisibleRef = useRef(false);
+  const isOpeningRef = useRef(false);
+  const closeFallbackRef = useRef<number | null>(null);
 
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+
+  const clearCloseFallback = useCallback(() => {
+    if (closeFallbackRef.current !== null) {
+      window.clearTimeout(closeFallbackRef.current);
+      closeFallbackRef.current = null;
+    }
+  }, []);
 
   const triggerCloseScroll = useCallback(() => {
     const scroller = scrollerRef.current;
@@ -44,7 +53,14 @@ export function NavDrawer({
       return;
     }
     scroller.scrollTo({ left: sheet.offsetWidth, behavior: "auto" });
-  }, []);
+    clearCloseFallback();
+    closeFallbackRef.current = window.setTimeout(() => {
+      closeFallbackRef.current = null;
+      if (dialog.open && !isOpeningRef.current) {
+        dialog.close();
+      }
+    }, 350);
+  }, [clearCloseFallback]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -55,7 +71,13 @@ export function NavDrawer({
     let cancelled = false;
 
     const openAnimated = async () => {
-      if (dialog.open) return;
+      clearCloseFallback();
+      isOpeningRef.current = true;
+      if (dialog.open) {
+        scroller.scrollTo({ left: 0, behavior: "auto" });
+        isOpeningRef.current = false;
+        return;
+      }
       hasBeenVisibleRef.current = false;
       dialog.showModal();
       if (
@@ -73,18 +95,20 @@ export function NavDrawer({
       if (!cancelled) {
         scroller.scrollTo({ left: 0, behavior: "auto" });
       }
+      isOpeningRef.current = false;
     };
 
     if (open) {
       void openAnimated();
     } else if (dialog.open) {
+      isOpeningRef.current = false;
       triggerCloseScroll();
     }
 
     return () => {
       cancelled = true;
     };
-  }, [open, triggerCloseScroll]);
+  }, [open, triggerCloseScroll, clearCloseFallback]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -92,18 +116,18 @@ export function NavDrawer({
     const sheet = sheetRef.current;
     if (!dialog || !scroller || !sheet) return;
 
-    const visibleThreshold = 1 / Math.max(window.innerWidth, 1);
+    const visibleThreshold = 0.05;
 
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries.at(-1);
-        if (!entry) return;
+        if (!entry || isOpeningRef.current) return;
         if (entry.intersectionRatio >= visibleThreshold) {
           hasBeenVisibleRef.current = true;
         } else if (dialog.open && hasBeenVisibleRef.current) {
           hasBeenVisibleRef.current = false;
+          clearCloseFallback();
           dialog.close();
-          onCloseRef.current();
         }
       },
       { root: dialog, threshold: [visibleThreshold, 1] }
@@ -139,7 +163,9 @@ export function NavDrawer({
     };
 
     const handleDialogClose = () => {
+      clearCloseFallback();
       hasBeenVisibleRef.current = false;
+      isOpeningRef.current = false;
       onCloseRef.current();
     };
 
@@ -148,6 +174,7 @@ export function NavDrawer({
     dialog.addEventListener("close", handleDialogClose);
 
     return () => {
+      clearCloseFallback();
       observer.disconnect();
       if (!supportsTimeline) {
         scroller.removeEventListener("scroll", handleScroll);
@@ -156,7 +183,7 @@ export function NavDrawer({
       dialog.removeEventListener("click", handleBackdropClick);
       dialog.removeEventListener("close", handleDialogClose);
     };
-  }, [triggerCloseScroll]);
+  }, [triggerCloseScroll, clearCloseFallback]);
 
   return (
     <dialog ref={dialogRef} className="nav-drawer" aria-label={title}>

@@ -15,21 +15,25 @@ import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
 import { OPPORTUNITY_TYPE_LABELS } from "@/lib/constants";
+import { useIstClock } from "@/lib/use-ist-clock";
 import { formatShortDate, getDueMeta } from "@/lib/utils";
 import { isSafeHttpUrl } from "@/lib/validators/content";
 import type { Opportunity, OpportunityType } from "@/types/database";
 
 export function OpportunitiesView({
   opportunities,
+  renderedAt,
 }: {
   opportunities: Opportunity[];
   basePath?: string;
+  renderedAt?: string;
 }) {
   const [typeFilter, setTypeFilter] = useState<"all" | OpportunityType>("all");
   const [statusFilter, setStatusFilter] = useState<"open" | "all">("open");
   const [query, setQuery] = useState("");
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
+  const { now } = useIstClock(renderedAt);
 
   const handleFocusTarget = useCallback(
     (targetId: string) => {
@@ -41,7 +45,7 @@ export function OpportunitiesView({
       setQuery("");
       if (
         target.registration_deadline &&
-        getDueMeta(target.registration_deadline).tone === "closed"
+        getDueMeta(target.registration_deadline, now).tone === "closed"
       ) {
         setStatusFilter("all");
       }
@@ -57,7 +61,7 @@ export function OpportunitiesView({
         window.clearTimeout(clearTimer);
       };
     },
-    [opportunities]
+    [opportunities, now]
   );
 
   useEffect(() => () => cleanupRef.current?.(), []);
@@ -67,7 +71,7 @@ export function OpportunitiesView({
     return opportunities.filter((item) => {
       if (typeFilter !== "all" && item.opportunity_type !== typeFilter) return false;
       if (statusFilter === "open" && item.registration_deadline) {
-        if (getDueMeta(item.registration_deadline).tone === "closed") return false;
+        if (getDueMeta(item.registration_deadline, now).tone === "closed") return false;
       }
       if (
         q &&
@@ -80,7 +84,7 @@ export function OpportunitiesView({
       }
       return true;
     });
-  }, [opportunities, typeFilter, statusFilter, query]);
+  }, [opportunities, typeFilter, statusFilter, query, now]);
 
   return (
     <div className="space-y-5">
@@ -165,7 +169,7 @@ export function OpportunitiesView({
         <div key={`${typeFilter}-${statusFilter}`} className="page-enter grid gap-5">
           {filtered.map((item) => {
             const deadlineMeta = item.registration_deadline
-              ? getDueMeta(item.registration_deadline)
+              ? getDueMeta(item.registration_deadline, now)
               : null;
             const deadlineTone = !deadlineMeta
               ? "neutral"

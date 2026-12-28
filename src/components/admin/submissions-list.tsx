@@ -23,6 +23,8 @@ import type {
 
 export function SubmissionsList({
   edits,
+  totalApprovedCount,
+  totalRejectedCount,
   role,
   userId,
   branches,
@@ -31,6 +33,8 @@ export function SubmissionsList({
   subjects,
 }: {
   edits: PendingEdit[];
+  totalApprovedCount?: number;
+  totalRejectedCount?: number;
   role: AdminRole;
   userId: string;
   branches: Branch[];
@@ -55,8 +59,10 @@ export function SubmissionsList({
     );
   }
 
-  const approvedCount = edits.filter((e) => e.status === "approved").length;
-  const rejectedCount = edits.filter((e) => e.status === "rejected").length;
+  const approvedCount =
+    totalApprovedCount ?? edits.filter((e) => e.status === "approved").length;
+  const rejectedCount =
+    totalRejectedCount ?? edits.filter((e) => e.status === "rejected").length;
   const reviewedCount = approvedCount + rejectedCount;
 
   const handleBulkClear = async (mode: "approved" | "all_reviewed") => {

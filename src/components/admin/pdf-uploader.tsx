@@ -224,6 +224,7 @@ export function PdfUploader({
   };
 
   const handleRemove = async (idx: number) => {
+    if (uploading) return;
     const target = uploadedFiles[idx];
     const remaining = uploadedFiles.filter((_, i) => i !== idx);
     onChange(remaining);
@@ -330,9 +331,10 @@ export function PdfUploader({
                   )}
                   <button
                     type="button"
+                    disabled={uploading}
                     onClick={() => handleRemove(idx)}
                     aria-label={`Remove ${file.file_name}`}
-                    className="shrink-0 rounded p-1 hover:bg-[var(--surface)]"
+                    className="shrink-0 rounded p-1 hover:bg-[var(--surface)] disabled:cursor-not-allowed disabled:opacity-40"
                     style={{ color: "var(--status-danger)" }}
                   >
                     <Trash2 className="h-3.5 w-3.5" />

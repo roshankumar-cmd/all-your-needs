@@ -17,6 +17,7 @@ export async function generateMetadata({
     sem,
     sectionTitle: "Class Notes & PDFs",
     sectionDescription: "Daily lecture notes, compiled chapter PDFs, and study materials.",
+    sectionSlug: "notes",
   });
 }
 
@@ -43,6 +44,8 @@ export default async function NotesPage({
     }
   }
 
+  const renderedAt = new Date().toISOString();
+
   return (
     <div className="space-y-6">
       <div>
@@ -57,6 +60,7 @@ export default async function NotesPage({
         subjects={ctx.subjects}
         unitTitleByKey={unitTitleByKey}
         basePath={buildStudentHref(ctx.branch.code, ctx.semester.number)}
+        renderedAt={renderedAt}
       />
     </div>
   );

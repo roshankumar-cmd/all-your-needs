@@ -136,7 +136,8 @@ async function promotePendingFiles(
   files: PendingFileMeta[],
   uploadedBy: string,
   allowDirectPublic = false,
-  deferStagingCleanup = false
+  deferStagingCleanup = false,
+  promotedDocIdsOut?: string[]
 ): Promise<string[]> {
   if (!files.length) return [];
   const adminClient = createAdminSupabaseClient();
@@ -249,6 +250,10 @@ async function promotePendingFiles(
       }
     }
     throw err;
+  }
+
+  if (promotedDocIdsOut && createdDocIds.length > 0) {
+    promotedDocIdsOut.push(...createdDocIds);
   }
 
   const uniqueStagingPaths = Array.from(new Set(stagingPathsToDelete));
@@ -1099,6 +1104,7 @@ export async function approvePendingEditAction(
 
   let createdLiveId: string | null = null;
   let updatedLiveRollback: { id: string; fields: Record<string, unknown> } | null = null;
+  const promotedDocIds: string[] = [];
   let resolvedEntityType: ContentEntityType | null = null;
 
   const sameBranchScope = (a: string[] | null, b: string[] | null): boolean => {
@@ -1134,7 +1140,7 @@ export async function approvePendingEditAction(
       entityType === "syllabus_topics" &&
       trimmedSummaryNote !== null &&
       (/^(?:Quick status: )?Mark ".*" as (upcoming|ongoing|completed)$/.test(trimmedSummaryNote) ||
-        /^Bulk add \(Unit \d+\):\s/.test(trimmedSummaryNote));
+        /^(?:Bulk add \(Unit \d+\)|Unit \d+):\s/.test(trimmedSummaryNote));
     const studentUpdateNote = isInternalSyllabusQueueLabel ? null : trimmedSummaryNote;
 
     const verifyLiveTargetScope = async (targetId: string) => {
@@ -1314,7 +1320,8 @@ export async function approvePendingEditAction(
           files,
           edit.submitted_by,
           false,
-          true
+          true,
+          promotedDocIds
         );
       }
 
@@ -1409,6 +1416,12 @@ export async function approvePendingEditAction(
       }
     } else if (updatedLiveRollback && resolvedEntityType) {
       try {
+        if (promotedDocIds.length > 0) {
+          await removeLiveDocuments(promotedDocIds, {
+            entityType: resolvedEntityType,
+            entityId: updatedLiveRollback.id,
+          });
+        }
         const { error: restoreErr } = await adminClient
           .from(resolvedEntityType)
           .update(updatedLiveRollback.fields)
@@ -1700,8 +1713,33 @@ export async function createSubjectAction(input: {
     sort_order: number;
     is_active: boolean;
   }[] = [];
+  let previousSubjectMeta: {
+    code: string | null;
+    name: string;
+    short_name: string;
+    credits: number | null;
+  } | null = null;
 
   if (subjectId) {
+    const { data: prevSub, error: prevSubErr } = await supabase
+      .from("subjects")
+      .select("code, name, short_name, credits")
+      .eq("id", subjectId)
+      .maybeSingle();
+    if (prevSubErr) {
+      console.error("[createSubjectAction:snapshot]", prevSubErr);
+      return { ok: false, message: "Could not read existing subject." };
+    }
+    if (!prevSub) {
+      return { ok: false, message: "Subject not found." };
+    }
+    previousSubjectMeta = {
+      code: (prevSub.code as string | null) ?? null,
+      name: String(prevSub.name),
+      short_name: String(prevSub.short_name),
+      credits: typeof prevSub.credits === "number" ? prevSub.credits : null,
+    };
+
     const { data: updatedSubject, error: updErr } = await supabase
       .from("subjects")
       .update({
@@ -1738,6 +1776,15 @@ export async function createSubjectAction(input: {
       .select("subject_id, branch_id, semester_id, session_id, professor_name, sort_order, is_active");
     if (delOffErr) {
       console.error("[createSubjectAction:deleteOfferings]", delOffErr);
+      if (previousSubjectMeta) {
+        const { error: restoreSubErr } = await supabase
+          .from("subjects")
+          .update(previousSubjectMeta)
+          .eq("id", subjectId);
+        if (restoreSubErr) {
+          console.error("[createSubjectAction:restoreSubject]", restoreSubErr);
+        }
+      }
       return { ok: false, message: "Could not update subject branch links." };
     }
     deletedOfferingsBackup = (deletedOffs ?? []) as typeof deletedOfferingsBackup;
@@ -1789,12 +1836,23 @@ export async function createSubjectAction(input: {
       if (cleanupErr) {
         console.error("[createSubjectAction:rollbackSubject]", cleanupErr);
       }
-    } else if (deletedOfferingsBackup.length > 0) {
-      const { error: restoreErr } = await supabase
-        .from("subject_offerings")
-        .upsert(deletedOfferingsBackup, { onConflict: "subject_id,branch_id,semester_id,session_id" });
-      if (restoreErr) {
-        console.error("[createSubjectAction:restoreOfferings]", restoreErr);
+    } else {
+      if (deletedOfferingsBackup.length > 0) {
+        const { error: restoreErr } = await supabase
+          .from("subject_offerings")
+          .upsert(deletedOfferingsBackup, { onConflict: "subject_id,branch_id,semester_id,session_id" });
+        if (restoreErr) {
+          console.error("[createSubjectAction:restoreOfferings]", restoreErr);
+        }
+      }
+      if (previousSubjectMeta && subjectId) {
+        const { error: restoreSubErr } = await supabase
+          .from("subjects")
+          .update(previousSubjectMeta)
+          .eq("id", subjectId);
+        if (restoreSubErr) {
+          console.error("[createSubjectAction:restoreSubject]", restoreSubErr);
+        }
       }
     }
     return { ok: false, message: "Could not link subject to selected branches." };
@@ -2177,6 +2235,18 @@ export async function updateSubAdminFlagsAction(input: {
       return { ok: false, message: "Sub-admin account not found." };
     }
 
+    let sessionRevokeWarn = false;
+    if (!input.isActive && isServiceRoleConfigured()) {
+      const adminClient = createAdminSupabaseClient();
+      const { error: revokeErr } = await adminClient.rpc("revoke_user_sessions", {
+        p_user_id: input.userId,
+      });
+      if (revokeErr) {
+        console.error("[updateSubAdminFlagsAction:revokeSessions]", revokeErr);
+        sessionRevokeWarn = true;
+      }
+    }
+
     await writeAuditLog({
       actor_id: mainAdmin.userId,
       actor_email: mainAdmin.email,
@@ -2188,11 +2258,17 @@ export async function updateSubAdminFlagsAction(input: {
         target_name: target.full_name,
         has_all_access: input.hasAllAccess,
         is_active: input.isActive,
+        sessions_revoked: !input.isActive ? !sessionRevokeWarn : undefined,
       },
     });
 
     revalidatePath("/admin/team");
-    return { ok: true, message: "Permissions updated." };
+    return {
+      ok: true,
+      message: sessionRevokeWarn
+        ? "Account deactivated, but active refresh sessions could not be revoked automatically."
+        : "Permissions updated.",
+    };
   } catch (err) {
     unstable_rethrow(err);
     console.error("[updateSubAdminFlagsAction]", err);
@@ -3140,7 +3216,7 @@ export async function bulkCreateSyllabusTopicsAction(input: {
 
   const lines = parsed.data.topics_text
     .split(/\r?\n/)
-    .map((line) => line.replace(/^[-*•\d.)\s]+/, "").trim())
+    .map((line) => line.trim().replace(/^(?:[-*•]\s*|\d+[.)]\s+)/, "").trim())
     .filter((line) => line.length > 0);
 
   if (lines.length === 0) {
@@ -3548,31 +3624,41 @@ export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> 
   }
 
   const staleObjects: StorageObjectSummary[] = [];
+  const graceCutoffMs = Date.now() - 15 * 60 * 1000;
+  const isWithinGraceWindow = (createdAt: string | null) => {
+    if (!createdAt) return false;
+    const ts = Date.parse(createdAt);
+    return !Number.isNaN(ts) && ts > graceCutoffMs;
+  };
 
   for (const obj of pendingFiles) {
     if (!sets.activePendingPaths.has(obj.path)) {
+      const reason = sets.finishedPendingPaths.has(obj.path)
+        ? "rejected_or_approved"
+        : "unreferenced";
+      if (reason === "unreferenced" && isWithinGraceWindow(obj.created_at)) continue;
       staleObjects.push({
         bucket: "pending-docs",
         path: obj.path,
         size_bytes: obj.size_bytes,
         created_at: obj.created_at,
-        reason: sets.finishedPendingPaths.has(obj.path)
-          ? "rejected_or_approved"
-          : "unreferenced",
+        reason,
       });
     }
   }
 
   for (const obj of publicFiles) {
     if (!sets.activePublicPaths.has(obj.path)) {
+      const reason = sets.orphanedPublicPaths.has(obj.path)
+        ? "orphaned_record"
+        : "unreferenced";
+      if (reason === "unreferenced" && isWithinGraceWindow(obj.created_at)) continue;
       staleObjects.push({
         bucket: "public-docs",
         path: obj.path,
         size_bytes: obj.size_bytes,
         created_at: obj.created_at,
-        reason: sets.orphanedPublicPaths.has(obj.path)
-          ? "orphaned_record"
-          : "unreferenced",
+        reason,
       });
     }
   }

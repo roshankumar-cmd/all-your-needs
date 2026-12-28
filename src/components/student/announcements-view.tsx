@@ -7,20 +7,23 @@ import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
 import { ANNOUNCEMENT_PRIORITY_LABELS } from "@/lib/constants";
-import { formatShortDate, getTodayISO } from "@/lib/utils";
+import { useIstClock } from "@/lib/use-ist-clock";
+import { formatShortDate } from "@/lib/utils";
 import { isSafeHttpUrl } from "@/lib/validators/content";
 import type { Announcement, AnnouncementPriority } from "@/types/database";
 
 export function AnnouncementsView({
   announcements,
+  renderedAt,
 }: {
   announcements: Announcement[];
+  renderedAt?: string;
 }) {
   const [priorityFilter, setPriorityFilter] = useState<"all" | AnnouncementPriority>("all");
   const [query, setQuery] = useState("");
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
-  const today = getTodayISO();
+  const { today } = useIstClock(renderedAt);
 
   const handleFocusTarget = useCallback(
     (targetId: string) => {

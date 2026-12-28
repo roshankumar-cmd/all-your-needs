@@ -6,7 +6,8 @@ import { LocalCheck } from "@/components/ui/local-check";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
 import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
-import { formatDayHeading, formatShortDate, getTodayISO, getTomorrowISO } from "@/lib/utils";
+import { useIstClock } from "@/lib/use-ist-clock";
+import { formatDayHeading, formatShortDate } from "@/lib/utils";
 import type { DailyUpdate, Subject } from "@/types/database";
 
 type TabKey = "tomorrow" | "upcoming" | "past";
@@ -14,16 +15,17 @@ type TabKey = "tomorrow" | "upcoming" | "past";
 export function HomeworkView({
   updates,
   subjects,
+  renderedAt,
 }: {
   updates: DailyUpdate[];
   subjects: Subject[];
   basePath?: string;
+  renderedAt?: string;
 }) {
   const [tab, setTab] = useState<TabKey>("tomorrow");
   const [subjectId, setSubjectId] = useState("all");
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
-  const today = getTodayISO();
-  const tomorrow = getTomorrowISO();
+  const { today, tomorrow } = useIstClock(renderedAt);
 
   const withHomework = useMemo(
     () => updates.filter((u) => Boolean(u.homework_text && u.homework_text.trim())),
@@ -166,8 +168,8 @@ export function HomeworkView({
                     )}
                     <Badge tone={due === tomorrow ? "warn" : due === today ? "danger" : "neutral"}>
                       {due === today || due === tomorrow
-                        ? `Due ${formatDayHeading(due)} (${formatShortDate(due)})`
-                        : `Due ${formatDayHeading(due)}, ${due.slice(0, 4)}`}
+                        ? `Due ${formatDayHeading(due, today)} (${formatShortDate(due)})`
+                        : `Due ${formatDayHeading(due, today)}, ${due.slice(0, 4)}`}
                     </Badge>
                   </div>
                 </div>

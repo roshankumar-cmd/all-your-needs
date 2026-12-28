@@ -17,6 +17,7 @@ export async function generateMetadata({
     sem,
     sectionTitle: "Opportunities & Hackathons",
     sectionDescription: "Hackathons, workshops, scholarships, and registration deadlines for students.",
+    sectionSlug: "opportunities",
   });
 }
 
@@ -30,6 +31,7 @@ export default async function OpportunitiesPage({
   if (!ctx) notFound();
 
   const opportunities = await getOpportunities(ctx);
+  const renderedAt = new Date().toISOString();
 
   return (
     <div className="space-y-6">
@@ -44,6 +46,7 @@ export default async function OpportunitiesPage({
       <OpportunitiesView
         opportunities={opportunities}
         basePath={buildStudentHref(ctx.branch.code, ctx.semester.number)}
+        renderedAt={renderedAt}
       />
     </div>
   );

@@ -322,6 +322,40 @@ export async function updateSupportSettingsAction(input: {
   };
 }
 
+export async function toggleSupportEnabledAction(
+  enabled: boolean
+): Promise<{ ok: boolean; message: string }> {
+  await requireMainAdmin();
+  if (typeof enabled !== "boolean") {
+    return { ok: false, message: "Invalid toggle value." };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase.from("site_settings").upsert(
+    {
+      id: "default",
+      support_enabled: enabled,
+    },
+    { onConflict: "id" }
+  );
+
+  if (error) {
+    console.error("[toggleSupportEnabledAction]", error);
+    return { ok: false, message: "Could not update support page visibility." };
+  }
+
+  revalidateTag("site-settings");
+  revalidatePath("/", "layout");
+  revalidatePath("/support");
+  revalidatePath("/admin/site");
+  return {
+    ok: true,
+    message: enabled
+      ? "Support page is now visible on the public site."
+      : "Support page is now hidden from the public site.",
+  };
+}
+
 // ----------------------------------------------------------------------------
 // Main Admin: Create / Update / Delete Team Members
 // (Photos upload directly from browser -> public-docs/site/team/...)

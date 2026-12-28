@@ -13,12 +13,25 @@ export default async function MySubmissionsPage() {
     getCachedReferenceData(),
   ]);
 
-  const { data: edits } = await supabase
-    .from("pending_edits")
-    .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)")
-    .eq("submitted_by", admin.userId)
-    .order("updated_at", { ascending: false })
-    .limit(50);
+  const [{ data: edits }, { count: totalApprovedCount }, { count: totalRejectedCount }] =
+    await Promise.all([
+      supabase
+        .from("pending_edits")
+        .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)")
+        .eq("submitted_by", admin.userId)
+        .order("updated_at", { ascending: false })
+        .limit(50),
+      supabase
+        .from("pending_edits")
+        .select("id", { count: "exact", head: true })
+        .eq("submitted_by", admin.userId)
+        .eq("status", "approved"),
+      supabase
+        .from("pending_edits")
+        .select("id", { count: "exact", head: true })
+        .eq("submitted_by", admin.userId)
+        .eq("status", "rejected"),
+    ]);
 
   return (
     <div className="space-y-6">
@@ -30,6 +43,8 @@ export default async function MySubmissionsPage() {
       </div>
       <SubmissionsList
         edits={(edits ?? []) as PendingEdit[]}
+        totalApprovedCount={totalApprovedCount ?? undefined}
+        totalRejectedCount={totalRejectedCount ?? undefined}
         role={admin.profile.role}
         userId={admin.userId}
         branches={refData.branches}

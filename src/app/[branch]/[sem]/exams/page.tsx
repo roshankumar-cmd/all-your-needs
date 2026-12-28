@@ -17,6 +17,7 @@ export async function generateMetadata({
     sem,
     sectionTitle: "Examinations",
     sectionDescription: "Upcoming exam schedule, timings, rooms, syllabus coverage, and instructions.",
+    sectionSlug: "exams",
   });
 }
 
@@ -30,6 +31,7 @@ export default async function ExamsPage({
   if (!ctx) notFound();
 
   const exams = await getExams(ctx);
+  const renderedAt = new Date().toISOString();
 
   return (
     <div className="space-y-6">
@@ -42,6 +44,7 @@ export default async function ExamsPage({
       <ExamsView
         exams={exams}
         basePath={buildStudentHref(ctx.branch.code, ctx.semester.number)}
+        renderedAt={renderedAt}
       />
     </div>
   );

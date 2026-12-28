@@ -1091,6 +1091,19 @@ export function SyllabusManager({
           }}
           className="space-y-4"
         >
+          {feedback && feedback.tone === "danger" && (
+            <div
+              role="alert"
+              className="rounded-lg border px-3.5 py-2.5 text-xs font-medium"
+              style={{
+                backgroundColor: "var(--status-danger-bg)",
+                borderColor: "color-mix(in srgb, var(--status-danger) 30%, transparent)",
+                color: "var(--status-danger)",
+              }}
+            >
+              {feedback.text}
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="s-subject" className="mb-1 block text-xs font-medium">
@@ -1332,6 +1345,19 @@ export function SyllabusManager({
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={handleBulkSubmit} className="space-y-4">
+          {feedback && feedback.tone === "danger" && (
+            <div
+              role="alert"
+              className="rounded-lg border px-3.5 py-2.5 text-xs font-medium"
+              style={{
+                backgroundColor: "var(--status-danger-bg)",
+                borderColor: "color-mix(in srgb, var(--status-danger) 30%, transparent)",
+                color: "var(--status-danger)",
+              }}
+            >
+              {feedback.text}
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="b-subject" className="mb-1 block text-xs font-medium">

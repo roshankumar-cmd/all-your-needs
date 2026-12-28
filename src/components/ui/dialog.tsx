@@ -74,14 +74,22 @@ export function ModalDialog({
 }: ModalDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const pressedOutsideRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  const programmaticCloseRef = useRef(false);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) {
+      programmaticCloseRef.current = false;
       dialog.removeAttribute("data-closing");
       dialog.showModal();
     } else if (!open && dialog.open) {
+      programmaticCloseRef.current = true;
       void closeTopLayer(dialog);
     }
   }, [open]);
@@ -93,7 +101,11 @@ export function ModalDialog({
     const handleClose = () => {
       dialog.returnValue = "";
       dialog.removeAttribute("data-closing");
-      onClose();
+      const wasProgrammatic = programmaticCloseRef.current;
+      programmaticCloseRef.current = false;
+      if (!wasProgrammatic) {
+        onCloseRef.current();
+      }
     };
 
     const handleCancel = (e: Event) => {
@@ -104,6 +116,7 @@ export function ModalDialog({
     };
 
     const isOutside = (e: PointerEvent) => {
+      if (e.target !== dialog) return false;
       const r = dialog.getBoundingClientRect();
       return (
         e.clientX < r.left ||
@@ -129,8 +142,9 @@ export function ModalDialog({
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && dialog.open) {
+      if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented && dialog.open) {
         e.preventDefault();
+        e.stopPropagation();
         void closeTopLayer(dialog);
       }
     };
@@ -139,15 +153,15 @@ export function ModalDialog({
     dialog.addEventListener("cancel", handleCancel);
     dialog.addEventListener("pointerdown", handlePointerDown);
     dialog.addEventListener("pointerup", handlePointerUp);
-    window.addEventListener("keydown", handleKeyDown);
+    dialog.addEventListener("keydown", handleKeyDown);
     return () => {
       dialog.removeEventListener("close", handleClose);
       dialog.removeEventListener("cancel", handleCancel);
       dialog.removeEventListener("pointerdown", handlePointerDown);
       dialog.removeEventListener("pointerup", handlePointerUp);
-      window.removeEventListener("keydown", handleKeyDown);
+      dialog.removeEventListener("keydown", handleKeyDown);
     };
-  }, [onClose]);
+  }, []);
 
   const titleId = useId();
 

@@ -1,10 +1,12 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, Megaphone } from "lucide-react";
 import {
   DailyOverviewFeed,
   type AttachedNoteRef,
 } from "@/components/student/daily-overview-feed";
+import {
+  LiveOverviewDate,
+  PinnedAnnouncementBanner,
+} from "@/components/student/live-overview-helpers";
 import {
   getAnnouncements,
   getClassNotes,
@@ -12,7 +14,7 @@ import {
   getStudentContext,
 } from "@/lib/queries/student";
 import { buildStudentSectionMetadata } from "@/lib/seo";
-import { buildStudentHref, formatShortDate, getTodayISO } from "@/lib/utils";
+import { buildStudentHref } from "@/lib/utils";
 
 export const revalidate = 300;
 
@@ -46,7 +48,7 @@ export default async function StudentDashboardPage({
   ]);
 
   const basePath = buildStudentHref(ctx.branch.code, ctx.semester.number);
-  const today = getTodayISO();
+  const renderedAt = new Date().toISOString();
 
   const attachedNoteByKey: Record<string, AttachedNoteRef> = {};
   const notesByKey = new Map<string, typeof notes>();
@@ -65,10 +67,6 @@ export default async function StudentDashboardPage({
     };
   }
 
-  const pinnedAnnouncements = announcements
-    .filter((a) => (!a.expires_on || a.expires_on >= today) && (a.is_pinned || a.priority === "urgent"))
-    .slice(0, 1);
-
   return (
     <div className="space-y-6">
       {/* Header summary */}
@@ -83,9 +81,7 @@ export default async function StudentDashboardPage({
           <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
             Today&apos;s Overview
           </h1>
-          <p className="mt-1 text-sm" style={{ color: "var(--fg-muted)" }}>
-            {formatShortDate(today)} · {ctx.subjects.length} active subjects
-          </p>
+          <LiveOverviewDate renderedAt={renderedAt} subjectCount={ctx.subjects.length} />
         </div>
       </div>
 
@@ -105,42 +101,18 @@ export default async function StudentDashboardPage({
         </div>
       )}
 
-      {pinnedAnnouncements.map((notice) => (
-        <Link
-          key={notice.id}
-          href={`${basePath}/announcements`}
-          className="surface-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-[var(--surface-muted)]"
-          style={{
-            borderColor:
-              notice.priority === "urgent"
-                ? "color-mix(in srgb, var(--status-danger) 40%, var(--border))"
-                : "var(--accent-border)",
-          }}
-        >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Megaphone
-              className="h-4 w-4 shrink-0"
-              style={{
-                color: notice.priority === "urgent" ? "var(--status-danger)" : "var(--status-warn)",
-              }}
-            />
-            <span className="truncate text-sm font-medium">{notice.title}</span>
-          </div>
-          <span
-            className="inline-flex shrink-0 items-center gap-1 text-xs font-medium"
-            style={{ color: "var(--accent)" }}
-          >
-            Read notice
-            <ArrowRight className="h-3 w-3" />
-          </span>
-        </Link>
-      ))}
+      <PinnedAnnouncementBanner
+        announcements={announcements}
+        basePath={basePath}
+        renderedAt={renderedAt}
+      />
 
       <DailyOverviewFeed
         updates={daily}
         attachedNoteByKey={attachedNoteByKey}
         basePath={basePath}
         emptyBranchLabel={`${ctx.branch.short_label} Sem ${ctx.semester.number}`}
+        renderedAt={renderedAt}
       />
     </div>
   );

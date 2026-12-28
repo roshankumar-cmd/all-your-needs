@@ -16,6 +16,7 @@ export async function generateMetadata({
     sem,
     sectionTitle: "Announcements",
     sectionDescription: "Important notices, schedule changes, and circulars for your batch.",
+    sectionSlug: "announcements",
   });
 }
 
@@ -29,6 +30,7 @@ export default async function AnnouncementsPage({
   if (!ctx) notFound();
 
   const announcements = await getAnnouncements(ctx);
+  const renderedAt = new Date().toISOString();
 
   return (
     <div className="space-y-6">
@@ -38,7 +40,7 @@ export default async function AnnouncementsPage({
           Important updates, notices, schedule changes, and circulars for your batch.
         </p>
       </div>
-      <AnnouncementsView announcements={announcements} />
+      <AnnouncementsView announcements={announcements} renderedAt={renderedAt} />
     </div>
   );
 }

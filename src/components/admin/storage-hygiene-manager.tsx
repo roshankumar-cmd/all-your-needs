@@ -175,7 +175,11 @@ export function StorageHygieneManager({
           </div>
         </div>
 
-        {report.staleObjects.length === 0 ? (
+        {!report.ok ? (
+          <p className="mt-5 text-sm font-medium" role="alert" style={{ color: "var(--status-danger)" }}>
+            {report.message ?? "Storage scan failed. Click Re-scan to try again."}
+          </p>
+        ) : report.staleObjects.length === 0 ? (
           <p className="mt-5 text-sm" style={{ color: "var(--fg-muted)" }}>
             Storage is completely clean — no stale or orphan files found.
           </p>

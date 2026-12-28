@@ -1,10 +1,11 @@
 import type { MetadataRoute } from "next";
 import { getSupportEnabled } from "@/lib/queries/site";
 import { getDirectoryOverview } from "@/lib/queries/student";
+import { getSiteUrl } from "@/lib/seo";
 
 export const revalidate = 300;
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://allyourneeds.site";
+const SITE_URL = getSiteUrl();
 const FALLBACK_BRANCHES = ["cse", "it", "ece", "mech"];
 const FALLBACK_SEMESTERS = [1];
 

@@ -35,6 +35,7 @@ function NavigationProgressInner() {
   const activeRef = useRef(false);
   const stalledRef = useRef(false);
   const currentUrlRef = useRef("");
+  const pendingHrefRef = useRef<string | null>(null);
 
   const clearNavTimers = () => {
     if (popDelayRef.current !== null) {
@@ -71,6 +72,7 @@ function NavigationProgressInner() {
     if (!activeRef.current && !stalledRef.current) return;
     activeRef.current = false;
     stalledRef.current = false;
+    pendingHrefRef.current = null;
     clearNavTimers();
     setShowPill(false);
     setNavPhase("idle");
@@ -161,16 +163,23 @@ function NavigationProgressInner() {
       try {
         const dest = new URL(anchor.href, window.location.href);
         if (dest.origin !== window.location.origin) return;
-        const destKey = `${dest.pathname}${dest.search}`;
+        const normalizedSearch = new URLSearchParams(dest.search).toString();
+        const destKey = `${dest.pathname}${normalizedSearch ? `?${normalizedSearch}` : ""}`;
         if (destKey === currentUrlRef.current) return;
+        pendingHrefRef.current = dest.href;
         begin();
       } catch {
         // Ignore malformed URLs
       }
     };
 
+    const getWindowRouteKey = () => {
+      const normalized = new URLSearchParams(window.location.search).toString();
+      return `${window.location.pathname}${normalized ? `?${normalized}` : ""}`;
+    };
+
     const onPopState = () => {
-      const nextKey = `${window.location.pathname}${window.location.search}`;
+      const nextKey = getWindowRouteKey();
       // If Next.js already updated the route (or only hash/state changed), don't start a stuck loader
       if (nextKey === currentUrlRef.current) {
         finish();
@@ -182,8 +191,9 @@ function NavigationProgressInner() {
       }
       popDelayRef.current = window.setTimeout(() => {
         popDelayRef.current = null;
-        const latestKey = `${window.location.pathname}${window.location.search}`;
+        const latestKey = getWindowRouteKey();
         if (latestKey !== currentUrlRef.current) {
+          pendingHrefRef.current = window.location.href;
           begin();
         }
       }, 120);
@@ -194,7 +204,7 @@ function NavigationProgressInner() {
     const onHashChange = () => finish();
 
     window.addEventListener("ayn:nav-start", onNavStart);
-    document.addEventListener("click", onClick, false);
+    document.addEventListener("click", onClick, true);
     window.addEventListener("popstate", onPopState);
     window.addEventListener("pageshow", onPageShow);
     window.addEventListener("pagehide", onPageHide);
@@ -203,7 +213,7 @@ function NavigationProgressInner() {
     return () => {
       clearNavTimers();
       window.removeEventListener("ayn:nav-start", onNavStart);
-      document.removeEventListener("click", onClick, false);
+      document.removeEventListener("click", onClick, true);
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("pagehide", onPageHide);
@@ -347,7 +357,13 @@ function NavigationProgressInner() {
                   <span style={{ color: "var(--status-warn)" }}>Taking too long</span>
                   <button
                     type="button"
-                    onClick={() => window.location.reload()}
+                    onClick={() => {
+                      if (pendingHrefRef.current) {
+                        window.location.assign(pendingHrefRef.current);
+                      } else {
+                        window.location.reload();
+                      }
+                    }}
                     className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition-colors hover:bg-[var(--surface-muted)]"
                     style={{ color: "var(--accent)" }}
                   >

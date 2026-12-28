@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
@@ -125,6 +125,7 @@ export function ContentManager({
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
   const [notesTab, setNotesTab] = useState<"daily" | "chapters">(initialNotesTab);
+  const [isSwitchingTab, startTabTransition] = useTransition();
   const [bulkOpen, setBulkOpen] = useState(false);
   const [unitSuggestOpen, setUnitSuggestOpen] = useState(false);
 
@@ -154,9 +155,13 @@ export function ContentManager({
   }, [initialNotesTab]);
 
   const handleNotesTabChange = (nextTab: "daily" | "chapters") => {
-    setNotesTab(nextTab);
+    if (nextTab === notesTab || isSwitchingTab) return;
     if (entityType === "class_notes") {
-      router.push(`/admin/content/class_notes?tab=${nextTab}`);
+      startTabTransition(() => {
+        router.push(`/admin/content/class_notes?tab=${nextTab}`);
+      });
+    } else {
+      setNotesTab(nextTab);
     }
   };
 
@@ -164,7 +169,8 @@ export function ContentManager({
   const dailyTabCount = classNoteTabCounts?.daily ?? orderedItems.filter((e) => !e.is_chapter_complete).length;
   const chapterTabCount = classNoteTabCounts?.chapters ?? orderedItems.filter((e) => Boolean(e.is_chapter_complete)).length;
 
-  const canReorder = isMain && entityType !== "syllabus_topics" && visibleItems.length > 1;
+  const canReorder =
+    isMain && entityType !== "syllabus_topics" && !isSwitchingTab && visibleItems.length > 1;
 
   const commitReorder = async (nextItems: any[]) => {
     const previousItems = orderedItems;
@@ -536,9 +542,10 @@ export function ContentManager({
           <button
             type="button"
             role="tab"
+            disabled={isSwitchingTab}
             aria-selected={notesTab === "daily"}
             onClick={() => handleNotesTabChange("daily")}
-            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
+            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors disabled:opacity-60 sm:px-3 sm:py-1.5"
             style={{
               backgroundColor: notesTab === "daily" ? "var(--surface)" : "transparent",
               color: notesTab === "daily" ? "var(--accent)" : "var(--fg-muted)",
@@ -562,9 +569,10 @@ export function ContentManager({
           <button
             type="button"
             role="tab"
+            disabled={isSwitchingTab}
             aria-selected={notesTab === "chapters"}
             onClick={() => handleNotesTabChange("chapters")}
-            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
+            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors disabled:opacity-60 sm:px-3 sm:py-1.5"
             style={{
               backgroundColor: notesTab === "chapters" ? "var(--surface)" : "transparent",
               color: notesTab === "chapters" ? "var(--accent)" : "var(--fg-muted)",

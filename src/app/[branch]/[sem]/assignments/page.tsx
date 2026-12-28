@@ -17,6 +17,7 @@ export async function generateMetadata({
     sem,
     sectionTitle: "Assignments",
     sectionDescription: "Assignment deadlines, professor instructions, and step-by-step guides.",
+    sectionSlug: "assignments",
   });
 }
 
@@ -30,6 +31,7 @@ export default async function AssignmentsPage({
   if (!ctx) notFound();
 
   const assignments = await getAssignments(ctx);
+  const renderedAt = new Date().toISOString();
 
   return (
     <div className="space-y-6">
@@ -43,6 +45,7 @@ export default async function AssignmentsPage({
         assignments={assignments}
         subjects={ctx.subjects}
         basePath={buildStudentHref(ctx.branch.code, ctx.semester.number)}
+        renderedAt={renderedAt}
       />
     </div>
   );
