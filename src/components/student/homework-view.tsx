@@ -104,7 +104,7 @@ export function HomeworkView({
           {filtered.map((item) => {
             const due = item.homework_due_date ?? item.update_date;
             return (
-              <article key={item.id} className="surface-card p-5">
+              <article key={item.id} className="surface-card min-w-0 overflow-hidden p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge tone="accent">{item.subject?.short_name ?? "Subject"}</Badge>

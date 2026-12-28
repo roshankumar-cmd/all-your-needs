@@ -26,7 +26,7 @@ export function AttachmentList({
   const activeIsImage = isImageMimeType(activeDoc?.mime_type);
 
   return (
-    <div className="mt-3 space-y-2.5">
+    <div className="mt-3 min-w-0 space-y-2.5">
       {/* Inline image thumbnails */}
       {images.length > 0 && (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
@@ -100,14 +100,14 @@ export function AttachmentList({
 
       {/* PDF attachment chips */}
       {files.length > 0 && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex min-w-0 flex-wrap gap-2">
           {files.map((doc) => {
             const url = doc.public_url!;
             const downloadUrl = buildDownloadUrl(url, doc.file_name);
             return (
               <div
                 key={doc.id}
-                className="flex w-full min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs sm:inline-flex sm:w-auto sm:gap-2"
+                className="flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-hidden rounded-lg border px-2.5 py-1.5 text-xs sm:inline-flex sm:w-auto sm:gap-2"
                 style={{
                   backgroundColor: "var(--surface-muted)",
                   borderColor: "var(--border)",

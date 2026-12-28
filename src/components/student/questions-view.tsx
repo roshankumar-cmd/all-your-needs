@@ -104,7 +104,7 @@ export function QuestionsView({
       ) : (
         <div className="grid gap-4">
           {filtered.map((q) => (
-            <article key={q.id} className="surface-card p-5">
+            <article key={q.id} className="surface-card min-w-0 overflow-hidden p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge tone="accent">{q.subject?.short_name ?? "Subject"}</Badge>

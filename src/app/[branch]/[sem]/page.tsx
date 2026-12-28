@@ -121,10 +121,10 @@ export default async function StudentDashboardPage({
         </Link>
       ))}
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-3">
         {/* Main column: Today's Class Overview + Notes */}
-        <div className="space-y-6 lg:col-span-2">
-          <section className="space-y-3">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
+          <section className="min-w-0 space-y-3">
             <h2 className="text-base font-semibold tracking-tight">
               {isShowingFallbackDate ? "Latest Class Overviews" : "Today's Class Overview"}
             </h2>
@@ -134,13 +134,13 @@ export default async function StudentDashboardPage({
                 No class overview has been posted yet for {ctx.branch.short_label} Sem {ctx.semester.number}.
               </div>
             ) : (
-              <div className="grid gap-3">
+              <div className="grid min-w-0 gap-3">
                 {displayUpdates.map((item) => {
                   const attachedNote = findAttachedNote(item.subject_id, item.update_date);
                   const fileCount = attachedNote?.documents?.length ?? 0;
 
                   return (
-                    <article key={item.id} className="surface-card p-4 sm:p-5">
+                    <article key={item.id} className="surface-card min-w-0 overflow-hidden p-4 sm:p-5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
                           <Badge tone="accent">{item.subject?.short_name ?? "Subject"}</Badge>
@@ -189,15 +189,15 @@ export default async function StudentDashboardPage({
             )}
           </section>
 
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
+          <section className="min-w-0 space-y-3">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
                 <FileText className="h-4 w-4" style={{ color: "var(--accent)" }} />
                 {todayNotes.length > 0 ? "Today's Class Notes" : "Recent Class Notes"}
               </h2>
               <Link
                 href={`${basePath}/notes`}
-                className="inline-flex items-center gap-1 text-xs font-medium hover:underline"
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-medium hover:underline"
                 style={{ color: "var(--accent)" }}
               >
                 Browse archive <ArrowRight className="h-3 w-3" />
@@ -209,18 +209,18 @@ export default async function StudentDashboardPage({
                 No class notes uploaded yet.
               </div>
             ) : (
-              <div className="grid gap-3">
+              <div className="grid min-w-0 gap-3">
                 {displayNotes.map((note) => (
-                  <article key={note.id} className="surface-card p-4 sm:p-5">
+                  <article key={note.id} className="surface-card min-w-0 overflow-hidden p-4 sm:p-5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge tone="accent">{note.subject?.short_name ?? "Subject"}</Badge>
                       <Badge tone="neutral" className="font-mono">
                         {formatShortDate(note.topic_date)}
                       </Badge>
                     </div>
-                    <h3 className="mt-2 text-sm font-semibold">{note.title}</h3>
+                    <h3 className="mt-2 break-words text-sm font-semibold">{note.title}</h3>
                     {note.summary && (
-                      <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--fg-muted)" }}>
+                      <p className="mt-1 break-words text-xs leading-relaxed" style={{ color: "var(--fg-muted)" }}>
                         {note.summary}
                       </p>
                     )}
@@ -234,7 +234,7 @@ export default async function StudentDashboardPage({
         </div>
 
         {/* Right rail: Tomorrow's Homework + Urgent Assignments */}
-        <aside className="space-y-6">
+        <aside className="min-w-0 space-y-6">
           <section className="surface-card p-5">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold tracking-tight">Tomorrow&apos;s Homework</h2>

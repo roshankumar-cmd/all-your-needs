@@ -40,7 +40,7 @@ export function ExamsView({
               : "accent";
 
         return (
-          <article key={exam.id} className="surface-card p-5 sm:p-6">
+          <article key={exam.id} className="surface-card min-w-0 overflow-hidden p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">

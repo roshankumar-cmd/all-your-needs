@@ -107,7 +107,7 @@ export function AnnouncementsView({
             return (
               <article
                 key={item.id}
-                className="surface-card p-5 sm:p-6"
+                className="surface-card min-w-0 overflow-hidden p-5 sm:p-6"
                 style={{
                   borderColor:
                     item.priority === "urgent"
