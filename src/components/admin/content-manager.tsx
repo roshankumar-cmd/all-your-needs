@@ -2067,7 +2067,7 @@ export function ContentManager({
           {SUPPORTS_FILES[entityType] && (
             <PdfUploader
               userId={userId}
-              bucket={isMain ? "public-docs" : "pending-docs"}
+              bucket="pending-docs"
               uploadedFiles={uploadedFiles}
               onChange={setUploadedFiles}
             />

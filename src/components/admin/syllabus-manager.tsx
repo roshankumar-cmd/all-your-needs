@@ -271,13 +271,23 @@ export function SyllabusManager({
     unit_number?: number;
     unit_title?: string;
     semester_id?: string;
+    session_id?: string;
+    branch_ids?: string[] | null;
   }) => {
+    const resolvedBranches =
+      preset && "branch_ids" in preset
+        ? preset.branch_ids && preset.branch_ids.length > 0
+          ? preset.branch_ids
+          : allBranchIds
+        : selectedBranchId !== "all"
+          ? [selectedBranchId]
+          : allBranchIds;
     setBulkState({
-      session_id: currentSession?.id ?? "",
+      session_id: preset?.session_id ?? currentSession?.id ?? "",
       semester_id:
         preset?.semester_id ??
         (selectedSemesterId !== "all" ? selectedSemesterId : defaultSem?.id ?? ""),
-      branch_ids: selectedBranchId !== "all" ? [selectedBranchId] : allBranchIds,
+      branch_ids: resolvedBranches,
       subject_id:
         preset?.subject_id ??
         (selectedSubjectId !== "all" ? selectedSubjectId : subjects[0]?.id ?? ""),
@@ -679,7 +689,15 @@ export function SyllabusManager({
               }
             >();
             for (const topic of subjectTopics) {
-              const key = `${subject.id}::${topic.unit_number}::${topic.unit_title}`;
+              const normalizedBranches =
+                Array.isArray(topic.branch_ids) && topic.branch_ids.length > 0
+                  ? Array.from(new Set(topic.branch_ids)).sort()
+                  : topic.branch_id
+                    ? [topic.branch_id]
+                    : null;
+              const branchKey = normalizedBranches ? normalizedBranches.join(",") : "all";
+              const normalizedTitle = topic.unit_title.trim().toLowerCase();
+              const key = `${subject.id}::${topic.session_id}::${topic.semester_id}::${branchKey}::${topic.unit_number}::${normalizedTitle}`;
               const existing = unitMap.get(key);
               if (existing) {
                 existing.topics.push(topic);
@@ -687,15 +705,10 @@ export function SyllabusManager({
                 unitMap.set(key, {
                   key,
                   unit_number: topic.unit_number,
-                  unit_title: topic.unit_title,
+                  unit_title: topic.unit_title.trim(),
                   semester_id: topic.semester_id,
                   session_id: topic.session_id,
-                  branch_ids:
-                    Array.isArray(topic.branch_ids) && topic.branch_ids.length > 0
-                      ? topic.branch_ids
-                      : topic.branch_id
-                        ? [topic.branch_id]
-                        : null,
+                  branch_ids: normalizedBranches,
                   topics: [topic],
                 });
               }
@@ -829,6 +842,8 @@ export function SyllabusManager({
                                     unit_number: unit.unit_number,
                                     unit_title: unit.unit_title,
                                     semester_id: unit.semester_id,
+                                    session_id: unit.session_id,
+                                    branch_ids: unit.branch_ids,
                                   })
                                 }
                                 className="btn-secondary px-2.5 py-1 text-[11px]"

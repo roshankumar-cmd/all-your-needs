@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Clock, Globe, MapPin, Phone } from "lucide-react";
 import { ContactForm } from "@/components/student/contact-form";
 import {
@@ -12,6 +13,12 @@ import {
 import { getSiteSettings } from "@/lib/queries/site";
 
 export const revalidate = 300;
+
+export const metadata: Metadata = {
+  title: "Contact — All Your Needs",
+  description:
+    "Send feedback, report missing notes, or get in touch with the All Your Needs team.",
+};
 
 export default async function ContactPage() {
   const settings = await getSiteSettings();

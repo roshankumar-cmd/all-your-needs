@@ -156,7 +156,7 @@ export function SubmissionsList({
               ? "success"
               : edit.status === "rejected"
                 ? "danger"
-                : edit.status === "pending"
+                : edit.status === "pending" || edit.status === "processing"
                   ? "warn"
                   : "neutral";
           const canEdit =

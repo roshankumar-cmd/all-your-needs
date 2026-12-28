@@ -23,17 +23,22 @@ export function GlobalSearchModal({
   const [items, setItems] = useState<SearchIndexItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(0);
   const loadedKeyRef = useRef<string | null>(null);
 
   const scopeKey = `${branchCode}:sem-${semNumber}`;
 
   useEffect(() => {
     if (!open) return;
-    if (loadedKeyRef.current === scopeKey) return;
+    if (loadedKeyRef.current === scopeKey && retryToken === 0) return;
 
     const controller = new AbortController();
     setLoading(true);
     setError(null);
+    if (loadedKeyRef.current !== scopeKey) {
+      setItems([]);
+    }
 
     fetch(
       `/api/search?branch=${encodeURIComponent(branchCode)}&sem=${encodeURIComponent(`sem-${semNumber}`)}`,
@@ -46,17 +51,20 @@ export function GlobalSearchModal({
       .then((data) => {
         setItems(Array.isArray(data.items) ? data.items : []);
         loadedKeyRef.current = scopeKey;
+        setRetryToken(0);
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
         setError("Could not load search index. Try again.");
       })
       .finally(() => {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       });
 
     return () => controller.abort();
-  }, [open, branchCode, semNumber, scopeKey]);
+  }, [open, branchCode, semNumber, scopeKey, retryToken]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -70,6 +78,10 @@ export function GlobalSearchModal({
       )
       .slice(0, 20);
   }, [items, query]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query, scopeKey, open]);
 
   const handleSelect = (href: string) => {
     onClose();
@@ -104,6 +116,18 @@ export function GlobalSearchModal({
               if (e.key === "Escape") {
                 e.preventDefault();
                 onClose();
+              } else if (e.key === "ArrowDown" && results.length > 0) {
+                e.preventDefault();
+                setActiveIndex((idx) => (idx + 1) % results.length);
+              } else if (e.key === "ArrowUp" && results.length > 0) {
+                e.preventDefault();
+                setActiveIndex((idx) => (idx - 1 + results.length) % results.length);
+              } else if (e.key === "Enter" && results.length > 0) {
+                const chosen = results[activeIndex] ?? results[0];
+                if (chosen) {
+                  e.preventDefault();
+                  handleSelect(chosen.href);
+                }
               }
             }}
             placeholder="Search notes, assignments, exams, hackathons..."
@@ -115,44 +139,61 @@ export function GlobalSearchModal({
       </search>
 
       <div className="mt-4 space-y-1">
-        {loading && items.length === 0 ? (
+        {loading ? (
           <div className="flex items-center justify-center gap-2 py-8 text-sm" style={{ color: "var(--fg-muted)" }}>
             <Loader2 className="h-4 w-4 animate-spin" />
             <span>Loading semester index...</span>
           </div>
         ) : error ? (
-          <p className="py-8 text-center text-sm" style={{ color: "var(--status-danger)" }}>
-            {error}
-          </p>
+          <div className="flex flex-col items-center gap-3 py-8 text-center">
+            <p className="text-sm" role="alert" style={{ color: "var(--status-danger)" }}>
+              {error}
+            </p>
+            <button
+              type="button"
+              onClick={() => setRetryToken((t) => t + 1)}
+              className="btn-secondary text-xs"
+            >
+              Try again
+            </button>
+          </div>
         ) : results.length === 0 ? (
           <p className="py-8 text-center text-sm" style={{ color: "var(--fg-muted)" }}>
             {query ? `No matches found for “${query}”.` : "No items indexed yet."}
           </p>
         ) : (
-          results.map((item) => (
-            <button
-              key={`${item.category}-${item.id}`}
-              type="button"
-              onClick={() => handleSelect(item.href)}
-              className="flex w-full items-center justify-between gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-[var(--border)] hover:bg-[var(--surface-muted)]"
-            >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge tone={item.badge === "Prof. Marked" ? "warn" : "neutral"}>
-                    {item.category}
-                  </Badge>
-                  {item.badge && item.badge !== "Prof. Marked" && (
-                    <Badge tone="accent">{item.badge}</Badge>
-                  )}
+          results.map((item, idx) => {
+            const isHighlighted = idx === activeIndex;
+            return (
+              <button
+                key={`${item.category}-${item.id}`}
+                type="button"
+                onMouseEnter={() => setActiveIndex(idx)}
+                onClick={() => handleSelect(item.href)}
+                className="flex w-full items-center justify-between gap-3 rounded-lg border px-2.5 py-2.5 text-left transition-colors"
+                style={{
+                  borderColor: isHighlighted ? "var(--border)" : "transparent",
+                  backgroundColor: isHighlighted ? "var(--surface-muted)" : "transparent",
+                }}
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge tone={item.badge === "Prof. Marked" ? "warn" : "neutral"}>
+                      {item.category}
+                    </Badge>
+                    {item.badge && item.badge !== "Prof. Marked" && (
+                      <Badge tone="accent">{item.badge}</Badge>
+                    )}
+                  </div>
+                  <p className="mt-1 truncate text-sm font-medium">{item.title}</p>
+                  <p className="truncate text-xs" style={{ color: "var(--fg-muted)" }}>
+                    {item.subtitle}
+                  </p>
                 </div>
-                <p className="mt-1 truncate text-sm font-medium">{item.title}</p>
-                <p className="truncate text-xs" style={{ color: "var(--fg-muted)" }}>
-                  {item.subtitle}
-                </p>
-              </div>
-              <ArrowRight className="h-4 w-4 shrink-0" style={{ color: "var(--fg-muted)" }} />
-            </button>
-          ))
+                <ArrowRight className="h-4 w-4 shrink-0" style={{ color: "var(--fg-muted)" }} />
+              </button>
+            );
+          })
         )}
       </div>
     </ModalDialog>

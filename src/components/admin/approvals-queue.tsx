@@ -181,6 +181,9 @@ export function ApprovalsQueue({
                   <Badge tone={edit.action === "delete" ? "danger" : edit.action === "update" ? "warn" : "accent"}>
                     {edit.action.toUpperCase()}
                   </Badge>
+                  {edit.status === "processing" && (
+                    <Badge tone="warn">PROCESSING (RETRY AFTER 5M IF STALLED)</Badge>
+                  )}
                   <Badge tone="neutral">{ENTITY_LABELS[edit.entity_type]}</Badge>
                   {edit.subject?.short_name && (
                     <Badge tone="neutral">{edit.subject.short_name}</Badge>

@@ -382,15 +382,15 @@ export function SiteManager({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/about" target="_blank" className="btn-secondary text-xs">
+          <Link href="/about" target="_blank" rel="noopener noreferrer" className="btn-secondary text-xs">
             View About
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
-          <Link href="/contact" target="_blank" className="btn-secondary text-xs">
+          <Link href="/contact" target="_blank" rel="noopener noreferrer" className="btn-secondary text-xs">
             View Contact
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
-          <Link href="/support" target="_blank" className="btn-secondary text-xs">
+          <Link href="/support" target="_blank" rel="noopener noreferrer" className="btn-secondary text-xs">
             View Support
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>

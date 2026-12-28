@@ -7,6 +7,7 @@ import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
 import { ANNOUNCEMENT_PRIORITY_LABELS } from "@/lib/constants";
 import { formatShortDate, getTodayISO } from "@/lib/utils";
+import { isSafeHttpUrl } from "@/lib/validators/content";
 import type { Announcement, AnnouncementPriority } from "@/types/database";
 
 export function AnnouncementsView({
@@ -150,7 +151,7 @@ export function AnnouncementsView({
 
                 <AttachmentList documents={item.documents} />
 
-                {item.action_url && (
+                {item.action_url && isSafeHttpUrl(item.action_url) && (
                   <div className="mt-4 border-t pt-3.5" style={{ borderColor: "var(--border)" }}>
                     <a
                       href={item.action_url}

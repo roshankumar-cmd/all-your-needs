@@ -63,17 +63,31 @@ export function StructureManager({
 
   const startEdit = (subject: Subject) => {
     const linked = offerings.filter((o) => o.subject_id === subject.id);
+    const matchingCurrentScope = linked.filter(
+      (o) => o.semester_id === semesterId && o.session_id === sessionId
+    );
+    const primaryOffering = matchingCurrentScope[0] ?? linked[0] ?? null;
+    const targetSemesterId = primaryOffering?.semester_id ?? semesterId;
+    const targetSessionId = primaryOffering?.session_id ?? sessionId;
+    const scopedLinked = primaryOffering
+      ? linked.filter(
+          (o) =>
+            o.semester_id === targetSemesterId &&
+            o.session_id === targetSessionId
+        )
+      : [];
+
     setEditingId(subject.id);
     setCode(subject.code ?? "");
     setName(subject.name);
     setShortName(subject.short_name);
     setCredits(subject.credits !== null && subject.credits !== undefined ? String(subject.credits) : "");
-    if (linked[0]?.semester_id) setSemesterId(linked[0].semester_id);
-    if (linked[0]?.session_id) setSessionId(linked[0].session_id);
-    setProfName(linked[0]?.professor_name ?? "");
+    setSemesterId(targetSemesterId);
+    setSessionId(targetSessionId);
+    setProfName(primaryOffering?.professor_name ?? "");
     setSelectedBranches(
-      linked.length > 0
-        ? Array.from(new Set(linked.map((o) => o.branch_id)))
+      scopedLinked.length > 0
+        ? Array.from(new Set(scopedLinked.map((o) => o.branch_id)))
         : branches.map((b) => b.id)
     );
     window.scrollTo({ top: 0, behavior: "smooth" });

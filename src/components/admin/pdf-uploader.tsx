@@ -90,15 +90,15 @@ async function compressImageIfNeeded(file: File): Promise<File> {
     return file;
   }
 
+  let objectUrl: string | null = null;
   try {
-    const objectUrl = URL.createObjectURL(file);
+    objectUrl = URL.createObjectURL(file);
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
       el.onload = () => resolve(el);
       el.onerror = reject;
-      el.src = objectUrl;
+      el.src = objectUrl!;
     });
-    URL.revokeObjectURL(objectUrl);
 
     const { naturalWidth: w, naturalHeight: h } = img;
     if (!w || !h) return file;
@@ -130,6 +130,8 @@ async function compressImageIfNeeded(file: File): Promise<File> {
     return new File([blob], `${baseName}${ext}`, { type: targetMime });
   } catch {
     return file;
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
   }
 }
 
@@ -159,18 +161,19 @@ export function PdfUploader({
     setUploading(true);
     const supabase = createClient();
     const nextFiles: PendingFileMeta[] = [...uploadedFiles];
+    const errors: string[] = [];
 
     try {
       for (const rawFile of Array.from(fileList)) {
         if (!ALLOWED_SET.has(rawFile.type)) {
-          setError(
+          errors.push(
             `"${rawFile.name}" skipped — only PDF, JPG, PNG, WebP, and GIF files are allowed.`
           );
           continue;
         }
         const validSignature = await verifyMagicBytes(rawFile);
         if (!validSignature) {
-          setError(
+          errors.push(
             `"${rawFile.name}" skipped — file contents do not match its declared format.`
           );
           continue;
@@ -178,12 +181,16 @@ export function PdfUploader({
 
         const file = await compressImageIfNeeded(rawFile);
         if (file.size > MAX_PDF_BYTES) {
-          setError(`"${file.name}" exceeds the 20 MB limit.`);
+          errors.push(`"${file.name}" exceeds the 20 MB limit.`);
           continue;
         }
 
         const safeName = sanitizeFileName(file.name, file.type);
-        const path = `${userId}/${Date.now()}-${safeName}`;
+        const uniquePrefix =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const path = `${userId}/${uniquePrefix}-${safeName}`;
 
         const { error: uploadErr } = await supabase.storage
           .from(bucket)
@@ -193,7 +200,7 @@ export function PdfUploader({
           });
 
         if (uploadErr) {
-          setError(`Upload failed for "${file.name}": ${uploadErr.message}`);
+          errors.push(`Upload failed for "${file.name}": ${uploadErr.message}`);
           continue;
         }
 
@@ -205,6 +212,9 @@ export function PdfUploader({
           mime_type: file.type,
           size_bytes: file.size,
         });
+      }
+      if (errors.length > 0) {
+        setError(errors.join(" "));
       }
       onChange(nextFiles);
     } finally {

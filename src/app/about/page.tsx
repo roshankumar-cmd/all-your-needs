@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Mail } from "lucide-react";
 import {
@@ -10,6 +11,12 @@ import { getPublicTeamMembers, getSiteSettings } from "@/lib/queries/site";
 import type { TeamMember } from "@/types/database";
 
 export const revalidate = 300;
+
+export const metadata: Metadata = {
+  title: "About — All Your Needs",
+  description:
+    "Learn about All Your Needs, the academic hub built for UCET students, and meet the contributors behind it.",
+};
 
 function getInitials(name: string): string {
   return name

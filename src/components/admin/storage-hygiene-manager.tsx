@@ -58,6 +58,12 @@ export function StorageHygieneManager({
       if (res.ok) {
         const refreshed = await scanStorageHygieneAction();
         setReport(refreshed);
+        if (!refreshed.ok) {
+          setFeedback({
+            tone: "danger",
+            text: `${res.message} (Re-scan failed: ${refreshed.message ?? "unknown error"})`,
+          });
+        }
       }
     } finally {
       setCleaning(false);
@@ -71,7 +77,7 @@ export function StorageHygieneManager({
     <div className="space-y-6">
       {feedback && (
         <div
-          role="status"
+          role={feedback.tone === "danger" ? "alert" : "status"}
           className="rounded-lg border px-4 py-2.5 text-sm font-medium"
           style={{
             backgroundColor:
@@ -99,7 +105,12 @@ export function StorageHygieneManager({
           <p className="mt-0.5 font-mono text-[11px]" style={{ color: "var(--fg-muted)" }}>
             {usedPct}% of 1 GB free tier
           </p>
-          <progress value={usedPct} max={100} className="mt-3 h-2 w-full rounded-full" />
+          <progress
+            value={usedPct}
+            max={100}
+            aria-label="Supabase storage usage"
+            className="mt-3 h-2 w-full rounded-full"
+          />
         </div>
 
         <div className="surface-card p-5">

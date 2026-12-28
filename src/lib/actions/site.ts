@@ -294,13 +294,20 @@ export async function updateSupportSettingsAction(input: {
     return { ok: false, message: "Could not save support settings." };
   }
 
-  // Remove replaced or cleared QR image from storage cleanly
+  // Remove replaced or cleared QR image from storage cleanly (non-blocking)
   if (
     existing?.support_qr_path &&
     existing.support_qr_path !== fields.support_qr_path &&
     isSafeSiteMediaPath(existing.support_qr_path, "site/support/")
   ) {
-    await supabase.storage.from("public-docs").remove([existing.support_qr_path]);
+    try {
+      const { error: rmErr } = await supabase.storage
+        .from("public-docs")
+        .remove([existing.support_qr_path]);
+      if (rmErr) console.error("[updateSupportSettingsAction:cleanupQr]", rmErr);
+    } catch (rmErr) {
+      console.error("[updateSupportSettingsAction:cleanupQr]", rmErr);
+    }
   }
 
   revalidateTag("site-settings");
@@ -397,13 +404,20 @@ export async function upsertTeamMemberAction(input: {
       return { ok: false, message: "Could not update member." };
     }
 
-    // Remove replaced storage photo cleanly
+    // Remove replaced storage photo cleanly (non-blocking)
     if (
       existing?.photo_path &&
       existing.photo_path !== fields.photo_path &&
       isSafeSiteMediaPath(existing.photo_path, "site/team/")
     ) {
-      await supabase.storage.from("public-docs").remove([existing.photo_path]);
+      try {
+        const { error: rmErr } = await supabase.storage
+          .from("public-docs")
+          .remove([existing.photo_path]);
+        if (rmErr) console.error("[upsertTeamMemberAction:cleanupPhoto]", rmErr);
+      } catch (rmErr) {
+        console.error("[upsertTeamMemberAction:cleanupPhoto]", rmErr);
+      }
     }
   } else {
     const { error } = await supabase.from("team_members").insert(rowPayload);
@@ -444,7 +458,14 @@ export async function deleteTeamMemberAction(
   }
 
   if (existing?.photo_path && isSafeSiteMediaPath(existing.photo_path, "site/team/")) {
-    await supabase.storage.from("public-docs").remove([existing.photo_path]);
+    try {
+      const { error: rmErr } = await supabase.storage
+        .from("public-docs")
+        .remove([existing.photo_path]);
+      if (rmErr) console.error("[deleteTeamMemberAction:cleanupPhoto]", rmErr);
+    } catch (rmErr) {
+      console.error("[deleteTeamMemberAction:cleanupPhoto]", rmErr);
+    }
   }
 
   revalidateTag("team-members");

@@ -21,7 +21,10 @@ export function BranchPicker({
   const router = useRouter();
   const defaultBranch = branches[0]?.code ?? "cse";
   const defaultSem =
-    semesters.find((s) => s.is_default)?.number ?? semesters[0]?.number ?? 1;
+    semesters.find((s) => s.is_default && s.is_active)?.number ??
+    semesters.find((s) => s.is_active)?.number ??
+    semesters[0]?.number ??
+    1;
 
   const [selectedBranch, setSelectedBranch] = useState(defaultBranch);
   const [selectedSem, setSelectedSem] = useState(defaultSem);
@@ -32,7 +35,7 @@ export function BranchPicker({
       const raw = localStorage.getItem(LAST_PICK_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as { branch: string; sem: number };
-        if (parsed.branch) {
+        if (parsed.branch && branches.some((b) => b.code === parsed.branch)) {
           setSelectedBranch(parsed.branch);
         }
         if (parsed.sem && semesters.some((s) => s.number === parsed.sem && s.is_active)) {
@@ -42,7 +45,7 @@ export function BranchPicker({
     } catch {
       // Ignore storage errors
     }
-  }, [semesters]);
+  }, [branches, semesters]);
 
   const handleOpen = (branchCode = selectedBranch, semNum = selectedSem) => {
     try {

@@ -15,6 +15,7 @@ import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
 import { OPPORTUNITY_TYPE_LABELS } from "@/lib/constants";
 import { formatShortDate, getDueMeta } from "@/lib/utils";
+import { isSafeHttpUrl } from "@/lib/validators/content";
 import type { Opportunity, OpportunityType } from "@/types/database";
 
 export function OpportunitiesView({
@@ -233,12 +234,13 @@ export function OpportunitiesView({
 
                 <AttachmentList documents={item.documents} />
 
-                {(item.registration_url || (item.external_links && item.external_links.length > 0)) && (
+                {((item.registration_url && isSafeHttpUrl(item.registration_url)) ||
+                  (item.external_links?.some((l) => isSafeHttpUrl(l.url)) ?? false)) && (
                   <div
                     className="mt-4 flex flex-wrap items-center gap-2.5 border-t pt-4"
                     style={{ borderColor: "var(--border)" }}
                   >
-                    {item.registration_url && (
+                    {item.registration_url && isSafeHttpUrl(item.registration_url) && (
                       <a
                         href={item.registration_url}
                         target="_blank"
@@ -249,18 +251,20 @@ export function OpportunitiesView({
                         <ExternalLink className="h-3.5 w-3.5" />
                       </a>
                     )}
-                    {item.external_links?.map((link, idx) => (
-                      <a
-                        key={`${link.url}-${idx}`}
-                        href={link.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn-secondary text-xs"
-                      >
-                        {link.label}
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    ))}
+                    {item.external_links
+                      ?.filter((link) => isSafeHttpUrl(link.url))
+                      .map((link, idx) => (
+                        <a
+                          key={`${link.url}-${idx}`}
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn-secondary text-xs"
+                        >
+                          {link.label}
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      ))}
                   </div>
                 )}
               </article>

@@ -179,12 +179,12 @@ export function TeamManager({
     [scopes, scopeUser]
   );
 
-  // Default "Replace existing rule(s)" to checked when the selected sub-admin already has rules
+  // Keep "Replace existing rule(s)" opt-in (unchecked) when switching sub-admins
   useEffect(() => {
     if (!editingScope) {
-      setReplaceExisting(selectedUserScopes.length > 0);
+      setReplaceExisting(false);
     }
-  }, [scopeUser, selectedUserScopes.length, editingScope]);
+  }, [scopeUser, editingScope]);
 
   // Reset switchToScoped to true whenever switching to an All Access sub-admin
   useEffect(() => {
@@ -341,8 +341,8 @@ export function TeamManager({
         showToast(fb);
         if (res.ok) {
           resetScopeForm();
-          router.refresh();
         }
+        router.refresh();
       }
     } finally {
       setAssigningScope(false);
@@ -1205,7 +1205,7 @@ export function TeamManager({
             className="space-y-4"
           >
             <p className="text-xs leading-relaxed" style={{ color: "var(--fg-muted)" }}>
-              Set a new temporary password for this sub-admin. Their existing sessions will be signed out immediately.
+              Set a new temporary password for this sub-admin. Their active refresh sessions will be revoked.
             </p>
 
             {resetModalFeedback && <FeedbackBanner feedback={resetModalFeedback} />}

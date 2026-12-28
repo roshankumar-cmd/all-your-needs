@@ -82,6 +82,12 @@ const fetchCachedAdminBadgeCounts = unstable_cache(
         .select("id", { count: "exact", head: true })
         .eq("is_read", false),
     ]);
+    if (pendingRes.error) {
+      throw new Error(`Failed to fetch pending approvals count: ${pendingRes.error.message}`);
+    }
+    if (unreadRes.error) {
+      throw new Error(`Failed to fetch unread contacts count: ${unreadRes.error.message}`);
+    }
     return {
       pendingApprovals: pendingRes.count ?? 0,
       unreadContacts: unreadRes.count ?? 0,

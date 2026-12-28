@@ -115,6 +115,12 @@ export async function updateSession(request: NextRequest) {
           cookiesToSet.forEach(({ name, value }) =>
             request.cookies.set(name, value)
           );
+          const cookieHeader = request.cookies.toString();
+          if (cookieHeader) {
+            requestHeaders.set("cookie", cookieHeader);
+          } else {
+            requestHeaders.delete("cookie");
+          }
           supabaseResponse = NextResponse.next({
             request: { headers: requestHeaders },
           });
@@ -135,7 +141,11 @@ export async function updateSession(request: NextRequest) {
     loginUrl.pathname = "/admin/login";
     loginUrl.search = "";
     loginUrl.searchParams.set("next", fullNext);
-    return NextResponse.redirect(loginUrl);
+    const redirectResponse = NextResponse.redirect(loginUrl);
+    pendingCookies.forEach(({ name, value, options }) =>
+      redirectResponse.cookies.set(name, value, options)
+    );
+    return redirectResponse;
   }
 
   // Pass an HMAC-signed, short-lived verified user token to RSC so getCurrentAdmin()

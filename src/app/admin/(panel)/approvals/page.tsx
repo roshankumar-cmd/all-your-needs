@@ -16,7 +16,7 @@ export default async function ApprovalsPage() {
   const { data: rawEdits } = await supabase
     .from("pending_edits")
     .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)")
-    .eq("status", "pending")
+    .in("status", ["pending", "processing"])
     .order("created_at", { ascending: true })
     .limit(100);
 

@@ -62,7 +62,7 @@ export function SyllabusView({
   const statsByUnit = useMemo(() => {
     const map = new Map<string, { total: number; completed: number }>();
     for (const t of topics) {
-      const key = `${t.subject_id}::${t.unit_number}::${t.unit_title}`;
+      const key = `${t.subject_id}::${t.unit_number}::${t.unit_title.trim().toLowerCase()}`;
       const entry = map.get(key) ?? { total: 0, completed: 0 };
       entry.total += 1;
       if (t.status === "completed") entry.completed += 1;
@@ -242,10 +242,10 @@ export function SyllabusView({
 
             const units = new Map<string, { num: number; title: string; items: SyllabusTopic[] }>();
             for (const item of list) {
-              const key = `${subject.id}::${item.unit_number}::${item.unit_title}`;
+              const key = `${subject.id}::${item.unit_number}::${item.unit_title.trim().toLowerCase()}`;
               const existing = units.get(key);
               if (existing) existing.items.push(item);
-              else units.set(key, { num: item.unit_number, title: item.unit_title, items: [item] });
+              else units.set(key, { num: item.unit_number, title: item.unit_title.trim(), items: [item] });
             }
             const unitEntries = Array.from(units.entries());
 

@@ -71,12 +71,13 @@ function resolveTeamPhotoUrl(
 const fetchSiteSettingsCached = unstable_cache(
   async (): Promise<SiteSettings> => {
     const supabase = createPublicSupabaseClient();
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("site_settings")
       .select("*")
       .eq("id", "default")
       .maybeSingle();
 
+    if (error) throw new Error(`Failed to fetch site settings: ${error.message}`);
     if (!data) return DEFAULT_SITE_SETTINGS;
     const raw = data as Partial<SiteSettings>;
     const settings: SiteSettings = {
@@ -108,12 +109,13 @@ export const getSiteSettings = cache(async (): Promise<SiteSettings> => {
 const fetchSupportEnabledCached = unstable_cache(
   async (): Promise<boolean> => {
     const supabase = createPublicSupabaseClient();
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("site_settings")
       .select("support_enabled")
       .eq("id", "default")
       .maybeSingle();
 
+    if (error) throw new Error(`Failed to fetch support flag: ${error.message}`);
     if (!data || typeof data.support_enabled !== "boolean") return true;
     return data.support_enabled;
   },
@@ -129,7 +131,7 @@ export const getSupportEnabled = cache(async (): Promise<boolean> => {
 const fetchPublicTeamMembersCached = unstable_cache(
   async (): Promise<TeamMember[]> => {
     const supabase = createPublicSupabaseClient();
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("team_members")
       .select("*")
       .eq("is_visible", true)
@@ -137,6 +139,7 @@ const fetchPublicTeamMembersCached = unstable_cache(
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: true });
 
+    if (error) throw new Error(`Failed to fetch team members: ${error.message}`);
     if (!data || data.length === 0) return [];
 
     const base = process.env.NEXT_PUBLIC_SUPABASE_URL

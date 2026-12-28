@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy, QrCode, User } from "lucide-react";
 
 export function SupportCard({
@@ -13,6 +13,22 @@ export function SupportCard({
   qrUrl: string | null;
 }) {
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const markCopied = () => {
+    setCopied(true);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      setCopied(false);
+      timerRef.current = null;
+    }, 2000);
+  };
 
   const hasContent = Boolean(qrUrl || upiId);
 
@@ -20,8 +36,7 @@ export function SupportCard({
     if (!upiId) return;
     try {
       await navigator.clipboard.writeText(upiId);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      markCopied();
     } catch {
       try {
         const textarea = document.createElement("textarea");
@@ -32,8 +47,7 @@ export function SupportCard({
         textarea.select();
         document.execCommand("copy");
         document.body.removeChild(textarea);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
+        markCopied();
       } catch {
         // Ignore clipboard errors
       }

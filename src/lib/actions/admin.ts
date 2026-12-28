@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "crypto";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
@@ -139,82 +140,108 @@ async function promotePendingFiles(
   if (!files.length) return;
   const adminClient = createAdminSupabaseClient();
   const stagingPathsToDelete: string[] = [];
+  const createdDocIds: string[] = [];
+  const uploadedPublicPaths: string[] = [];
 
-  for (const rawFile of files) {
-    const file = pendingFileMetaSchema.parse(rawFile);
+  try {
+    for (const rawFile of files) {
+      const file = pendingFileMetaSchema.parse(rawFile);
 
-    if (file.bucket === "public-docs") {
-      if (!allowDirectPublic) {
-        throw new Error("Direct public bucket references are not permitted for pending submissions.");
+      if (file.bucket === "public-docs") {
+        if (!allowDirectPublic) {
+          throw new Error("Direct public bucket references are not permitted for pending submissions.");
+        }
+        if (!isOwnedStoragePath(file.storage_path, uploadedBy)) {
+          throw new Error(`Invalid file path for "${file.file_name}".`);
+        }
+        const { data: docRow, error: insertErr } = await adminClient
+          .from("documents")
+          .insert({
+            entity_type: entityType,
+            entity_id: entityId,
+            bucket: "public-docs",
+            storage_path: file.storage_path,
+            file_name: file.file_name,
+            mime_type: file.mime_type,
+            size_bytes: file.size_bytes,
+            uploaded_by: uploadedBy,
+          })
+          .select("id")
+          .single();
+        if (insertErr || !docRow) {
+          console.error("[promotePendingFiles:publicInsert]", insertErr);
+          throw new Error(`Could not attach file "${file.file_name}".`);
+        }
+        createdDocIds.push(docRow.id as string);
+        continue;
       }
+
       if (!isOwnedStoragePath(file.storage_path, uploadedBy)) {
-        throw new Error(`Invalid file path for "${file.file_name}".`);
+        throw new Error(`Invalid staging file path for "${file.file_name}".`);
       }
-      const { error: insertErr } = await adminClient.from("documents").insert({
-        entity_type: entityType,
-        entity_id: entityId,
-        bucket: "public-docs",
-        storage_path: file.storage_path,
-        file_name: file.file_name,
-        mime_type: file.mime_type,
-        size_bytes: file.size_bytes,
-        uploaded_by: uploadedBy,
-      });
-      if (insertErr) {
-        console.error("[promotePendingFiles:publicInsert]", insertErr);
-        throw new Error(`Could not attach file "${file.file_name}".`);
+
+      const rawName = file.storage_path.split("/").pop() ?? `file-${randomUUID()}`;
+      const safeFileName = rawName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || `file-${randomUUID()}`;
+      const destPath = `${entityType}/${entityId}/${randomUUID()}-${safeFileName}`;
+
+      const { data: blob, error: downloadErr } = await adminClient.storage
+        .from("pending-docs")
+        .download(file.storage_path);
+      if (downloadErr || !blob) {
+        console.error("[promotePendingFiles:download]", downloadErr);
+        throw new Error(`Could not read uploaded file "${file.file_name}".`);
       }
-      continue;
+
+      const buffer = Buffer.from(await blob.arrayBuffer());
+      const { error: uploadErr } = await adminClient.storage
+        .from("public-docs")
+        .upload(destPath, buffer, {
+          contentType: file.mime_type,
+          upsert: false,
+        });
+      if (uploadErr) {
+        console.error("[promotePendingFiles:upload]", uploadErr);
+        throw new Error(`Could not publish file "${file.file_name}".`);
+      }
+      uploadedPublicPaths.push(destPath);
+
+      const { data: docRow, error: insertErr } = await adminClient
+        .from("documents")
+        .insert({
+          entity_type: entityType,
+          entity_id: entityId,
+          bucket: "public-docs",
+          storage_path: destPath,
+          file_name: file.file_name,
+          mime_type: file.mime_type,
+          size_bytes: file.size_bytes,
+          uploaded_by: uploadedBy,
+        })
+        .select("id")
+        .single();
+
+      if (insertErr || !docRow) {
+        console.error("[promotePendingFiles:insert]", insertErr);
+        throw new Error(`Could not save attachment record for "${file.file_name}".`);
+      }
+      createdDocIds.push(docRow.id as string);
+
+      // Defer staging cleanup until every file in the batch succeeds
+      stagingPathsToDelete.push(file.storage_path);
     }
-
-    if (!isOwnedStoragePath(file.storage_path, uploadedBy)) {
-      throw new Error(`Invalid staging file path for "${file.file_name}".`);
+  } catch (err) {
+    // Roll back any documents and newly uploaded public copies from this batch
+    if (createdDocIds.length > 0) {
+      await adminClient.from("documents").delete().in("id", createdDocIds);
     }
-
-    const rawName = file.storage_path.split("/").pop() ?? `file-${Date.now()}`;
-    const safeFileName = rawName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || `file-${Date.now()}`;
-    const destPath = `${entityType}/${entityId}/${Date.now()}-${safeFileName}`;
-
-    const { data: blob, error: downloadErr } = await adminClient.storage
-      .from("pending-docs")
-      .download(file.storage_path);
-    if (downloadErr || !blob) {
-      console.error("[promotePendingFiles:download]", downloadErr);
-      throw new Error(`Could not read uploaded file "${file.file_name}".`);
+    if (uploadedPublicPaths.length > 0) {
+      for (let i = 0; i < uploadedPublicPaths.length; i += 100) {
+        await adminClient.storage
+          .from("public-docs")
+          .remove(uploadedPublicPaths.slice(i, i + 100));
+      }
     }
-
-    const buffer = Buffer.from(await blob.arrayBuffer());
-    const { error: uploadErr } = await adminClient.storage
-      .from("public-docs")
-      .upload(destPath, buffer, {
-        contentType: file.mime_type,
-        upsert: false,
-      });
-    if (uploadErr) {
-      console.error("[promotePendingFiles:upload]", uploadErr);
-      throw new Error(`Could not publish file "${file.file_name}".`);
-    }
-
-    const { error: insertErr } = await adminClient.from("documents").insert({
-      entity_type: entityType,
-      entity_id: entityId,
-      bucket: "public-docs",
-      storage_path: destPath,
-      file_name: file.file_name,
-      mime_type: file.mime_type,
-      size_bytes: file.size_bytes,
-      uploaded_by: uploadedBy,
-    });
-
-    if (insertErr) {
-      console.error("[promotePendingFiles:insert]", insertErr);
-      // Clean up newly uploaded public copy and keep staging copy intact
-      await adminClient.storage.from("public-docs").remove([destPath]);
-      throw new Error(`Could not save attachment record for "${file.file_name}".`);
-    }
-
-    // Defer staging cleanup until every file in the batch succeeds
-    stagingPathsToDelete.push(file.storage_path);
+    throw err;
   }
 
   if (stagingPathsToDelete.length > 0) {
@@ -288,7 +315,14 @@ async function fetchAllRows<T extends Record<string, unknown>>(
 
   while (true) {
     const { data, error } = await fetchPage(from, from + PAGE_SIZE - 1);
-    if (error || !data || data.length === 0) break;
+    if (error) {
+      const message =
+        typeof error === "object" && error !== null && "message" in error
+          ? String((error as { message: unknown }).message)
+          : String(error);
+      throw new Error(`Database query failed during pagination: ${message}`);
+    }
+    if (!data || data.length === 0) break;
     all.push(...data);
     if (data.length < PAGE_SIZE) break;
     from += PAGE_SIZE;
@@ -297,11 +331,18 @@ async function fetchAllRows<T extends Record<string, unknown>>(
   return all;
 }
 
-async function cleanupCascadeDocuments(
+interface CascadeCleanupTargets {
+  docIds: string[];
+  pendingPaths: string[];
+}
+
+async function collectCascadeCleanupTargets(
   scopeColumn: "session_id" | "subject_id",
   scopeId: string
-): Promise<number> {
-  if (!isServiceRoleConfigured() || !isValidUuid(scopeId)) return 0;
+): Promise<CascadeCleanupTargets> {
+  if (!isServiceRoleConfigured() || !isValidUuid(scopeId)) {
+    return { docIds: [], pendingPaths: [] };
+  }
   const adminClient = createAdminSupabaseClient();
 
   const tables: ContentEntityType[] =
@@ -316,9 +357,7 @@ async function cleanupCascadeDocuments(
           "exams",
         ];
 
-  let removedCount = 0;
-
-  // 1. Delete live documents & public-docs files linked to child content rows (paginated)
+  // 1. Collect live documents linked to child content rows (paginated)
   const docIdSet = new Set<string>();
   const rowsByTable = await Promise.all(
     tables.map(async (table) => {
@@ -338,23 +377,21 @@ async function cleanupCascadeDocuments(
     if (ids.length === 0) continue;
     for (let i = 0; i < ids.length; i += 200) {
       const chunk = ids.slice(i, i + 200);
-      const { data: docs } = await adminClient
+      const { data: docs, error: docsErr } = await adminClient
         .from("documents")
         .select("id")
         .eq("entity_type", table)
         .in("entity_id", chunk);
+      if (docsErr) {
+        throw new Error(`Could not inspect linked documents for ${table}: ${docsErr.message}`);
+      }
       for (const d of docs ?? []) {
         docIdSet.add(d.id as string);
       }
     }
   }
 
-  if (docIdSet.size > 0) {
-    await removeLiveDocuments(Array.from(docIdSet));
-    removedCount += docIdSet.size;
-  }
-
-  // 2. Delete pending-docs staging files referenced by pending_edits in this scope (paginated)
+  // 2. Collect pending-docs staging files referenced by pending_edits in this scope (paginated)
   const edits = await fetchAllRows<{ pending_files: unknown }>((from, to) =>
     adminClient
       .from("pending_edits")
@@ -364,7 +401,7 @@ async function cleanupCascadeDocuments(
       .range(from, to)
   );
 
-  const pendingPaths: string[] = [];
+  const pendingPathSet = new Set<string>();
   for (const edit of edits) {
     const files = Array.isArray(edit.pending_files)
       ? (edit.pending_files as PendingFileMeta[])
@@ -375,15 +412,34 @@ async function cleanupCascadeDocuments(
         typeof f.storage_path === "string" &&
         isSafeStoragePath(f.storage_path)
       ) {
-        pendingPaths.push(f.storage_path);
+        pendingPathSet.add(f.storage_path);
       }
     }
   }
-  if (pendingPaths.length > 0) {
-    for (let i = 0; i < pendingPaths.length; i += 100) {
-      await adminClient.storage.from("pending-docs").remove(pendingPaths.slice(i, i + 100));
+
+  return {
+    docIds: Array.from(docIdSet),
+    pendingPaths: Array.from(pendingPathSet),
+  };
+}
+
+async function executeCascadeCleanup(targets: CascadeCleanupTargets): Promise<number> {
+  if (!isServiceRoleConfigured()) return 0;
+  const adminClient = createAdminSupabaseClient();
+  let removedCount = 0;
+
+  if (targets.docIds.length > 0) {
+    await removeLiveDocuments(targets.docIds);
+    removedCount += targets.docIds.length;
+  }
+
+  if (targets.pendingPaths.length > 0) {
+    for (let i = 0; i < targets.pendingPaths.length; i += 100) {
+      await adminClient.storage
+        .from("pending-docs")
+        .remove(targets.pendingPaths.slice(i, i + 100));
     }
-    removedCount += pendingPaths.length;
+    removedCount += targets.pendingPaths.length;
   }
 
   return removedCount;
@@ -587,13 +643,6 @@ export async function saveContentAction(input: {
         liveId = data.id;
       }
 
-      if (removedIds.length > 0 && liveId && isServiceRoleConfigured()) {
-        await removeLiveDocuments(removedIds, {
-          entityType: input.entityType,
-          entityId: liveId,
-        });
-      }
-
       if (validFiles.length > 0 && liveId) {
         if (isServiceRoleConfigured()) {
           await promotePendingFiles(input.entityType, liveId, validFiles, admin.userId, true);
@@ -618,6 +667,13 @@ export async function saveContentAction(input: {
             }
           }
         }
+      }
+
+      if (removedIds.length > 0 && liveId && isServiceRoleConfigured()) {
+        await removeLiveDocuments(removedIds, {
+          entityType: input.entityType,
+          entityId: liveId,
+        });
       }
 
       if (input.pendingEditId) {
@@ -800,13 +856,6 @@ export async function deleteOrRequestDeleteAction(input: {
       .eq("entity_type", input.entityType)
       .eq("entity_id", input.targetId);
 
-    if (docs && docs.length > 0 && isServiceRoleConfigured()) {
-      await removeLiveDocuments(
-        docs.map((d) => d.id),
-        { entityType: input.entityType, entityId: input.targetId }
-      );
-    }
-
     const { error } = await supabase
       .from(input.entityType)
       .delete()
@@ -814,6 +863,17 @@ export async function deleteOrRequestDeleteAction(input: {
     if (error) {
       console.error("[deleteOrRequestDeleteAction:delete]", error);
       return { ok: false, message: "Could not delete item." };
+    }
+
+    if (docs && docs.length > 0 && isServiceRoleConfigured()) {
+      try {
+        await removeLiveDocuments(
+          docs.map((d) => d.id),
+          { entityType: input.entityType, entityId: input.targetId }
+        );
+      } catch (cleanupErr) {
+        console.error("[deleteOrRequestDeleteAction:cleanupDocs]", cleanupErr);
+      }
     }
 
     await writeAuditLog({
@@ -875,14 +935,29 @@ export async function approvePendingEditAction(
 
   const adminClient = createAdminSupabaseClient();
 
-  // Atomically claim the pending submission so concurrent approvals cannot race
-  const { data: edit, error: claimErr } = await adminClient
+  // Atomically claim the pending submission so concurrent approvals cannot race.
+  // Also allow reclaiming a stale 'processing' row (>5 min old) left by a prior crash.
+  let { data: edit, error: claimErr } = await adminClient
     .from("pending_edits")
     .update({ status: "processing" })
     .eq("id", pendingEditId)
     .eq("status", "pending")
     .select("*")
     .maybeSingle();
+
+  if (!claimErr && !edit) {
+    const staleCutoffIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const reclaimRes = await adminClient
+      .from("pending_edits")
+      .update({ status: "processing" })
+      .eq("id", pendingEditId)
+      .eq("status", "processing")
+      .lt("updated_at", staleCutoffIso)
+      .select("*")
+      .maybeSingle();
+    edit = reclaimRes.data;
+    claimErr = reclaimRes.error;
+  }
 
   if (claimErr) {
     console.error("[approvePendingEditAction:claim]", claimErr);
@@ -894,6 +969,13 @@ export async function approvePendingEditAction(
 
   let createdLiveId: string | null = null;
   let resolvedEntityType: ContentEntityType | null = null;
+
+  const sameBranchScope = (a: string[] | null, b: string[] | null): boolean => {
+    const normA = a && a.length > 0 ? Array.from(new Set(a)).sort() : [];
+    const normB = b && b.length > 0 ? Array.from(new Set(b)).sort() : [];
+    if (normA.length !== normB.length) return false;
+    return normA.every((val, idx) => val === normB[idx]);
+  };
 
   try {
     const entityType = edit.entity_type as ContentEntityType;
@@ -907,29 +989,109 @@ export async function approvePendingEditAction(
       throw new Error("Invalid target identifier on submission.");
     }
 
+    const isSubjectScoped =
+      entityType !== "opportunities" && entityType !== "announcements";
+    const editBranchIds = normalizeScopeBranchIds({
+      branch_ids: edit.branch_ids,
+      branch_id: edit.branch_id,
+    });
+    const trimmedSummaryNote =
+      typeof edit.summary_note === "string" && edit.summary_note.trim()
+        ? edit.summary_note.trim()
+        : null;
+
+    const verifyLiveTargetScope = async (targetId: string) => {
+      const scopeCols = isSubjectScoped
+        ? "id, session_id, semester_id, branch_id, branch_ids, subject_id"
+        : "id, session_id, semester_id, branch_id, branch_ids";
+      const { data: liveRow, error: liveErr } = await adminClient
+        .from(entityType)
+        .select(scopeCols)
+        .eq("id", targetId)
+        .maybeSingle();
+      if (liveErr) {
+        console.error("[approvePendingEditAction:verifyTarget]", liveErr);
+        throw new Error("Could not verify target record scope.");
+      }
+      if (!liveRow) return null;
+      const rec = liveRow as unknown as {
+        session_id: string;
+        semester_id?: string | null;
+        branch_id?: string | null;
+        branch_ids?: string[] | null;
+        subject_id?: string | null;
+      };
+      const liveBranchIds = normalizeScopeBranchIds(rec);
+      if (
+        rec.session_id !== edit.session_id ||
+        (rec.semester_id ?? null) !== (edit.semester_id ?? null) ||
+        (isSubjectScoped && (rec.subject_id ?? null) !== (edit.subject_id ?? null)) ||
+        !sameBranchScope(liveBranchIds, editBranchIds)
+      ) {
+        throw new Error("Submission target scope does not match the live record.");
+      }
+      return rec;
+    };
+
+    const buildValidatedPayload = (): Record<string, unknown> => {
+      const parsed = validatePayloadByType(
+        entityType,
+        edit.payload as Record<string, unknown>
+      ) as Record<string, unknown>;
+      const payloadBranchIds = normalizeScopeBranchIds({
+        branch_ids: parsed.branch_ids,
+        branch_id: (parsed.branch_id as string | null | undefined) ?? null,
+      });
+      const payloadSessionId = (parsed.session_id as string | null | undefined) ?? null;
+      const payloadSemesterId = (parsed.semester_id as string | null | undefined) ?? null;
+      const payloadSubjectId = (parsed.subject_id as string | null | undefined) ?? null;
+
+      if (
+        payloadSessionId !== edit.session_id ||
+        payloadSemesterId !== (edit.semester_id ?? null) ||
+        (isSubjectScoped && payloadSubjectId !== (edit.subject_id ?? null)) ||
+        !sameBranchScope(payloadBranchIds, editBranchIds)
+      ) {
+        throw new Error("Submission payload scope does not match the validated queue scope.");
+      }
+
+      return {
+        ...parsed,
+        branch_id: editBranchIds && editBranchIds.length > 0 ? editBranchIds[0] : null,
+        branch_ids: editBranchIds,
+      };
+    };
+
     if (edit.action === "delete" && liveId) {
+      await verifyLiveTargetScope(liveId);
       const { data: docs } = await adminClient
         .from("documents")
         .select("id")
         .eq("entity_type", entityType)
         .eq("entity_id", liveId);
-      if (docs && docs.length > 0) {
-        await removeLiveDocuments(
-          docs.map((d) => d.id),
-          { entityType, entityId: liveId }
-        );
-      }
       const { error } = await adminClient.from(entityType).delete().eq("id", liveId);
       if (error) {
         console.error("[approvePendingEditAction:delete]", error);
         throw new Error("Could not delete target item.");
       }
+      if (docs && docs.length > 0) {
+        try {
+          await removeLiveDocuments(
+            docs.map((d) => d.id),
+            { entityType, entityId: liveId }
+          );
+        } catch (cleanupErr) {
+          console.error("[approvePendingEditAction:cleanupDeleteDocs]", cleanupErr);
+        }
+      }
     } else if (edit.action === "update" && liveId) {
-      const parsed = validatePayloadByType(entityType, edit.payload as Record<string, unknown>);
+      await verifyLiveTargetScope(liveId);
+      const normalizedPayload = buildValidatedPayload();
       const { data: updated, error } = await adminClient
         .from(entityType)
         .update({
-          ...(parsed as Record<string, unknown>),
+          ...normalizedPayload,
+          update_note: trimmedSummaryNote,
           approved_by: admin.userId,
         })
         .eq("id", liveId)
@@ -944,7 +1106,8 @@ export async function approvePendingEditAction(
         const { data: inserted, error: insertErr } = await adminClient
           .from(entityType)
           .insert({
-            ...(parsed as Record<string, unknown>),
+            ...normalizedPayload,
+            update_note: trimmedSummaryNote,
             published_by: edit.submitted_by,
             approved_by: admin.userId,
           })
@@ -958,11 +1121,12 @@ export async function approvePendingEditAction(
         createdLiveId = inserted.id;
       }
     } else if (edit.action === "create") {
-      const parsed = validatePayloadByType(entityType, edit.payload as Record<string, unknown>);
+      const normalizedPayload = buildValidatedPayload();
       const { data: inserted, error } = await adminClient
         .from(entityType)
         .insert({
-          ...(parsed as Record<string, unknown>),
+          ...normalizedPayload,
+          update_note: trimmedSummaryNote,
           published_by: edit.submitted_by,
           approved_by: admin.userId,
         })
@@ -977,34 +1141,51 @@ export async function approvePendingEditAction(
     }
 
     if (edit.action !== "delete" && liveId) {
-      const removedIds = Array.isArray(edit.removed_document_ids)
-        ? (edit.removed_document_ids as string[])
-        : [];
-      if (removedIds.length > 0) {
-        await removeLiveDocuments(removedIds, { entityType, entityId: liveId });
-      }
-
       const files = Array.isArray(edit.pending_files)
         ? (edit.pending_files as PendingFileMeta[])
         : [];
       if (files.length > 0) {
         await promotePendingFiles(entityType, liveId, files, edit.submitted_by, false);
       }
+
+      const removedIds = Array.isArray(edit.removed_document_ids)
+        ? (edit.removed_document_ids as string[])
+        : [];
+      if (removedIds.length > 0) {
+        await removeLiveDocuments(removedIds, { entityType, entityId: liveId });
+      }
     }
 
-    const { error: finalErr } = await adminClient
+    const finalizePayload = {
+      status: "approved",
+      reviewed_by: admin.userId,
+      reviewed_at: new Date().toISOString(),
+      review_note: reviewNote?.trim() || null,
+    };
+    let { error: finalErr } = await adminClient
       .from("pending_edits")
-      .update({
-        status: "approved",
-        reviewed_by: admin.userId,
-        reviewed_at: new Date().toISOString(),
-        review_note: reviewNote?.trim() || null,
-      })
+      .update(finalizePayload)
       .eq("id", pendingEditId)
       .eq("status", "processing");
 
     if (finalErr) {
+      // Retry once in case of transient DB error before surfacing failure
+      const retryRes = await adminClient
+        .from("pending_edits")
+        .update(finalizePayload)
+        .eq("id", pendingEditId)
+        .eq("status", "processing");
+      finalErr = retryRes.error;
+    }
+
+    if (finalErr) {
       console.error("[approvePendingEditAction:finalize]", finalErr);
+      revalidateContentEntity(entityType);
+      return {
+        ok: false,
+        message:
+          "Content was published, but updating the approval queue status failed. Please refresh and verify before retrying.",
+      };
     }
 
     await writeAuditLog({
@@ -1045,11 +1226,14 @@ export async function approvePendingEditAction(
       }
     }
     // Release claim back to pending on failure
-    await adminClient
+    const { error: resetErr } = await adminClient
       .from("pending_edits")
       .update({ status: "pending" })
       .eq("id", pendingEditId)
       .eq("status", "processing");
+    if (resetErr) {
+      console.error("[approvePendingEditAction:resetPending]", resetErr);
+    }
     console.error("[approvePendingEditAction]", err);
     return {
       ok: false,
@@ -1112,36 +1296,29 @@ export async function deleteDraftAction(
   }
 
   const supabase = await createServerSupabaseClient();
-  const { data: existing } = await supabase
+  const { data: deleted, error } = await supabase
     .from("pending_edits")
-    .select("status, pending_files")
+    .delete()
     .eq("id", pendingEditId)
     .eq("submitted_by", admin.userId)
     .in("status", ["draft", "approved", "rejected"])
+    .select("status, pending_files")
     .maybeSingle();
 
-  if (!existing) {
+  if (error) {
+    console.error("[deleteDraftAction]", error);
+    return { ok: false, message: "Could not delete draft." };
+  }
+  if (!deleted) {
     return {
       ok: false,
       message: "Only your drafts and reviewed (approved or rejected) submissions can be deleted.",
     };
   }
 
-  const { error } = await supabase
-    .from("pending_edits")
-    .delete()
-    .eq("id", pendingEditId)
-    .eq("submitted_by", admin.userId)
-    .in("status", ["draft", "approved", "rejected"]);
-
-  if (error) {
-    console.error("[deleteDraftAction]", error);
-    return { ok: false, message: "Could not delete draft." };
-  }
-
   // Clean up any leftover staging files owned by this admin in pending-docs
-  const pendingFiles = Array.isArray(existing.pending_files)
-    ? (existing.pending_files as PendingFileMeta[])
+  const pendingFiles = Array.isArray(deleted.pending_files)
+    ? (deleted.pending_files as PendingFileMeta[])
     : [];
   const stagingPaths = pendingFiles
     .filter(
@@ -1161,7 +1338,7 @@ export async function deleteDraftAction(
   return {
     ok: true,
     message:
-      existing.status === "draft"
+      deleted.status === "draft"
         ? "Draft deleted."
         : "Submission removed from your history.",
   };
@@ -1174,33 +1351,23 @@ export async function clearReviewedSubmissionsAction(
   const supabase = await createServerSupabaseClient();
   const statuses = mode === "approved" ? ["approved"] : ["approved", "rejected"];
 
-  const { data: rows, error: fetchError } = await supabase
-    .from("pending_edits")
-    .select("id, pending_files")
-    .eq("submitted_by", admin.userId)
-    .in("status", statuses);
-
-  if (fetchError) {
-    console.error("[clearReviewedSubmissionsAction:fetch]", fetchError);
-    return { ok: false, message: "Could not load submissions." };
-  }
-  if (!rows || rows.length === 0) {
-    return { ok: true, message: "Nothing to clear." };
-  }
-
-  const { error } = await supabase
+  const { data: deletedRows, error } = await supabase
     .from("pending_edits")
     .delete()
     .eq("submitted_by", admin.userId)
-    .in("status", statuses);
+    .in("status", statuses)
+    .select("id, pending_files");
 
   if (error) {
     console.error("[clearReviewedSubmissionsAction:delete]", error);
     return { ok: false, message: "Could not clear submissions." };
   }
+  if (!deletedRows || deletedRows.length === 0) {
+    return { ok: true, message: "Nothing to clear." };
+  }
 
   const stagingPaths: string[] = [];
-  for (const row of rows) {
+  for (const row of deletedRows) {
     const files = Array.isArray(row.pending_files)
       ? (row.pending_files as PendingFileMeta[])
       : [];
@@ -1225,7 +1392,7 @@ export async function clearReviewedSubmissionsAction(
   revalidatePath("/admin", "layout");
   return {
     ok: true,
-    message: `Cleared ${rows.length} ${mode === "approved" ? "approved" : "reviewed"} submission${rows.length === 1 ? "" : "s"}.`,
+    message: `Cleared ${deletedRows.length} ${mode === "approved" ? "approved" : "reviewed"} submission${deletedRows.length === 1 ? "" : "s"}.`,
   };
 }
 
@@ -1334,13 +1501,17 @@ export async function createSubjectAction(input: {
       return { ok: false, message: "Could not update subject." };
     }
 
-    await supabase
+    const { error: delOffErr } = await supabase
       .from("subject_offerings")
       .delete()
       .eq("subject_id", subjectId)
       .eq("semester_id", parsed.data.semesterId)
       .eq("session_id", parsed.data.sessionId)
       .not("branch_id", "in", `(${parsed.data.branchIds.join(",")})`);
+    if (delOffErr) {
+      console.error("[createSubjectAction:deleteOfferings]", delOffErr);
+      return { ok: false, message: "Could not update subject branch links." };
+    }
   } else {
     const { data: inserted, error: insErr } = await supabase
       .from("subjects")
@@ -1524,15 +1695,37 @@ export async function deleteSessionAction(
     };
   }
 
-  const removedFiles = await cleanupCascadeDocuments("session_id", sessionId);
+  let cascadeTargets: CascadeCleanupTargets;
+  try {
+    cascadeTargets = await collectCascadeCleanupTargets("session_id", sessionId);
+  } catch (collectErr) {
+    console.error("[deleteSessionAction:collectCleanup]", collectErr);
+    return { ok: false, message: "Could not inspect linked files before deleting session." };
+  }
 
-  const { error } = await supabase
+  const { data: deletedSession, error } = await supabase
     .from("academic_sessions")
     .delete()
-    .eq("id", sessionId);
+    .eq("id", sessionId)
+    .eq("is_current", false)
+    .select("id")
+    .maybeSingle();
   if (error) {
     console.error("[deleteSessionAction:delete]", error);
     return { ok: false, message: "Could not delete session." };
+  }
+  if (!deletedSession) {
+    return {
+      ok: false,
+      message: "Session could not be deleted (it may have been marked Current or already removed).",
+    };
+  }
+
+  let removedFiles = 0;
+  try {
+    removedFiles = await executeCascadeCleanup(cascadeTargets);
+  } catch (cleanupErr) {
+    console.error("[deleteSessionAction:cleanup]", cleanupErr);
   }
 
   const actualLabel = target.label || label;
@@ -1565,12 +1758,25 @@ export async function deleteSubjectAction(
   }
   const supabase = await createServerSupabaseClient();
 
-  const removedFiles = await cleanupCascadeDocuments("subject_id", subjectId);
+  let cascadeTargets: CascadeCleanupTargets;
+  try {
+    cascadeTargets = await collectCascadeCleanupTargets("subject_id", subjectId);
+  } catch (collectErr) {
+    console.error("[deleteSubjectAction:collectCleanup]", collectErr);
+    return { ok: false, message: "Could not inspect linked files before deleting subject." };
+  }
 
   const { error } = await supabase.from("subjects").delete().eq("id", subjectId);
   if (error) {
     console.error("[deleteSubjectAction]", error);
     return { ok: false, message: "Could not delete subject." };
+  }
+
+  let removedFiles = 0;
+  try {
+    removedFiles = await executeCascadeCleanup(cascadeTargets);
+  } catch (cleanupErr) {
+    console.error("[deleteSubjectAction:cleanup]", cleanupErr);
   }
 
   await writeAuditLog({
@@ -1844,20 +2050,6 @@ export async function addAdminScopeAction(input: {
       }
     }
 
-    let switchedToScoped = false;
-    if (target.has_all_access && data.switchToScoped) {
-      const { error: flagErr } = await supabase
-        .from("admin_profiles")
-        .update({ has_all_access: false })
-        .eq("user_id", data.userId)
-        .eq("role", "sub_admin");
-      if (flagErr) {
-        console.error("[addAdminScopeAction:switchToScoped]", flagErr);
-        return { ok: false, message: "Could not switch sub-admin to Scoped Access." };
-      }
-      switchedToScoped = true;
-    }
-
     const permFields = {
       can_manage_daily: data.can_manage_daily,
       can_manage_notes: data.can_manage_notes,
@@ -1870,98 +2062,177 @@ export async function addAdminScopeAction(input: {
     };
 
     const targetBranches: (string | null)[] = normalizedBranchIds ?? [null];
+    const shouldSwitchToScoped = Boolean(target.has_all_access && data.switchToScoped);
+    let switchedToScoped = false;
     let insertedCount = 0;
     let updatedCount = 0;
 
-    if (data.replaceExisting) {
-      const { error: delErr } = await supabase
-        .from("admin_scopes")
-        .delete()
-        .eq("user_id", data.userId);
-      if (delErr) {
-        console.error("[addAdminScopeAction:replaceDelete]", delErr);
-        return { ok: false, message: "Could not replace existing scope rules." };
-      }
+    // Prefer atomic DB RPC when migration 026 is applied; fall back to compensating rollback otherwise.
+    const rpcRows = targetBranches.map((branchId) => ({
+      branch_id: branchId,
+      semester_id: data.semesterId,
+      subject_id: data.subjectId,
+      ...permFields,
+    }));
+    const { data: rpcResult, error: rpcErr } = await supabase.rpc("replace_admin_scopes", {
+      p_user_id: data.userId,
+      p_switch_to_scoped: shouldSwitchToScoped,
+      p_replace_existing: Boolean(data.replaceExisting),
+      p_scopes: rpcRows,
+    });
 
-      const rowsToInsert = targetBranches.map((branchId) => ({
-        user_id: data.userId,
-        branch_id: branchId,
-        semester_id: data.semesterId,
-        subject_id: data.subjectId,
-        ...permFields,
-      }));
-      const { error: insErr } = await supabase.from("admin_scopes").insert(rowsToInsert);
-      if (insErr) {
-        console.error("[addAdminScopeAction:replaceInsert]", insErr);
+    if (!rpcErr && rpcResult) {
+      const summary = rpcResult as { inserted?: number; updated?: number; switched?: boolean };
+      insertedCount = Number(summary.inserted ?? 0);
+      updatedCount = Number(summary.updated ?? 0);
+      switchedToScoped = Boolean(summary.switched ?? shouldSwitchToScoped);
+    } else {
+      const rpcMissing =
+        rpcErr?.code === "42883" ||
+        rpcErr?.code === "PGRST202" ||
+        rpcErr?.message?.includes("replace_admin_scopes");
+      if (rpcErr && !rpcMissing) {
+        console.error("[addAdminScopeAction:rpc]", rpcErr);
         return { ok: false, message: "Could not assign scope rule." };
       }
-      insertedCount = rowsToInsert.length;
-    } else {
-      const { data: existingScopes, error: existingErr } = await supabase
+
+      const { data: priorScopes, error: snapshotErr } = await supabase
         .from("admin_scopes")
-        .select("id, branch_id, semester_id, subject_id")
+        .select(
+          "id, user_id, branch_id, semester_id, subject_id, can_manage_daily, can_manage_notes, can_manage_assignments, can_manage_syllabus, can_manage_questions, can_manage_exams, can_manage_opportunities, can_manage_announcements"
+        )
         .eq("user_id", data.userId);
-      if (existingErr) {
-        console.error("[addAdminScopeAction:existing]", existingErr);
+      if (snapshotErr) {
+        console.error("[addAdminScopeAction:snapshot]", snapshotErr);
         return { ok: false, message: "Could not check existing scope rules." };
       }
 
-      const toInsert: {
-        user_id: string;
-        branch_id: string | null;
-        semester_id: string | null;
-        subject_id: string | null;
-        can_manage_daily: boolean;
-        can_manage_notes: boolean;
-        can_manage_assignments: boolean;
-        can_manage_syllabus: boolean;
-        can_manage_questions: boolean;
-        can_manage_exams: boolean;
-        can_manage_opportunities: boolean;
-        can_manage_announcements: boolean;
-      }[] = [];
-
-      for (const branchId of targetBranches) {
-        const match = (existingScopes ?? []).find(
-          (row) =>
-            (row.branch_id ?? null) === branchId &&
-            (row.semester_id ?? null) === data.semesterId &&
-            (row.subject_id ?? null) === data.subjectId
-        );
-        if (match) {
-          const { error: updErr } = await supabase
-            .from("admin_scopes")
-            .update(permFields)
-            .eq("id", match.id);
-          if (updErr) {
-            console.error("[addAdminScopeAction:updateExisting]", updErr);
-            return { ok: false, message: "Could not update existing scope rule." };
-          }
-          updatedCount += 1;
-        } else {
-          toInsert.push({
-            user_id: data.userId,
-            branch_id: branchId,
-            semester_id: data.semesterId,
-            subject_id: data.subjectId,
-            ...permFields,
-          });
+      const restoreAllAccessFlag = async () => {
+        if (switchedToScoped) {
+          await supabase
+            .from("admin_profiles")
+            .update({ has_all_access: true })
+            .eq("user_id", data.userId)
+            .eq("role", "sub_admin");
         }
+      };
+
+      if (shouldSwitchToScoped) {
+        const { error: flagErr } = await supabase
+          .from("admin_profiles")
+          .update({ has_all_access: false })
+          .eq("user_id", data.userId)
+          .eq("role", "sub_admin");
+        if (flagErr) {
+          console.error("[addAdminScopeAction:switchToScoped]", flagErr);
+          return { ok: false, message: "Could not switch sub-admin to Scoped Access." };
+        }
+        switchedToScoped = true;
       }
 
-      if (toInsert.length > 0) {
-        const { error: insErr } = await supabase.from("admin_scopes").insert(toInsert);
+      if (data.replaceExisting) {
+        const { error: delErr } = await supabase
+          .from("admin_scopes")
+          .delete()
+          .eq("user_id", data.userId);
+        if (delErr) {
+          console.error("[addAdminScopeAction:replaceDelete]", delErr);
+          await restoreAllAccessFlag();
+          return { ok: false, message: "Could not replace existing scope rules." };
+        }
+
+        const rowsToInsert = targetBranches.map((branchId) => ({
+          user_id: data.userId,
+          branch_id: branchId,
+          semester_id: data.semesterId,
+          subject_id: data.subjectId,
+          ...permFields,
+        }));
+        const { error: insErr } = await supabase.from("admin_scopes").insert(rowsToInsert);
         if (insErr) {
-          console.error("[addAdminScopeAction:insert]", insErr);
-          if (insErr.code === "23505") {
-            return {
-              ok: false,
-              message: "A matching scope rule already exists for this sub-admin.",
-            };
+          console.error("[addAdminScopeAction:replaceInsert]", insErr);
+          // Compensating rollback: restore prior scope rows and has_all_access flag
+          if (priorScopes && priorScopes.length > 0) {
+            const restoreRows = priorScopes.map((row) => ({
+              user_id: row.user_id,
+              branch_id: row.branch_id,
+              semester_id: row.semester_id,
+              subject_id: row.subject_id,
+              can_manage_daily: row.can_manage_daily,
+              can_manage_notes: row.can_manage_notes,
+              can_manage_assignments: row.can_manage_assignments,
+              can_manage_syllabus: row.can_manage_syllabus,
+              can_manage_questions: row.can_manage_questions,
+              can_manage_exams: row.can_manage_exams,
+              can_manage_opportunities: row.can_manage_opportunities,
+              can_manage_announcements: row.can_manage_announcements,
+            }));
+            await supabase.from("admin_scopes").insert(restoreRows);
           }
+          await restoreAllAccessFlag();
           return { ok: false, message: "Could not assign scope rule." };
         }
-        insertedCount = toInsert.length;
+        insertedCount = rowsToInsert.length;
+      } else {
+        const toInsert: {
+          user_id: string;
+          branch_id: string | null;
+          semester_id: string | null;
+          subject_id: string | null;
+          can_manage_daily: boolean;
+          can_manage_notes: boolean;
+          can_manage_assignments: boolean;
+          can_manage_syllabus: boolean;
+          can_manage_questions: boolean;
+          can_manage_exams: boolean;
+          can_manage_opportunities: boolean;
+          can_manage_announcements: boolean;
+        }[] = [];
+
+        for (const branchId of targetBranches) {
+          const match = (priorScopes ?? []).find(
+            (row) =>
+              (row.branch_id ?? null) === branchId &&
+              (row.semester_id ?? null) === data.semesterId &&
+              (row.subject_id ?? null) === data.subjectId
+          );
+          if (match) {
+            const { error: updErr } = await supabase
+              .from("admin_scopes")
+              .update(permFields)
+              .eq("id", match.id);
+            if (updErr) {
+              console.error("[addAdminScopeAction:updateExisting]", updErr);
+              await restoreAllAccessFlag();
+              return { ok: false, message: "Could not update existing scope rule." };
+            }
+            updatedCount += 1;
+          } else {
+            toInsert.push({
+              user_id: data.userId,
+              branch_id: branchId,
+              semester_id: data.semesterId,
+              subject_id: data.subjectId,
+              ...permFields,
+            });
+          }
+        }
+
+        if (toInsert.length > 0) {
+          const { error: insErr } = await supabase.from("admin_scopes").insert(toInsert);
+          if (insErr) {
+            console.error("[addAdminScopeAction:insert]", insErr);
+            await restoreAllAccessFlag();
+            if (insErr.code === "23505") {
+              return {
+                ok: false,
+                message: "A matching scope rule already exists for this sub-admin.",
+              };
+            }
+            return { ok: false, message: "Could not assign scope rule." };
+          }
+          insertedCount = toInsert.length;
+        }
       }
     }
 
@@ -2218,6 +2489,35 @@ export async function deleteSubAdminAction(input: {
     return { ok: false, message: "Cannot remove a Main Admin account." };
   }
 
+  // 0. Collect pending-docs staging files owned by this sub-admin before Auth cascade deletes pending_edits
+  const pendingPathsToClean: string[] = [];
+  try {
+    const userEdits = await fetchAllRows<{ pending_files: unknown }>((from, to) =>
+      adminClient
+        .from("pending_edits")
+        .select("pending_files")
+        .eq("submitted_by", input.userId)
+        .order("id", { ascending: true })
+        .range(from, to)
+    );
+    for (const row of userEdits) {
+      const files = Array.isArray(row.pending_files)
+        ? (row.pending_files as PendingFileMeta[])
+        : [];
+      for (const f of files) {
+        if (
+          f.bucket === "pending-docs" &&
+          typeof f.storage_path === "string" &&
+          isSafeStoragePath(f.storage_path)
+        ) {
+          pendingPathsToClean.push(f.storage_path);
+        }
+      }
+    }
+  } catch (collectErr) {
+    console.error("[deleteSubAdminAction:collectPendingFiles]", collectErr);
+  }
+
   // 1. Deactivate immediately so any live JWT loses all RLS access at once
   await adminClient
     .from("admin_profiles")
@@ -2237,6 +2537,19 @@ export async function deleteSubAdminAction(input: {
     };
   }
 
+  // 3. Clean up orphaned pending-docs staging files after Auth deletion succeeds
+  if (pendingPathsToClean.length > 0) {
+    const uniquePaths = Array.from(new Set(pendingPathsToClean));
+    for (let i = 0; i < uniquePaths.length; i += 100) {
+      const { error: rmErr } = await adminClient.storage
+        .from("pending-docs")
+        .remove(uniquePaths.slice(i, i + 100));
+      if (rmErr) {
+        console.error("[deleteSubAdminAction:cleanupPendingFiles]", rmErr);
+      }
+    }
+  }
+
   await writeAuditLog({
     actor_id: mainAdmin.userId,
     actor_email: mainAdmin.email,
@@ -2246,6 +2559,9 @@ export async function deleteSubAdminAction(input: {
     metadata: { email: target.email, full_name: target.full_name },
   });
 
+  revalidateTag("admin-badges");
+  revalidatePath("/admin", "layout");
+  revalidatePath("/admin/approvals");
   revalidatePath("/admin/team");
   return {
     ok: true,
@@ -2295,18 +2611,25 @@ export async function changeMainAdminPasswordAction(input: {
       };
     }
 
+    const { error: signOutOthersErr } = await supabase.auth.signOut({ scope: "others" });
+    if (signOutOthersErr) {
+      console.error("[changeMainAdminPasswordAction:signOutOthers]", signOutOthersErr);
+    }
+
     await writeAuditLog({
       actor_id: mainAdmin.userId,
       actor_email: mainAdmin.email,
       action: "main_admin_password_change",
       entity_type: "admin_profiles",
       entity_id: mainAdmin.userId,
-      metadata: { email: mainAdmin.email },
+      metadata: { email: mainAdmin.email, revoked_other_sessions: !signOutOthersErr },
     });
 
     return {
       ok: true,
-      message: "Main Admin password updated. Other active sessions have been signed out.",
+      message: signOutOthersErr
+        ? "Main Admin password updated, but other active sessions could not be signed out automatically."
+        : "Main Admin password updated. Other active sessions have been signed out.",
     };
   } catch (err) {
     unstable_rethrow(err);
@@ -2364,18 +2687,33 @@ export async function resetSubAdminPasswordAction(input: {
       return { ok: false, message: "Could not reset sub-admin password." };
     }
 
+    // Revoke active refresh sessions via migration 026 RPC when deployed
+    const { error: revokeErr } = await adminClient.rpc("revoke_user_sessions", {
+      p_user_id: input.userId,
+    });
+    const sessionsRevoked = !revokeErr;
+    if (revokeErr) {
+      console.error("[resetSubAdminPasswordAction:revokeSessions]", revokeErr);
+    }
+
     await writeAuditLog({
       actor_id: mainAdmin.userId,
       actor_email: mainAdmin.email,
       action: "sub_admin_password_reset",
       entity_type: "admin_profiles",
       entity_id: input.userId,
-      metadata: { target_email: target.email, target_name: target.full_name },
+      metadata: {
+        target_email: target.email,
+        target_name: target.full_name,
+        sessions_revoked: sessionsRevoked,
+      },
     });
 
     return {
       ok: true,
-      message: `Password reset for ${target.full_name}. Their previous sessions have been signed out.`,
+      message: sessionsRevoked
+        ? `Password reset for ${target.full_name}. Their active refresh sessions have been revoked.`
+        : `Password reset for ${target.full_name}. Ask them to sign in with the new password.`,
     };
   } catch (err) {
     unstable_rethrow(err);
@@ -2766,7 +3104,10 @@ async function listAllBucketFiles(
       offset,
       sortBy: { column: "name", order: "asc" },
     });
-    if (error || !data || data.length === 0) break;
+    if (error) {
+      throw new Error(`Storage listing failed for ${bucket}/${prefix}: ${error.message}`);
+    }
+    if (!data || data.length === 0) break;
 
     for (const item of data) {
       const fullPath = prefix ? `${prefix}/${item.name}` : item.name;
@@ -2896,11 +3237,28 @@ export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> 
   }
 
   const adminClient = createAdminSupabaseClient();
-  const [pendingFiles, publicFiles, sets] = await Promise.all([
-    listAllBucketFiles(adminClient, "pending-docs"),
-    listAllBucketFiles(adminClient, "public-docs"),
-    computeActiveStorageSets(adminClient),
-  ]);
+  let pendingFiles: { path: string; size_bytes: number; created_at: string | null }[];
+  let publicFiles: { path: string; size_bytes: number; created_at: string | null }[];
+  let sets: Awaited<ReturnType<typeof computeActiveStorageSets>>;
+  try {
+    [pendingFiles, publicFiles, sets] = await Promise.all([
+      listAllBucketFiles(adminClient, "pending-docs"),
+      listAllBucketFiles(adminClient, "public-docs"),
+      computeActiveStorageSets(adminClient),
+    ]);
+  } catch (err) {
+    console.error("[scanStorageHygieneAction]", err);
+    return {
+      ok: false,
+      message: "Could not complete storage scan because a database or bucket read failed. Please try again.",
+      totalUsedBytes: 0,
+      pendingBucketBytes: 0,
+      pendingBucketCount: 0,
+      publicBucketBytes: 0,
+      publicBucketCount: 0,
+      staleObjects: [],
+    };
+  }
 
   const staleObjects: StorageObjectSummary[] = [];
 
@@ -2963,8 +3321,19 @@ export async function cleanupOrphanStorageAction(
 
   const adminClient = createAdminSupabaseClient();
 
-  // Re-verify server-side that every requested target is genuinely unreferenced/orphaned
-  const sets = await computeActiveStorageSets(adminClient);
+  // Re-verify server-side that every requested target is genuinely unreferenced/orphaned.
+  // Abort immediately if any reference query fails so live files can never be misclassified.
+  let sets: Awaited<ReturnType<typeof computeActiveStorageSets>>;
+  try {
+    sets = await computeActiveStorageSets(adminClient);
+  } catch (err) {
+    console.error("[cleanupOrphanStorageAction:computeActiveStorageSets]", err);
+    return {
+      ok: false,
+      message: "Aborted cleanup: could not verify active storage references. No files were deleted.",
+      removedCount: 0,
+    };
+  }
 
   const byBucket = new Map<"pending-docs" | "public-docs", string[]>();
   for (const t of targets) {
