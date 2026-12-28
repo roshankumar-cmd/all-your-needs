@@ -80,61 +80,24 @@ export function DailyOverviewFeed({
                   key={item.id}
                   className="surface-card min-w-0 overflow-hidden p-4 sm:p-5"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge tone="accent">{item.subject?.short_name ?? "Subject"}</Badge>
-                        {item.unit_name?.trim() && (
-                          <Badge tone="neutral" className="max-w-full truncate">
-                            {item.unit_name.trim()}
-                          </Badge>
-                        )}
-                      </div>
-                      {item.class_overview && (
-                        <p className="mt-2.5 break-words text-sm leading-relaxed">
-                          {item.class_overview}
-                        </p>
-                      )}
-                    </div>
-                    {(attachedNote || hasHomework) && (
-                      <div className="flex shrink-0 flex-col items-end gap-1.5">
-                        {attachedNote && (
-                          <Link
-                            href={`${basePath}/notes?note=${attachedNote.id}`}
-                            className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--surface-muted)]"
-                            style={{
-                              borderColor: "var(--accent-border)",
-                              backgroundColor: "var(--accent-soft)",
-                              color: "var(--accent)",
-                            }}
-                          >
-                            <Paperclip className="h-3 w-3 shrink-0" />
-                            <span>{fileCount > 1 ? `Notes (${fileCount})` : "View note"}</span>
-                            <ArrowRight className="h-2.5 w-2.5 shrink-0" />
-                          </Link>
-                        )}
-                        {hasHomework && (
-                          <Link
-                            href={`${basePath}/homework?hw=${item.id}`}
-                            className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--surface-muted)]"
-                            style={{
-                              borderColor: "var(--accent-border)",
-                              backgroundColor: "var(--accent-soft)",
-                              color: "var(--accent)",
-                            }}
-                          >
-                            <ClipboardList className="h-3 w-3 shrink-0" />
-                            <span>View homework</span>
-                            <ArrowRight className="h-2.5 w-2.5 shrink-0" />
-                          </Link>
-                        )}
-                      </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge tone="accent">{item.subject?.short_name ?? "Subject"}</Badge>
+                    {item.unit_name?.trim() && (
+                      <Badge tone="neutral" className="max-w-full truncate">
+                        {item.unit_name.trim()}
+                      </Badge>
                     )}
                   </div>
 
+                  {item.class_overview && (
+                    <p className="mt-2.5 break-words text-sm leading-relaxed">
+                      {item.class_overview}
+                    </p>
+                  )}
+
                   {item.highlights && (
                     <p
-                      className="mt-2 rounded-lg border px-3 py-1.5 text-xs"
+                      className="mt-2.5 rounded-lg border px-3 py-1.5 text-xs"
                       style={{
                         backgroundColor: "var(--accent-soft)",
                         borderColor: "var(--accent-border)",
@@ -146,6 +109,44 @@ export function DailyOverviewFeed({
                   )}
 
                   <UpdateNote note={item.update_note} compact />
+
+                  {(attachedNote || hasHomework) && (
+                    <div
+                      className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3"
+                      style={{ borderColor: "var(--border)" }}
+                    >
+                      {attachedNote && (
+                        <Link
+                          href={`${basePath}/notes?note=${attachedNote.id}`}
+                          className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--surface-muted)]"
+                          style={{
+                            borderColor: "var(--accent-border)",
+                            backgroundColor: "var(--accent-soft)",
+                            color: "var(--accent)",
+                          }}
+                        >
+                          <Paperclip className="h-3.5 w-3.5 shrink-0" />
+                          <span>{fileCount > 1 ? `Notes (${fileCount})` : "View note"}</span>
+                          <ArrowRight className="h-3 w-3 shrink-0" />
+                        </Link>
+                      )}
+                      {hasHomework && (
+                        <Link
+                          href={`${basePath}/homework?hw=${item.id}`}
+                          className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--surface-muted)]"
+                          style={{
+                            borderColor: "var(--accent-border)",
+                            backgroundColor: "var(--accent-soft)",
+                            color: "var(--accent)",
+                          }}
+                        >
+                          <ClipboardList className="h-3.5 w-3.5 shrink-0" />
+                          <span>View homework</span>
+                          <ArrowRight className="h-3 w-3 shrink-0" />
+                        </Link>
+                      )}
+                    </div>
+                  )}
                 </article>
               );
             })}
