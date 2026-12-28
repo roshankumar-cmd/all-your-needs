@@ -26,6 +26,29 @@ export function toISTDateInput(dateStr: string | null | undefined): string {
   return formatISODateIST(parsed);
 }
 
+const IST_DATETIME_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+  timeZone: IST_TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+export function toISTDateTimeInput(dateStr: string | null | undefined): string {
+  if (!dateStr) return "";
+  const trimmed = String(dateStr).trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) return trimmed;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const parts = IST_DATETIME_FORMATTER.formatToParts(parsed);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  const hour = get("hour") === "24" ? "00" : get("hour");
+  return `${get("year")}-${get("month")}-${get("day")}T${hour}:${get("minute")}`;
+}
+
 export function getTodayISO(): string {
   return formatISODateIST(new Date());
 }

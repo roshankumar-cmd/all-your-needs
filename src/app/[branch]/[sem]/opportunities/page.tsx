@@ -1,9 +1,24 @@
 import { notFound } from "next/navigation";
 import { OpportunitiesView } from "@/components/student/opportunities-view";
 import { getOpportunities, getStudentContext } from "@/lib/queries/student";
+import { buildStudentSectionMetadata } from "@/lib/seo";
 import { buildStudentHref } from "@/lib/utils";
 
 export const revalidate = 300;
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ branch: string; sem: string }>;
+}) {
+  const { branch, sem } = await params;
+  return buildStudentSectionMetadata({
+    branch,
+    sem,
+    sectionTitle: "Opportunities & Hackathons",
+    sectionDescription: "Hackathons, workshops, scholarships, and registration deadlines for students.",
+  });
+}
 
 export default async function OpportunitiesPage({
   params,

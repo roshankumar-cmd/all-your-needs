@@ -11,7 +11,7 @@ import {
   EXAM_TYPE_LABELS,
   OPPORTUNITY_TYPE_LABELS,
 } from "@/lib/constants";
-import { toISTDateInput } from "@/lib/utils";
+import { toISTDateInput, toISTDateTimeInput } from "@/lib/utils";
 import type {
   AcademicSession,
   AdminRole,
@@ -61,6 +61,7 @@ export function DraftEditModal({
 
   const [formState, setFormState] = useState<Record<string, any>>({});
   const [uploadedFiles, setUploadedFiles] = useState<PendingFileMeta[]>([]);
+  const [removedDocumentIds, setRemovedDocumentIds] = useState<string[]>([]);
   const [summaryNote, setSummaryNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -90,12 +91,17 @@ export function DraftEditModal({
       branch_ids: existingBranchIds,
       subject_id: edit.subject_id ?? "",
       due_at: toISTDateInput(p.due_at as string | null | undefined),
-      registration_deadline: p.registration_deadline
-        ? String(p.registration_deadline).slice(0, 16)
-        : "",
+      registration_deadline: toISTDateTimeInput(
+        p.registration_deadline as string | null | undefined
+      ),
       external_links_text: extLinksText,
+      is_chapter_complete: Boolean(p.is_chapter_complete),
+      chapter_status: (p.chapter_status as string | null | undefined) ?? "ongoing",
     });
     setUploadedFiles(Array.isArray(edit.pending_files) ? edit.pending_files : []);
+    setRemovedDocumentIds(
+      Array.isArray(edit.removed_document_ids) ? edit.removed_document_ids : []
+    );
     setSummaryNote(edit.summary_note ?? "");
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -146,8 +152,11 @@ export function DraftEditModal({
         }
       }
       if (entityType === "opportunities") {
-        if (payload.registration_deadline && payload.registration_deadline.length === 16) {
-          payload.registration_deadline = new Date(payload.registration_deadline).toISOString();
+        if (typeof payload.registration_deadline === "string") {
+          const trimmedDeadline = payload.registration_deadline.trim();
+          if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmedDeadline)) {
+            payload.registration_deadline = `${trimmedDeadline}:00+05:30`;
+          }
         }
         const rawLines = String(payload.external_links_text ?? "")
           .split("\n")
@@ -170,7 +179,7 @@ export function DraftEditModal({
         submitMode,
         payload,
         uploadedFiles,
-        removedDocumentIds: edit.removed_document_ids ?? [],
+        removedDocumentIds,
         summaryNote,
       });
 
@@ -419,6 +428,39 @@ export function DraftEditModal({
 
         {entityType === "class_notes" && (
           <>
+            <div
+              className="rounded-xl border p-3"
+              style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(formState.is_chapter_complete)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      updateField("is_chapter_complete", checked);
+                      if (checked && !formState.chapter_status) {
+                        updateField("chapter_status", "ongoing");
+                      }
+                    }}
+                    className="h-4 w-4"
+                  />
+                  Complete Chapter Notes (compiled chapter PDF)
+                </label>
+                {Boolean(formState.is_chapter_complete) && (
+                  <select
+                    aria-label="Chapter completion status"
+                    value={formState.chapter_status ?? "ongoing"}
+                    onChange={(e) => updateField("chapter_status", e.target.value)}
+                    className="field-input w-auto py-1 text-xs"
+                  >
+                    <option value="ongoing">Ongoing Chapter</option>
+                    <option value="completed">Completed Chapter</option>
+                  </select>
+                )}
+              </div>
+            </div>
             <div>
               <label htmlFor="de-title" className="mb-1 block text-xs font-medium">
                 Note Title *
@@ -1135,12 +1177,37 @@ export function DraftEditModal({
         )}
 
         {SUPPORTS_FILES[entityType] && (
-          <PdfUploader
-            userId={userId}
-            bucket="pending-docs"
-            uploadedFiles={uploadedFiles}
-            onChange={setUploadedFiles}
-          />
+          <div className="space-y-2.5">
+            {removedDocumentIds.length > 0 && (
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+                style={{
+                  backgroundColor: "var(--status-warn-bg)",
+                  borderColor: "color-mix(in srgb, var(--status-warn) 30%, transparent)",
+                  color: "var(--status-warn)",
+                }}
+              >
+                <span>
+                  {removedDocumentIds.length} existing live attachment
+                  {removedDocumentIds.length === 1 ? "" : "s"} queued for removal on approval.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRemovedDocumentIds([])}
+                  className="rounded border px-2 py-0.5 text-[11px] font-medium hover:bg-[var(--surface)]"
+                  style={{ borderColor: "currentColor" }}
+                >
+                  Keep all existing
+                </button>
+              </div>
+            )}
+            <PdfUploader
+              userId={userId}
+              bucket="pending-docs"
+              uploadedFiles={uploadedFiles}
+              onChange={setUploadedFiles}
+            />
+          </div>
         )}
 
         <div>

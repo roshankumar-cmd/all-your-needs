@@ -1,9 +1,24 @@
 import { notFound } from "next/navigation";
 import { QuestionsView } from "@/components/student/questions-view";
 import { getImportantQuestions, getStudentContext } from "@/lib/queries/student";
+import { buildStudentSectionMetadata } from "@/lib/seo";
 import { buildStudentHref } from "@/lib/utils";
 
 export const revalidate = 300;
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ branch: string; sem: string }>;
+}) {
+  const { branch, sem } = await params;
+  return buildStudentSectionMetadata({
+    branch,
+    sem,
+    sectionTitle: "Important Questions",
+    sectionDescription: "High-yield exam questions and professor-marked topics by subject.",
+  });
+}
 
 export default async function QuestionsPage({
   params,

@@ -1,10 +1,12 @@
 "use client";
 
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, Clock, MapPin, ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
+import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
 import { EXAM_TYPE_LABELS } from "@/lib/constants";
 import { formatShortDate, getExamCountdown } from "@/lib/utils";
 import type { Exam } from "@/types/database";
@@ -16,6 +18,32 @@ export function ExamsView({
   exams: Exam[];
   basePath: string;
 }) {
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+
+  const handleFocusTarget = useCallback(
+    (targetId: string) => {
+      const target = exams.find((e) => e.id === targetId);
+      if (!target) return;
+
+      cleanupRef.current?.();
+      setHighlightedId(target.id);
+
+      const cancelScroll = scrollToFocusedElement(`exam-${target.id}`);
+      const clearTimer = window.setTimeout(() => {
+        setHighlightedId((prev) => (prev === target.id ? null : prev));
+      }, 2600);
+
+      cleanupRef.current = () => {
+        cancelScroll();
+        window.clearTimeout(clearTimer);
+      };
+    },
+    [exams]
+  );
+
+  useEffect(() => () => cleanupRef.current?.(), []);
+
   if (exams.length === 0) {
     return (
       <div className="surface-card px-6 py-12 text-center">
@@ -29,6 +57,7 @@ export function ExamsView({
 
   return (
     <div className="grid gap-4">
+      <DeepLinkFocus param="item" onTarget={handleFocusTarget} />
       {exams.map((exam) => {
         const countdown = getExamCountdown(exam.exam_date);
         const tone = countdown.isPast
@@ -40,7 +69,20 @@ export function ExamsView({
               : "accent";
 
         return (
-          <article key={exam.id} className="surface-card min-w-0 overflow-hidden p-5 sm:p-6">
+          <article
+            key={exam.id}
+            id={`exam-${exam.id}`}
+            className="surface-card min-w-0 scroll-mt-24 overflow-hidden p-5 transition-shadow duration-500 sm:p-6"
+            style={
+              highlightedId === exam.id
+                ? {
+                    borderColor: "var(--accent)",
+                    boxShadow:
+                      "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                  }
+                : undefined
+            }
+          >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">

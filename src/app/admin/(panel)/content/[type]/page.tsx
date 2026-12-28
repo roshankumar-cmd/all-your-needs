@@ -28,13 +28,15 @@ export default async function AdminContentPage({
   searchParams,
 }: {
   params: Promise<{ type: string }>;
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; tab?: string }>;
 }) {
   const [{ type }, resolvedSearch] = await Promise.all([params, searchParams]);
   if (!ALLOWED_TYPES.has(type as ContentEntityType)) {
     notFound();
   }
   const entityType = type as ContentEntityType;
+  const notesTab: "daily" | "chapters" =
+    entityType === "class_notes" && resolvedSearch.tab === "chapters" ? "chapters" : "daily";
 
   const rawPage = Number(resolvedSearch.page ?? "1");
   const currentPage = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
@@ -65,6 +67,7 @@ export default async function AdminContentPage({
 
   let items: unknown[] | null = null;
   let totalCount = 0;
+  let classNoteTabCounts: { daily: number; chapters: number } | undefined;
 
   if (entityType === "syllabus_topics") {
     const res = await supabase
@@ -74,6 +77,32 @@ export default async function AdminContentPage({
       .limit(500);
     items = res.data;
     totalCount = res.data?.length ?? 0;
+  } else if (entityType === "class_notes") {
+    const [res, dailyCountRes, chapterCountRes] = await Promise.all([
+      supabase
+        .from("class_notes")
+        .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)", {
+          count: "exact",
+        })
+        .eq("is_chapter_complete", notesTab === "chapters")
+        .order("sort_order", { ascending: true, nullsFirst: true })
+        .order("created_at", { ascending: false })
+        .range(rangeFrom, rangeTo),
+      supabase
+        .from("class_notes")
+        .select("id", { count: "exact", head: true })
+        .eq("is_chapter_complete", false),
+      supabase
+        .from("class_notes")
+        .select("id", { count: "exact", head: true })
+        .eq("is_chapter_complete", true),
+    ]);
+    items = res.data;
+    totalCount = res.count ?? res.data?.length ?? 0;
+    classNoteTabCounts = {
+      daily: dailyCountRes.count ?? 0,
+      chapters: chapterCountRes.count ?? 0,
+    };
   } else {
     const res = await supabase
       .from(entityType)
@@ -174,6 +203,7 @@ export default async function AdminContentPage({
   }
 
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const tabQuery = entityType === "class_notes" ? `&tab=${notesTab}` : "";
 
   return (
     <div className="space-y-4">
@@ -183,6 +213,8 @@ export default async function AdminContentPage({
         userId={admin.userId}
         items={hydratedItems}
         reorderOffset={rangeFrom}
+        initialNotesTab={notesTab}
+        classNoteTabCounts={classNoteTabCounts}
         branches={refData.branches}
         semesters={refData.semesters}
         sessions={refData.sessions}
@@ -205,7 +237,7 @@ export default async function AdminContentPage({
           <div className="flex items-center gap-2">
             {currentPage > 1 ? (
               <Link
-                href={`/admin/content/${entityType}?page=${currentPage - 1}`}
+                href={`/admin/content/${entityType}?page=${currentPage - 1}${tabQuery}`}
                 className="rounded-lg border px-3 py-1.5 text-xs font-medium"
                 style={{ borderColor: "var(--border)" }}
               >
@@ -221,7 +253,7 @@ export default async function AdminContentPage({
             )}
             {currentPage < totalPages ? (
               <Link
-                href={`/admin/content/${entityType}?page=${currentPage + 1}`}
+                href={`/admin/content/${entityType}?page=${currentPage + 1}${tabQuery}`}
                 className="rounded-lg border px-3 py-1.5 text-xs font-medium"
                 style={{ borderColor: "var(--border)" }}
               >

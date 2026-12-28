@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, Circle, Clock, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { UpdateNote } from "@/components/ui/update-note";
+import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
 import { SYLLABUS_STATUS_LABELS } from "@/lib/constants";
 import type { Subject, SyllabusStatus, SyllabusTopic } from "@/types/database";
 
@@ -18,7 +19,37 @@ export function SyllabusView({
   const [subjectId, setSubjectId] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [manualToggle, setManualToggle] = useState<Record<string, boolean>>({});
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+
+  const handleFocusTarget = useCallback(
+    (targetId: string) => {
+      const target = topics.find((t) => t.id === targetId);
+      if (!target) return;
+
+      cleanupRef.current?.();
+      const unitKey = `${target.subject_id}::${target.unit_number}::${target.unit_title.trim().toLowerCase()}`;
+      setStatusTab("all");
+      setSubjectId("all");
+      setSearchQuery("");
+      setManualToggle((prev) => ({ ...prev, [unitKey]: true }));
+      setHighlightedId(target.id);
+
+      const cancelScroll = scrollToFocusedElement(`syllabus-${target.id}`);
+      const clearTimer = window.setTimeout(() => {
+        setHighlightedId((prev) => (prev === target.id ? null : prev));
+      }, 2600);
+
+      cleanupRef.current = () => {
+        cancelScroll();
+        window.clearTimeout(clearTimer);
+      };
+    },
+    [topics]
+  );
+
+  useEffect(() => () => cleanupRef.current?.(), []);
 
   const handleSelectSubjectTile = (id: string) => {
     const next = subjectId === id ? "all" : id;
@@ -79,8 +110,32 @@ export function SyllabusView({
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const forceAllOpen = normalizedQuery.length > 0;
 
+  const visibleSubjectGroups = useMemo(() => {
+    return filteredSubjects
+      .map((subject) => {
+        const list = topics
+          .filter(
+            (t) =>
+              t.subject_id === subject.id &&
+              (statusTab === "all" || t.status === statusTab) &&
+              (!normalizedQuery ||
+                `${t.topic_title} ${t.unit_title} ${t.notes ?? ""}`
+                  .toLowerCase()
+                  .includes(normalizedQuery))
+          )
+          .sort(
+            (a, b) =>
+              a.unit_number - b.unit_number ||
+              a.sort_order - b.sort_order
+          );
+        return { subject, list };
+      })
+      .filter((group) => group.list.length > 0);
+  }, [filteredSubjects, topics, statusTab, normalizedQuery]);
+
   return (
     <div className="space-y-6">
+      <DeepLinkFocus param="item" onTarget={handleFocusTarget} />
       {/* Progress overview strip */}
       {subjects.length > 0 && (
         <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -209,25 +264,28 @@ export function SyllabusView({
         <div className="surface-card px-6 py-12 text-center">
           <p className="text-sm font-medium">No syllabus topics posted yet.</p>
         </div>
+      ) : visibleSubjectGroups.length === 0 ? (
+        <div className="surface-card px-6 py-12 text-center">
+          <p className="text-sm font-medium">No syllabus topics match your current filters.</p>
+          <p className="mt-1 text-xs" style={{ color: "var(--fg-muted)" }}>
+            Try clearing your search or switching back to All Topics.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setStatusTab("all");
+              setSubjectId("all");
+              setSearchQuery("");
+              setManualToggle({});
+            }}
+            className="btn-secondary mt-3 text-xs"
+          >
+            Reset filters
+          </button>
+        </div>
       ) : (
         <div key={`${statusTab}-${subjectId}`} className="page-enter space-y-5">
-          {filteredSubjects.map((subject) => {
-            const list = topics
-              .filter(
-                (t) =>
-                  t.subject_id === subject.id &&
-                  (statusTab === "all" || t.status === statusTab) &&
-                  (!normalizedQuery ||
-                    `${t.topic_title} ${t.unit_title} ${t.notes ?? ""}`
-                      .toLowerCase()
-                      .includes(normalizedQuery))
-              )
-              .sort(
-                (a, b) =>
-                  a.unit_number - b.unit_number ||
-                  a.sort_order - b.sort_order
-              );
-            if (list.length === 0) return null;
+          {visibleSubjectGroups.map(({ subject, list }) => {
 
             const subjStats = statsBySubject.get(subject.id) ?? {
               total: 0,
@@ -354,8 +412,17 @@ export function SyllabusView({
                             {unit.items.map((topic) => (
                               <li
                                 key={topic.id}
-                                className="flex flex-wrap items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5"
-                                style={{ borderColor: "var(--border)" }}
+                                id={`syllabus-${topic.id}`}
+                                className="flex scroll-mt-24 flex-wrap items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-shadow duration-500"
+                                style={
+                                  highlightedId === topic.id
+                                    ? {
+                                        borderColor: "var(--accent)",
+                                        boxShadow:
+                                          "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                                      }
+                                    : { borderColor: "var(--border)" }
+                                }
                               >
                                 <div className="flex min-w-0 items-start gap-2.5">
                                   {topic.status === "completed" ? (

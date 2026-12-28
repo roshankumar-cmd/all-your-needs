@@ -1,9 +1,24 @@
 import { notFound } from "next/navigation";
 import { ExamsView } from "@/components/student/exams-view";
 import { getExams, getStudentContext } from "@/lib/queries/student";
+import { buildStudentSectionMetadata } from "@/lib/seo";
 import { buildStudentHref } from "@/lib/utils";
 
 export const revalidate = 300;
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ branch: string; sem: string }>;
+}) {
+  const { branch, sem } = await params;
+  return buildStudentSectionMetadata({
+    branch,
+    sem,
+    sectionTitle: "Examinations",
+    sectionDescription: "Upcoming exam schedule, timings, rooms, syllabus coverage, and instructions.",
+  });
+}
 
 export default async function ExamsPage({
   params,

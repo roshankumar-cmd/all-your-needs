@@ -1,9 +1,24 @@
 import { notFound } from "next/navigation";
 import { NotesView } from "@/components/student/notes-view";
 import { getClassNotes, getStudentContext, getSyllabusTopics } from "@/lib/queries/student";
+import { buildStudentSectionMetadata } from "@/lib/seo";
 import { buildStudentHref } from "@/lib/utils";
 
 export const revalidate = 300;
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ branch: string; sem: string }>;
+}) {
+  const { branch, sem } = await params;
+  return buildStudentSectionMetadata({
+    branch,
+    sem,
+    sectionTitle: "Class Notes & PDFs",
+    sectionDescription: "Daily lecture notes, compiled chapter PDFs, and study materials.",
+  });
+}
 
 export default async function NotesPage({
   params,

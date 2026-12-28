@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bookmark, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
+import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
 import type { ImportantQuestion, Subject } from "@/types/database";
 
 export function QuestionsView({
@@ -18,6 +19,34 @@ export function QuestionsView({
   const [subjectId, setSubjectId] = useState("all");
   const [onlyProfMarked, setOnlyProfMarked] = useState(false);
   const [query, setQuery] = useState("");
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+
+  const handleFocusTarget = useCallback(
+    (targetId: string) => {
+      const target = questions.find((q) => q.id === targetId);
+      if (!target) return;
+
+      cleanupRef.current?.();
+      setSubjectId("all");
+      setOnlyProfMarked(false);
+      setQuery("");
+      setHighlightedId(target.id);
+
+      const cancelScroll = scrollToFocusedElement(`question-${target.id}`);
+      const clearTimer = window.setTimeout(() => {
+        setHighlightedId((prev) => (prev === target.id ? null : prev));
+      }, 2600);
+
+      cleanupRef.current = () => {
+        cancelScroll();
+        window.clearTimeout(clearTimer);
+      };
+    },
+    [questions]
+  );
+
+  useEffect(() => () => cleanupRef.current?.(), []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -43,6 +72,7 @@ export function QuestionsView({
 
   return (
     <div className="space-y-5">
+      <DeepLinkFocus param="item" onTarget={handleFocusTarget} />
       <search className="surface-card grid gap-3 p-4 sm:grid-cols-3">
         <div className="relative">
           <label htmlFor="q-search" className="visually-hidden">
@@ -104,7 +134,20 @@ export function QuestionsView({
       ) : (
         <div className="grid gap-4">
           {filtered.map((q) => (
-            <article key={q.id} className="surface-card min-w-0 overflow-hidden p-5">
+            <article
+              key={q.id}
+              id={`question-${q.id}`}
+              className="surface-card min-w-0 scroll-mt-24 overflow-hidden p-5 transition-shadow duration-500"
+              style={
+                highlightedId === q.id
+                  ? {
+                      borderColor: "var(--accent)",
+                      boxShadow:
+                        "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                    }
+                  : undefined
+              }
+            >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge tone="accent">{q.subject?.short_name ?? "Subject"}</Badge>

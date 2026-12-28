@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
 import {
   CalendarDays,
   Clock,
@@ -27,6 +28,39 @@ export function OpportunitiesView({
   const [typeFilter, setTypeFilter] = useState<"all" | OpportunityType>("all");
   const [statusFilter, setStatusFilter] = useState<"open" | "all">("open");
   const [query, setQuery] = useState("");
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+
+  const handleFocusTarget = useCallback(
+    (targetId: string) => {
+      const target = opportunities.find((o) => o.id === targetId);
+      if (!target) return;
+
+      cleanupRef.current?.();
+      setTypeFilter("all");
+      setQuery("");
+      if (
+        target.registration_deadline &&
+        getDueMeta(target.registration_deadline).tone === "closed"
+      ) {
+        setStatusFilter("all");
+      }
+      setHighlightedId(target.id);
+
+      const cancelScroll = scrollToFocusedElement(`opportunity-${target.id}`);
+      const clearTimer = window.setTimeout(() => {
+        setHighlightedId((prev) => (prev === target.id ? null : prev));
+      }, 2600);
+
+      cleanupRef.current = () => {
+        cancelScroll();
+        window.clearTimeout(clearTimer);
+      };
+    },
+    [opportunities]
+  );
+
+  useEffect(() => () => cleanupRef.current?.(), []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -50,6 +84,7 @@ export function OpportunitiesView({
 
   return (
     <div className="space-y-5">
+      <DeepLinkFocus param="item" onTarget={handleFocusTarget} />
       <search className="surface-card grid gap-3 p-4 sm:grid-cols-3">
         <div className="relative">
           <label htmlFor="opp-search" className="visually-hidden">
@@ -150,7 +185,20 @@ export function OpportunitiesView({
                   : null;
 
             return (
-              <article key={item.id} className="surface-card min-w-0 overflow-hidden p-5 sm:p-6">
+              <article
+                key={item.id}
+                id={`opportunity-${item.id}`}
+                className="surface-card min-w-0 scroll-mt-24 overflow-hidden p-5 transition-shadow duration-500 sm:p-6"
+                style={
+                  highlightedId === item.id
+                    ? {
+                        borderColor: "var(--accent)",
+                        boxShadow:
+                          "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                      }
+                    : undefined
+                }
+              >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">

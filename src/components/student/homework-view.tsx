@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { LocalCheck } from "@/components/ui/local-check";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
+import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
 import { formatDayHeading, formatShortDate, getTodayISO, getTomorrowISO } from "@/lib/utils";
 import type { DailyUpdate, Subject } from "@/types/database";
 
@@ -29,41 +30,40 @@ export function HomeworkView({
     [updates]
   );
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const targetId = params.get("hw");
-    if (!targetId) return;
+  const cleanupRef = useRef<(() => void) | null>(null);
 
-    const target = withHomework.find((u) => u.id === targetId);
-    if (!target) return;
+  const handleFocusTarget = useCallback(
+    (targetId: string) => {
+      const target = withHomework.find((u) => u.id === targetId);
+      if (!target) return;
 
-    const due = target.homework_due_date ?? target.update_date;
-    if (due === today || due === tomorrow || target.update_date === today) {
-      setTab("tomorrow");
-    } else if (due >= today) {
-      setTab("upcoming");
-    } else {
-      setTab("past");
-    }
-    setSubjectId("all");
-    setHighlightedId(target.id);
+      cleanupRef.current?.();
 
-    const scrollTimer = window.setTimeout(() => {
-      const el = document.getElementById(`hw-${target.id}`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      const due = target.homework_due_date ?? target.update_date;
+      if (due === today || due === tomorrow || target.update_date === today) {
+        setTab("tomorrow");
+      } else if (due >= today) {
+        setTab("upcoming");
+      } else {
+        setTab("past");
       }
-    }, 80);
+      setSubjectId("all");
+      setHighlightedId(target.id);
 
-    const clearTimer = window.setTimeout(() => {
-      setHighlightedId((prev) => (prev === target.id ? null : prev));
-    }, 2600);
+      const cancelScroll = scrollToFocusedElement(`hw-${target.id}`);
+      const clearTimer = window.setTimeout(() => {
+        setHighlightedId((prev) => (prev === target.id ? null : prev));
+      }, 2600);
 
-    return () => {
-      window.clearTimeout(scrollTimer);
-      window.clearTimeout(clearTimer);
-    };
-  }, [withHomework, today, tomorrow]);
+      cleanupRef.current = () => {
+        cancelScroll();
+        window.clearTimeout(clearTimer);
+      };
+    },
+    [withHomework, today, tomorrow]
+  );
+
+  useEffect(() => () => cleanupRef.current?.(), []);
 
   const filtered = useMemo(() => {
     return withHomework.filter((u) => {
@@ -77,6 +77,7 @@ export function HomeworkView({
 
   return (
     <div className="space-y-5">
+      <DeepLinkFocus param="hw" onTarget={handleFocusTarget} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
           className="inline-flex rounded-lg border p-1"

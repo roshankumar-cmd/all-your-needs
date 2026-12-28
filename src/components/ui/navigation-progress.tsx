@@ -145,7 +145,7 @@ function NavigationProgressInner() {
       const anchor = target?.closest("a");
       if (!anchor) return;
       if (anchor.target && anchor.target !== "_self") return;
-      if (anchor.hasAttribute("download")) return;
+      if (anchor.hasAttribute("download") || anchor.hasAttribute("data-no-progress")) return;
 
       const rawHref = anchor.getAttribute("href");
       if (!rawHref) return;
@@ -190,18 +190,24 @@ function NavigationProgressInner() {
     };
 
     const onPageShow = () => finish();
+    const onPageHide = () => finish();
+    const onHashChange = () => finish();
 
     window.addEventListener("ayn:nav-start", onNavStart);
-    document.addEventListener("click", onClick, true);
+    document.addEventListener("click", onClick, false);
     window.addEventListener("popstate", onPopState);
     window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("hashchange", onHashChange);
 
     return () => {
       clearNavTimers();
       window.removeEventListener("ayn:nav-start", onNavStart);
-      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("click", onClick, false);
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("hashchange", onHashChange);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -41,15 +41,24 @@ export async function GET(request: Request) {
         id: n.id,
         category: "Note" as const,
         title: truncate(n.title, 120),
-        subtitle: truncate(`${n.subject?.short_name ?? ""} · ${formatShortDate(n.topic_date)}`, 100),
-        href: `${basePath}/notes`,
+        subtitle: truncate(
+          [
+            n.subject?.short_name ?? "",
+            n.unit_name?.trim() || (n.unit_number ? `Unit ${n.unit_number}` : ""),
+            formatShortDate(n.topic_date),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          100
+        ),
+        href: `${basePath}/notes?note=${encodeURIComponent(n.id)}`,
       })),
       ...assignments.map((a) => ({
         id: a.id,
         category: "Assignment" as const,
         title: truncate(a.title, 120),
         subtitle: truncate(`${a.subject?.short_name ?? ""} · Due ${formatShortDate(a.due_at)}`, 100),
-        href: `${basePath}/assignments`,
+        href: `${basePath}/assignments?item=${encodeURIComponent(a.id)}`,
       })),
       ...opportunities.map((o) => ({
         id: o.id,
@@ -59,7 +68,7 @@ export async function GET(request: Request) {
           `${o.organizer ?? o.opportunity_type}${o.registration_deadline ? ` · Closes ${formatShortDate(o.registration_deadline)}` : ""}`,
           100
         ),
-        href: `${basePath}/opportunities`,
+        href: `${basePath}/opportunities?item=${encodeURIComponent(o.id)}`,
       })),
       ...announcements
         .filter((an) => !an.expires_on || an.expires_on >= todayISO)
@@ -68,7 +77,7 @@ export async function GET(request: Request) {
           category: "Announcement" as const,
           title: truncate(an.title, 120),
           subtitle: truncate(`${an.priority} · ${formatShortDate(an.announcement_date)}`, 100),
-          href: `${basePath}/announcements`,
+          href: `${basePath}/announcements?item=${encodeURIComponent(an.id)}`,
         })),
       ...daily
         .filter((d) => d.homework_text)
@@ -77,32 +86,50 @@ export async function GET(request: Request) {
           category: "Homework" as const,
           title: truncate(d.homework_text, 120),
           subtitle: truncate(
-            `${d.subject?.short_name ?? ""} · Due ${formatShortDate(d.homework_due_date ?? d.update_date)}`,
+            [
+              d.subject?.short_name ?? "",
+              d.unit_name?.trim() || "",
+              `Due ${formatShortDate(d.homework_due_date ?? d.update_date)}`,
+            ]
+              .filter(Boolean)
+              .join(" · "),
             100
           ),
-          href: `${basePath}/homework`,
+          href: `${basePath}/homework?hw=${encodeURIComponent(d.id)}`,
         })),
       ...questions.map((q) => ({
         id: q.id,
         category: "Question" as const,
         title: truncate(q.question_text, 120),
-        subtitle: truncate(`${q.subject?.short_name ?? ""}${q.marks ? ` · ${q.marks}` : ""}`, 100),
-        href: `${basePath}/questions`,
+        subtitle: truncate(
+          [
+            q.subject?.short_name ?? "",
+            q.chapter_name?.trim() || (q.unit_number ? `Unit ${q.unit_number}` : ""),
+            q.marks ?? "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          100
+        ),
+        href: `${basePath}/questions?item=${encodeURIComponent(q.id)}`,
         badge: q.is_professor_marked ? "Prof. Marked" : undefined,
       })),
       ...syllabus.map((t) => ({
         id: t.id,
         category: "Syllabus" as const,
         title: truncate(t.topic_title, 120),
-        subtitle: truncate(`${t.subject?.short_name ?? ""} · Unit ${t.unit_number} (${t.status})`, 100),
-        href: `${basePath}/syllabus`,
+        subtitle: truncate(
+          `${t.subject?.short_name ?? ""} · Unit ${t.unit_number}${t.unit_title ? `: ${t.unit_title}` : ""} (${t.status})`,
+          100
+        ),
+        href: `${basePath}/syllabus?item=${encodeURIComponent(t.id)}`,
       })),
       ...exams.map((e) => ({
         id: e.id,
         category: "Exam" as const,
         title: truncate(e.title, 120),
         subtitle: truncate(`${e.subject?.short_name ?? ""} · ${formatShortDate(e.exam_date)}`, 100),
-        href: `${basePath}/exams`,
+        href: `${basePath}/exams?item=${encodeURIComponent(e.id)}`,
       })),
     ];
 

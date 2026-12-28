@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2, Search } from "lucide-react";
 import { ModalDialog } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
+import { triggerDeepLinkFocus } from "@/components/student/deep-link-focus";
 import type { SearchIndexItem } from "@/components/student/student-shell";
 
 export function GlobalSearchModal({
@@ -95,6 +96,7 @@ export function GlobalSearchModal({
   const handleSelect = (href: string) => {
     onClose();
     setQuery("");
+    triggerDeepLinkFocus(href);
     router.push(href);
   };
 

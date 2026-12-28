@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { FileText, Image as ImageIcon, Loader2, Trash2, UploadCloud } from "lucide-react";
+import { Eye, FileText, Image as ImageIcon, Loader2, Trash2, UploadCloud } from "lucide-react";
 import {
   ALLOWED_ATTACHMENT_MIME_TYPES,
   ATTACHMENT_ACCEPT_ATTR,
@@ -314,15 +314,30 @@ export function PdfUploader({
                     {formatFileSize(file.size_bytes)}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleRemove(idx)}
-                  aria-label={`Remove ${file.file_name}`}
-                  className="shrink-0 rounded p-1 hover:bg-[var(--surface)]"
-                  style={{ color: "var(--status-danger)" }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex shrink-0 items-center gap-1">
+                  {file.bucket === "pending-docs" && (
+                    <a
+                      href={`/api/admin/pending-pdf?path=${encodeURIComponent(file.storage_path)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Preview ${file.file_name}`}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium hover:bg-[var(--surface)]"
+                      style={{ color: "var(--accent)" }}
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Preview</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleRemove(idx)}
+                    aria-label={`Remove ${file.file_name}`}
+                    className="shrink-0 rounded p-1 hover:bg-[var(--surface)]"
+                    style={{ color: "var(--status-danger)" }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </li>
             );
           })}

@@ -1,8 +1,23 @@
 import { notFound } from "next/navigation";
 import { AnnouncementsView } from "@/components/student/announcements-view";
 import { getAnnouncements, getStudentContext } from "@/lib/queries/student";
+import { buildStudentSectionMetadata } from "@/lib/seo";
 
 export const revalidate = 300;
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ branch: string; sem: string }>;
+}) {
+  const { branch, sem } = await params;
+  return buildStudentSectionMetadata({
+    branch,
+    sem,
+    sectionTitle: "Announcements",
+    sectionDescription: "Important notices, schedule changes, and circulars for your batch.",
+  });
+}
 
 export default async function AnnouncementsPage({
   params,

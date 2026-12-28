@@ -32,7 +32,7 @@ import {
   OPPORTUNITY_TYPE_LABELS,
   SYLLABUS_STATUS_LABELS,
 } from "@/lib/constants";
-import { formatShortDate, getTodayISO, toISTDateInput } from "@/lib/utils";
+import { formatShortDate, getTodayISO, toISTDateInput, toISTDateTimeInput } from "@/lib/utils";
 import type {
   AcademicSession,
   AdminRole,
@@ -82,6 +82,8 @@ export function ContentManager({
   userId,
   items,
   reorderOffset = 0,
+  initialNotesTab = "daily",
+  classNoteTabCounts,
   branches,
   semesters,
   sessions,
@@ -94,6 +96,8 @@ export function ContentManager({
   userId: string;
   items: any[];
   reorderOffset?: number;
+  initialNotesTab?: "daily" | "chapters";
+  classNoteTabCounts?: { daily: number; chapters: number };
   branches: Branch[];
   semesters: Semester[];
   sessions: AcademicSession[];
@@ -120,7 +124,7 @@ export function ContentManager({
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
-  const [notesTab, setNotesTab] = useState<"daily" | "chapters">("daily");
+  const [notesTab, setNotesTab] = useState<"daily" | "chapters">(initialNotesTab);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [unitSuggestOpen, setUnitSuggestOpen] = useState(false);
 
@@ -145,20 +149,20 @@ export function ContentManager({
     setOrderedItems(items);
   }, [items]);
 
-  const dailyNoteItems =
-    entityType === "class_notes"
-      ? orderedItems.filter((entry) => !entry.is_chapter_complete)
-      : [];
-  const chapterNoteItems =
-    entityType === "class_notes"
-      ? orderedItems.filter((entry) => Boolean(entry.is_chapter_complete))
-      : [];
-  const visibleItems =
-    entityType === "class_notes"
-      ? notesTab === "chapters"
-        ? chapterNoteItems
-        : dailyNoteItems
-      : orderedItems;
+  useEffect(() => {
+    setNotesTab(initialNotesTab);
+  }, [initialNotesTab]);
+
+  const handleNotesTabChange = (nextTab: "daily" | "chapters") => {
+    setNotesTab(nextTab);
+    if (entityType === "class_notes") {
+      router.push(`/admin/content/class_notes?tab=${nextTab}`);
+    }
+  };
+
+  const visibleItems = orderedItems;
+  const dailyTabCount = classNoteTabCounts?.daily ?? orderedItems.filter((e) => !e.is_chapter_complete).length;
+  const chapterTabCount = classNoteTabCounts?.chapters ?? orderedItems.filter((e) => Boolean(e.is_chapter_complete)).length;
 
   const canReorder = isMain && entityType !== "syllabus_topics" && visibleItems.length > 1;
 
@@ -189,15 +193,7 @@ export function ContentManager({
   };
 
   const applyVisibleOrder = (nextVisible: any[]) => {
-    if (entityType !== "class_notes") {
-      void commitReorder(nextVisible);
-      return;
-    }
-    const combined =
-      notesTab === "chapters"
-        ? [...dailyNoteItems, ...nextVisible]
-        : [...nextVisible, ...chapterNoteItems];
-    void commitReorder(combined);
+    void commitReorder(nextVisible);
   };
 
   const moveItemByIds = (sourceId: string, targetId: string) => {
@@ -378,9 +374,7 @@ export function ContentManager({
       semester_id: item.semester_id ?? "",
       unit_name: resolvedUnitName,
       due_at: toISTDateInput(item.due_at),
-      registration_deadline: item.registration_deadline
-        ? String(item.registration_deadline).slice(0, 16)
-        : "",
+      registration_deadline: toISTDateTimeInput(item.registration_deadline),
       external_links_text: extLinksText,
       is_chapter_complete: Boolean(item.is_chapter_complete),
       chapter_status: item.chapter_status ?? "ongoing",
@@ -427,8 +421,11 @@ export function ContentManager({
         }
       }
       if (entityType === "opportunities") {
-        if (payload.registration_deadline && payload.registration_deadline.length === 16) {
-          payload.registration_deadline = new Date(payload.registration_deadline).toISOString();
+        if (typeof payload.registration_deadline === "string") {
+          const trimmedDeadline = payload.registration_deadline.trim();
+          if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmedDeadline)) {
+            payload.registration_deadline = `${trimmedDeadline}:00+05:30`;
+          }
         }
         const rawLines = String(payload.external_links_text ?? "")
           .split("\n")
@@ -540,7 +537,7 @@ export function ContentManager({
             type="button"
             role="tab"
             aria-selected={notesTab === "daily"}
-            onClick={() => setNotesTab("daily")}
+            onClick={() => handleNotesTabChange("daily")}
             className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
             style={{
               backgroundColor: notesTab === "daily" ? "var(--surface)" : "transparent",
@@ -559,14 +556,14 @@ export function ContentManager({
                 color: notesTab === "daily" ? "var(--accent)" : "var(--fg-muted)",
               }}
             >
-              {dailyNoteItems.length}
+              {dailyTabCount}
             </span>
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={notesTab === "chapters"}
-            onClick={() => setNotesTab("chapters")}
+            onClick={() => handleNotesTabChange("chapters")}
             className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
             style={{
               backgroundColor: notesTab === "chapters" ? "var(--surface)" : "transparent",
@@ -585,7 +582,7 @@ export function ContentManager({
                 color: notesTab === "chapters" ? "var(--accent)" : "var(--fg-muted)",
               }}
             >
-              {chapterNoteItems.length}
+              {chapterTabCount}
             </span>
           </button>
         </div>
@@ -940,6 +937,19 @@ export function ContentManager({
           }}
           className="space-y-4"
         >
+          {feedback && feedback.tone === "danger" && (
+            <div
+              role="alert"
+              className="rounded-lg border px-3.5 py-2.5 text-xs font-medium"
+              style={{
+                backgroundColor: "var(--status-danger-bg)",
+                borderColor: "color-mix(in srgb, var(--status-danger) 30%, transparent)",
+                color: "var(--status-danger)",
+              }}
+            >
+              {feedback.text}
+            </div>
+          )}
           {/* Common Scope Selectors */}
           <div className="grid gap-3 sm:grid-cols-2">
             {!isGlobalEntity && (

@@ -1098,6 +1098,7 @@ export async function approvePendingEditAction(
   }
 
   let createdLiveId: string | null = null;
+  let updatedLiveRollback: { id: string; fields: Record<string, unknown> } | null = null;
   let resolvedEntityType: ContentEntityType | null = null;
 
   const sameBranchScope = (a: string[] | null, b: string[] | null): boolean => {
@@ -1132,8 +1133,8 @@ export async function approvePendingEditAction(
     const isInternalSyllabusQueueLabel =
       entityType === "syllabus_topics" &&
       trimmedSummaryNote !== null &&
-      (/^Mark ".*" as (upcoming|ongoing|completed)$/.test(trimmedSummaryNote) ||
-        /^Unit \d+:\s/.test(trimmedSummaryNote));
+      (/^(?:Quick status: )?Mark ".*" as (upcoming|ongoing|completed)$/.test(trimmedSummaryNote) ||
+        /^Bulk add \(Unit \d+\):\s/.test(trimmedSummaryNote));
     const studentUpdateNote = isInternalSyllabusQueueLabel ? null : trimmedSummaryNote;
 
     const verifyLiveTargetScope = async (targetId: string) => {
@@ -1231,6 +1232,15 @@ export async function approvePendingEditAction(
       }
     } else if (edit.action === "update" && liveId) {
       await verifyLiveTargetScope(liveId);
+      const { data: prevLiveRow, error: prevErr } = await adminClient
+        .from(entityType)
+        .select("*")
+        .eq("id", liveId)
+        .maybeSingle();
+      if (prevErr) {
+        console.error("[approvePendingEditAction:snapshotPrev]", prevErr);
+        throw new Error("Could not snapshot target record before updating.");
+      }
       const normalizedPayload = buildValidatedPayload();
       const { data: updated, error } = await adminClient
         .from(entityType)
@@ -1245,6 +1255,13 @@ export async function approvePendingEditAction(
       if (error) {
         console.error("[approvePendingEditAction:update]", error);
         throw new Error("Could not update live item.");
+      }
+      if (updated && prevLiveRow && typeof prevLiveRow === "object") {
+        const prevCopy = { ...(prevLiveRow as Record<string, unknown>) };
+        delete prevCopy.id;
+        delete prevCopy.created_at;
+        delete prevCopy.updated_at;
+        updatedLiveRollback = { id: liveId, fields: prevCopy };
       }
       if (!updated) {
         // Original live row was deleted before approval; insert as a new live entry.
@@ -1389,6 +1406,18 @@ export async function approvePendingEditAction(
         await adminClient.from(resolvedEntityType).delete().eq("id", createdLiveId);
       } catch (rollbackErr) {
         console.error("[approvePendingEditAction:rollback]", rollbackErr);
+      }
+    } else if (updatedLiveRollback && resolvedEntityType) {
+      try {
+        const { error: restoreErr } = await adminClient
+          .from(resolvedEntityType)
+          .update(updatedLiveRollback.fields)
+          .eq("id", updatedLiveRollback.id);
+        if (restoreErr) {
+          console.error("[approvePendingEditAction:rollbackUpdate]", restoreErr);
+        }
+      } catch (rollbackErr) {
+        console.error("[approvePendingEditAction:rollbackUpdate]", rollbackErr);
       }
     }
     // Release claim back to pending on failure
@@ -1752,7 +1781,15 @@ export async function createSubjectAction(input: {
 
   if (offErr) {
     console.error("[createSubjectAction:offerings]", offErr);
-    if (deletedOfferingsBackup.length > 0) {
+    if (!parsed.data.id && subjectId) {
+      const { error: cleanupErr } = await supabase
+        .from("subjects")
+        .delete()
+        .eq("id", subjectId);
+      if (cleanupErr) {
+        console.error("[createSubjectAction:rollbackSubject]", cleanupErr);
+      }
+    } else if (deletedOfferingsBackup.length > 0) {
       const { error: restoreErr } = await supabase
         .from("subject_offerings")
         .upsert(deletedOfferingsBackup, { onConflict: "subject_id,branch_id,semester_id,session_id" });
@@ -3054,7 +3091,7 @@ export async function quickUpdateSyllabusStatusAction(input: {
     },
     pending_files: [],
     removed_document_ids: [],
-    summary_note: `Mark "${topic.topic_title}" as ${parsedStatus.data}`,
+    summary_note: `Quick status: Mark "${topic.topic_title}" as ${parsedStatus.data}`,
     status: "pending",
     submitted_by: admin.userId,
     submitted_at: new Date().toISOString(),
@@ -3216,7 +3253,7 @@ export async function bulkCreateSyllabusTopicsAction(input: {
     },
     pending_files: [],
     removed_document_ids: [],
-    summary_note: `Unit ${parsed.data.unit_number}: ${topicTitle.slice(0, 120)}`,
+    summary_note: `Bulk add (Unit ${parsed.data.unit_number}): ${topicTitle.slice(0, 120)}`,
     status: "pending",
     submitted_by: admin.userId,
     submitted_at: new Date().toISOString(),

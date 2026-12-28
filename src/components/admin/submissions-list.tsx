@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Pencil, Send, Trash2 } from "lucide-react";
+import { Eye, FileText, Loader2, Pencil, Send, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { DraftEditModal } from "@/components/admin/draft-edit-modal";
 import {
@@ -251,6 +251,37 @@ export function SubmissionsList({
                 {edit.summary_note ||
                   String(edit.payload?.title ?? edit.payload?.topic_title ?? edit.payload?.question_text ?? "Update")}
               </p>
+
+              {Array.isArray(edit.pending_files) && edit.pending_files.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {edit.pending_files.map((file) => {
+                    const canPreview =
+                      file.bucket === "pending-docs" && edit.status !== "approved";
+                    return canPreview ? (
+                      <a
+                        key={file.storage_path}
+                        href={`/api/admin/pending-pdf?path=${encodeURIComponent(file.storage_path)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors hover:bg-[var(--surface-muted)]"
+                        style={{ borderColor: "var(--border)", color: "var(--accent)" }}
+                      >
+                        <Eye className="h-3 w-3 shrink-0" />
+                        <span className="max-w-[200px] truncate">{file.file_name}</span>
+                      </a>
+                    ) : (
+                      <span
+                        key={file.storage_path}
+                        className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px]"
+                        style={{ borderColor: "var(--border)", color: "var(--fg-muted)" }}
+                      >
+                        <FileText className="h-3 w-3 shrink-0" />
+                        <span className="max-w-[200px] truncate">{file.file_name}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
 
               {edit.review_note && (
                 <p
