@@ -270,7 +270,7 @@ export function AdminShell({
         </nav>
 
         <div className="border-t p-4" style={{ borderColor: "var(--border)" }}>
-          {profileFooter(false)}
+          {profileFooter(true)}
         </div>
       </aside>
 
