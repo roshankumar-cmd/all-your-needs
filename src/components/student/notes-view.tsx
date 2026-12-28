@@ -17,11 +17,17 @@ function buildDownloadUrl(publicUrl: string, fileName: string): string {
 export function NotesView({
   notes,
   subjects,
+  unitTitleByKey,
 }: {
   notes: ClassNote[];
   subjects: Subject[];
+  unitTitleByKey?: Record<string, string>;
   basePath?: string;
 }) {
+  const getUnitLabel = (note: ClassNote) => {
+    if (!note.unit_number) return null;
+    return unitTitleByKey?.[`${note.subject_id}:${note.unit_number}`] || `Unit ${note.unit_number}`;
+  };
   const [activeTab, setActiveTab] = useState<"daily" | "chapters">("daily");
   const [subjectId, setSubjectId] = useState("all");
   const [dateFilter, setDateFilter] = useState("");
@@ -231,22 +237,36 @@ export function NotesView({
 
         {activeTab === "daily" ? (
           <div className="flex items-center gap-2">
-            <label
-              htmlFor="notes-date"
-              className="shrink-0 text-xs font-medium"
-              style={{ color: "var(--fg-muted)" }}
-            >
-              Date
+            <label htmlFor="notes-date" className="visually-hidden">
+              Filter by archive date
             </label>
-            <input
-              id="notes-date"
-              type="date"
-              aria-label="Filter by archive date"
-              title="Filter by archive date"
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="field-input"
-            />
+            <div className="relative flex-1">
+              <input
+                id="notes-date"
+                type="date"
+                aria-label="Filter by archive date"
+                title="Filter by archive date"
+                value={dateFilter}
+                onChange={(e) => setDateFilter(e.target.value)}
+                onClick={(e) => {
+                  try {
+                    e.currentTarget.showPicker?.();
+                  } catch {
+                    // Ignore browsers that disallow programmatic showPicker
+                  }
+                }}
+                className={`field-input ${dateFilter ? "" : "field-input-date-empty"}`}
+              />
+              {!dateFilter && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[15px]"
+                  style={{ color: "var(--fg-muted)" }}
+                >
+                  Date
+                </span>
+              )}
+            </div>
             {dateFilter && (
               <button
                 type="button"
@@ -322,15 +342,10 @@ export function NotesView({
                           <div className="flex flex-wrap items-center gap-1.5">
                             <Badge tone="accent">{note.subject?.short_name ?? "Subject"}</Badge>
                             {note.unit_number && (
-                              <Badge tone="neutral">Unit {note.unit_number}</Badge>
+                              <Badge tone="neutral" className="max-w-full truncate">
+                                {getUnitLabel(note)}
+                              </Badge>
                             )}
-                            <Badge tone="neutral">
-                              {note.branch_ids && note.branch_ids.length > 0
-                                ? "Selected batch"
-                                : note.branch_id
-                                  ? "Branch specific"
-                                  : "Shared"}
-                            </Badge>
                           </div>
                           <h3 className="mt-2 break-words [overflow-wrap:anywhere] text-base font-semibold tracking-tight">
                             {note.title}
@@ -403,7 +418,9 @@ export function NotesView({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge tone="accent">{note.subject?.short_name ?? "Subject"}</Badge>
                       {note.unit_number && (
-                        <Badge tone="neutral">Unit {note.unit_number}</Badge>
+                        <Badge tone="neutral" className="max-w-full truncate">
+                          {getUnitLabel(note)}
+                        </Badge>
                       )}
                       {isCompleted ? (
                         <Badge tone="success">

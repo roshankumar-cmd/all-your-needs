@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { NotesView } from "@/components/student/notes-view";
-import { getClassNotes, getStudentContext } from "@/lib/queries/student";
+import { getClassNotes, getStudentContext, getSyllabusTopics } from "@/lib/queries/student";
 import { buildStudentHref } from "@/lib/utils";
 
 export const revalidate = 300;
@@ -14,7 +14,19 @@ export default async function NotesPage({
   const ctx = await getStudentContext(branch, sem);
   if (!ctx) notFound();
 
-  const notes = await getClassNotes(ctx);
+  const [notes, syllabusTopics] = await Promise.all([
+    getClassNotes(ctx),
+    getSyllabusTopics(ctx),
+  ]);
+
+  const unitTitleByKey: Record<string, string> = {};
+  for (const topic of syllabusTopics) {
+    const key = `${topic.subject_id}:${topic.unit_number}`;
+    const title = topic.unit_title?.trim();
+    if (title && !unitTitleByKey[key]) {
+      unitTitleByKey[key] = title;
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -28,6 +40,7 @@ export default async function NotesPage({
       <NotesView
         notes={notes}
         subjects={ctx.subjects}
+        unitTitleByKey={unitTitleByKey}
         basePath={buildStudentHref(ctx.branch.code, ctx.semester.number)}
       />
     </div>

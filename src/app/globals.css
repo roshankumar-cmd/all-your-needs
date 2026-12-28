@@ -905,4 +905,14 @@ a[class*="btn-"]:active {
   .field-input-search {
     padding-inline-start: 2.5rem;
   }
+
+  .field-input-date-empty,
+  .field-input-date-empty::-webkit-datetime-edit,
+  .field-input-date-empty::-webkit-datetime-edit-fields-wrapper,
+  .field-input-date-empty::-webkit-datetime-edit-text,
+  .field-input-date-empty::-webkit-datetime-edit-month-field,
+  .field-input-date-empty::-webkit-datetime-edit-day-field,
+  .field-input-date-empty::-webkit-datetime-edit-year-field {
+    color: transparent;
+  }
 }

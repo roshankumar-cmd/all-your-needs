@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { LocalCheck } from "@/components/ui/local-check";
 import { AttachmentList } from "@/components/ui/pdf-preview";
@@ -20,6 +20,7 @@ export function HomeworkView({
 }) {
   const [tab, setTab] = useState<TabKey>("tomorrow");
   const [subjectId, setSubjectId] = useState("all");
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const today = getTodayISO();
   const tomorrow = getTomorrowISO();
 
@@ -27,6 +28,42 @@ export function HomeworkView({
     () => updates.filter((u) => Boolean(u.homework_text && u.homework_text.trim())),
     [updates]
   );
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const targetId = params.get("hw");
+    if (!targetId) return;
+
+    const target = withHomework.find((u) => u.id === targetId);
+    if (!target) return;
+
+    const due = target.homework_due_date ?? target.update_date;
+    if (due === today || due === tomorrow || target.update_date === today) {
+      setTab("tomorrow");
+    } else if (due >= today) {
+      setTab("upcoming");
+    } else {
+      setTab("past");
+    }
+    setSubjectId("all");
+    setHighlightedId(target.id);
+
+    const scrollTimer = window.setTimeout(() => {
+      const el = document.getElementById(`hw-${target.id}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 80);
+
+    const clearTimer = window.setTimeout(() => {
+      setHighlightedId((prev) => (prev === target.id ? null : prev));
+    }, 2600);
+
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [withHomework, today, tomorrow]);
 
   const filtered = useMemo(() => {
     return withHomework.filter((u) => {
@@ -104,7 +141,20 @@ export function HomeworkView({
           {filtered.map((item) => {
             const due = item.homework_due_date ?? item.update_date;
             return (
-              <article key={item.id} className="surface-card min-w-0 overflow-hidden p-5">
+              <article
+                key={item.id}
+                id={`hw-${item.id}`}
+                className="surface-card min-w-0 scroll-mt-24 overflow-hidden p-5 transition-shadow duration-500"
+                style={
+                  highlightedId === item.id
+                    ? {
+                        borderColor: "var(--accent)",
+                        boxShadow:
+                          "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                      }
+                    : undefined
+                }
+              >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge tone="accent">{item.subject?.short_name ?? "Subject"}</Badge>

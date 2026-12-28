@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, FileText, Megaphone, Paperclip } from "lucide-react";
+import { ArrowRight, ClipboardList, FileText, Megaphone, Paperclip } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { LocalCheck } from "@/components/ui/local-check";
@@ -158,11 +158,12 @@ export default async function StudentDashboardPage({
                 {displayUpdates.map((item) => {
                   const attachedNote = findAttachedNote(item.subject_id, item.update_date);
                   const fileCount = attachedNote?.documents?.length ?? 0;
+                  const hasHomework = Boolean(item.homework_text && item.homework_text.trim());
 
                   return (
                     <article key={item.id} className="surface-card min-w-0 overflow-hidden p-4 sm:p-5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <Badge tone="accent">{item.subject?.short_name ?? "Subject"}</Badge>
                           {item.update_date !== today && (
                             <Badge tone="neutral" className="font-mono">
@@ -170,20 +171,39 @@ export default async function StudentDashboardPage({
                             </Badge>
                           )}
                         </div>
-                        {attachedNote && (
-                          <Link
-                            href={`${basePath}/notes?note=${attachedNote.id}`}
-                            className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--surface-muted)]"
-                            style={{
-                              borderColor: "var(--accent-border)",
-                              backgroundColor: "var(--accent-soft)",
-                              color: "var(--accent)",
-                            }}
-                          >
-                            <Paperclip className="h-3 w-3 shrink-0" />
-                            <span>{fileCount > 1 ? `Notes (${fileCount})` : "View note"}</span>
-                            <ArrowRight className="h-2.5 w-2.5 shrink-0" />
-                          </Link>
+                        {(attachedNote || hasHomework) && (
+                          <div className="flex shrink-0 flex-col items-end gap-1.5">
+                            {attachedNote && (
+                              <Link
+                                href={`${basePath}/notes?note=${attachedNote.id}`}
+                                className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--surface-muted)]"
+                                style={{
+                                  borderColor: "var(--accent-border)",
+                                  backgroundColor: "var(--accent-soft)",
+                                  color: "var(--accent)",
+                                }}
+                              >
+                                <Paperclip className="h-3 w-3 shrink-0" />
+                                <span>{fileCount > 1 ? `Notes (${fileCount})` : "View note"}</span>
+                                <ArrowRight className="h-2.5 w-2.5 shrink-0" />
+                              </Link>
+                            )}
+                            {hasHomework && (
+                              <Link
+                                href={`${basePath}/homework?hw=${item.id}`}
+                                className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--surface-muted)]"
+                                style={{
+                                  borderColor: "var(--accent-border)",
+                                  backgroundColor: "var(--accent-soft)",
+                                  color: "var(--accent)",
+                                }}
+                              >
+                                <ClipboardList className="h-3 w-3 shrink-0" />
+                                <span>View homework</span>
+                                <ArrowRight className="h-2.5 w-2.5 shrink-0" />
+                              </Link>
+                            )}
+                          </div>
                         )}
                       </div>
                       {item.class_overview && (
