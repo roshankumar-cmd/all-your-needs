@@ -5,19 +5,26 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Check,
+  Eye,
+  EyeOff,
+  KeyRound,
   Loader2,
   Pencil,
   Plus,
+  Shield,
   Trash2,
   UserPlus,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { ModalDialog } from "@/components/ui/dialog";
 import {
   addAdminScopeAction,
+  changeMainAdminPasswordAction,
   createSubAdminAction,
   deleteSubAdminAction,
   removeAdminScopeAction,
+  resetSubAdminPasswordAction,
   updateAdminScopeAction,
   updateSubAdminFlagsAction,
 } from "@/lib/actions/admin";
@@ -105,6 +112,21 @@ export function TeamManager({
     action: UserActionKind;
   } | null>(null);
   const [busyScopeId, setBusyScopeId] = useState<string | null>(null);
+
+  // Main Admin Change Password state
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newMainPassword, setNewMainPassword] = useState("");
+  const [confirmMainPassword, setConfirmMainPassword] = useState("");
+  const [showMainPasswords, setShowMainPasswords] = useState(false);
+  const [changingMainPassword, setChangingMainPassword] = useState(false);
+  const [mainPasswordFeedback, setMainPasswordFeedback] = useState<FeedbackState | null>(null);
+
+  // Sub-Admin Reset Password modal state
+  const [resetTarget, setResetTarget] = useState<AdminProfile | null>(null);
+  const [resetPasswordValue, setResetPasswordValue] = useState("");
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [resettingSubPassword, setResettingSubPassword] = useState(false);
+  const [resetModalFeedback, setResetModalFeedback] = useState<FeedbackState | null>(null);
 
   // Contextual feedback + dismissible toast
   const [createFeedback, setCreateFeedback] = useState<FeedbackState | null>(null);
@@ -868,6 +890,20 @@ export function TeamManager({
                     <button
                       type="button"
                       disabled={isAnyUserBusy}
+                      onClick={() => {
+                        setResetTarget(person);
+                        setResetPasswordValue("");
+                        setShowResetPassword(false);
+                        setResetModalFeedback(null);
+                      }}
+                      className="btn-secondary px-2.5 py-1 text-xs"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      Reset Password
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isAnyUserBusy}
                       onClick={() => handleDeleteSubAdmin(person)}
                       className="btn-danger px-2.5 py-1 text-xs"
                     >
@@ -988,6 +1024,254 @@ export function TeamManager({
           );
         })}
       </section>
+
+      {/* Main Admin Password Security Card (Main Admin only) */}
+      <section className="surface-card p-5">
+        <div className="flex items-center gap-2">
+          <Shield className="h-4 w-4" style={{ color: "var(--accent)" }} />
+          <h2 className="text-base font-semibold tracking-tight">Main Admin Password</h2>
+        </div>
+        <p className="mt-1 text-xs" style={{ color: "var(--fg-muted)" }}>
+          Rotate your Main Admin password anytime. Updating it immediately signs out other active devices.
+        </p>
+
+        {mainPasswordFeedback && (
+          <div className="mt-3">
+            <FeedbackBanner feedback={mainPasswordFeedback} />
+          </div>
+        )}
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setMainPasswordFeedback(null);
+            if (newMainPassword.length < 8) {
+              setMainPasswordFeedback({
+                tone: "danger",
+                text: "New password must be at least 8 characters.",
+              });
+              return;
+            }
+            if (newMainPassword !== confirmMainPassword) {
+              setMainPasswordFeedback({
+                tone: "danger",
+                text: "New password and confirmation do not match.",
+              });
+              return;
+            }
+            setChangingMainPassword(true);
+            const res = await changeMainAdminPasswordAction({
+              currentPassword,
+              newPassword: newMainPassword,
+            });
+            setChangingMainPassword(false);
+            const fb: FeedbackState = {
+              tone: res.ok ? "success" : "danger",
+              text: res.message,
+            };
+            setMainPasswordFeedback(fb);
+            showToast(fb);
+            if (res.ok) {
+              setCurrentPassword("");
+              setNewMainPassword("");
+              setConfirmMainPassword("");
+            }
+          }}
+          className="mt-4 space-y-3"
+        >
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label htmlFor="main-current-pass" className="field-label">
+                Current Password *
+              </label>
+              <input
+                id="main-current-pass"
+                type={showMainPasswords ? "text" : "password"}
+                required
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className="field-input"
+              />
+            </div>
+            <div>
+              <label htmlFor="main-new-pass" className="field-label">
+                New Password (min 8 chars) *
+              </label>
+              <input
+                id="main-new-pass"
+                type={showMainPasswords ? "text" : "password"}
+                required
+                minLength={8}
+                maxLength={128}
+                autoComplete="new-password"
+                value={newMainPassword}
+                onChange={(e) => setNewMainPassword(e.target.value)}
+                className="field-input"
+              />
+            </div>
+            <div>
+              <label htmlFor="main-confirm-pass" className="field-label">
+                Confirm New Password *
+              </label>
+              <input
+                id="main-confirm-pass"
+                type={showMainPasswords ? "text" : "password"}
+                required
+                minLength={8}
+                maxLength={128}
+                autoComplete="new-password"
+                value={confirmMainPassword}
+                onChange={(e) => setConfirmMainPassword(e.target.value)}
+                className="field-input"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowMainPasswords((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium hover:underline"
+              style={{ color: "var(--fg-muted)" }}
+            >
+              {showMainPasswords ? (
+                <EyeOff className="h-3.5 w-3.5" />
+              ) : (
+                <Eye className="h-3.5 w-3.5" />
+              )}
+              {showMainPasswords ? "Hide passwords" : "Show passwords"}
+            </button>
+            <button
+              type="submit"
+              disabled={changingMainPassword}
+              className="btn-primary text-xs"
+            >
+              {changingMainPassword ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <KeyRound className="h-3.5 w-3.5" />
+              )}
+              {changingMainPassword ? "Updating…" : "Update Main Admin Password"}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Reset Sub-Admin Password Modal (Main Admin only) */}
+      <ModalDialog
+        open={Boolean(resetTarget)}
+        onClose={() => {
+          if (resettingSubPassword) return;
+          setResetTarget(null);
+          setResetPasswordValue("");
+          setResetModalFeedback(null);
+        }}
+        title={resetTarget ? `Reset Password — ${resetTarget.full_name}` : "Reset Password"}
+        description={resetTarget ? resetTarget.email : undefined}
+        maxWidthClass="max-w-md"
+      >
+        {resetTarget && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setResetModalFeedback(null);
+              if (resetPasswordValue.length < 8) {
+                setResetModalFeedback({
+                  tone: "danger",
+                  text: "New password must be at least 8 characters.",
+                });
+                return;
+              }
+              setResettingSubPassword(true);
+              const res = await resetSubAdminPasswordAction({
+                userId: resetTarget.user_id,
+                newPassword: resetPasswordValue,
+              });
+              setResettingSubPassword(false);
+              const fb: FeedbackState = {
+                tone: res.ok ? "success" : "danger",
+                text: res.message,
+              };
+              if (res.ok) {
+                setUserFeedback((prev) => ({ ...prev, [resetTarget.user_id]: fb }));
+                showToast(fb);
+                setResetTarget(null);
+                setResetPasswordValue("");
+              } else {
+                setResetModalFeedback(fb);
+              }
+            }}
+            className="space-y-4"
+          >
+            <p className="text-xs leading-relaxed" style={{ color: "var(--fg-muted)" }}>
+              Set a new temporary password for this sub-admin. Their existing sessions will be signed out immediately.
+            </p>
+
+            {resetModalFeedback && <FeedbackBanner feedback={resetModalFeedback} />}
+
+            <div>
+              <label htmlFor="sub-reset-password" className="field-label">
+                New Password (min 8 chars) *
+              </label>
+              <div className="relative">
+                <input
+                  id="sub-reset-password"
+                  type={showResetPassword ? "text" : "password"}
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  value={resetPasswordValue}
+                  onChange={(e) => setResetPasswordValue(e.target.value)}
+                  placeholder="Enter new password"
+                  className="field-input pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowResetPassword((v) => !v)}
+                  aria-label={showResetPassword ? "Hide password" : "Show password"}
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-1"
+                  style={{ color: "var(--fg-muted)" }}
+                >
+                  {showResetPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={resettingSubPassword}
+                onClick={() => {
+                  setResetTarget(null);
+                  setResetPasswordValue("");
+                  setResetModalFeedback(null);
+                }}
+                className="btn-secondary text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={resettingSubPassword}
+                className="btn-primary text-xs"
+              >
+                {resettingSubPassword ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <KeyRound className="h-3.5 w-3.5" />
+                )}
+                {resettingSubPassword ? "Resetting…" : "Reset Password"}
+              </button>
+            </div>
+          </form>
+        )}
+      </ModalDialog>
 
       {/* Dismissible bottom-right status toast */}
       {toast && (

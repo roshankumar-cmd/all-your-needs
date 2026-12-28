@@ -2253,6 +2253,137 @@ export async function deleteSubAdminAction(input: {
   };
 }
 
+export async function changeMainAdminPasswordAction(input: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const mainAdmin = await requireMainAdmin();
+
+  const schema = z.object({
+    currentPassword: z.string().min(1, "Enter your current password."),
+    newPassword: z
+      .string()
+      .min(8, "New password must be at least 8 characters.")
+      .max(128, "New password must be 128 characters or fewer."),
+  });
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid password details." };
+  }
+  if (parsed.data.currentPassword === parsed.data.newPassword) {
+    return { ok: false, message: "New password must be different from your current password." };
+  }
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { error: verifyErr } = await supabase.auth.signInWithPassword({
+      email: mainAdmin.email,
+      password: parsed.data.currentPassword,
+    });
+    if (verifyErr) {
+      return { ok: false, message: "Current password is incorrect." };
+    }
+
+    const { error: updateErr } = await supabase.auth.updateUser({
+      password: parsed.data.newPassword,
+    });
+    if (updateErr) {
+      console.error("[changeMainAdminPasswordAction:updateUser]", updateErr);
+      return {
+        ok: false,
+        message: updateErr.message || "Could not update password. Please try again.",
+      };
+    }
+
+    await writeAuditLog({
+      actor_id: mainAdmin.userId,
+      actor_email: mainAdmin.email,
+      action: "main_admin_password_change",
+      entity_type: "admin_profiles",
+      entity_id: mainAdmin.userId,
+      metadata: { email: mainAdmin.email },
+    });
+
+    return {
+      ok: true,
+      message: "Main Admin password updated. Other active sessions have been signed out.",
+    };
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("[changeMainAdminPasswordAction]", err);
+    return { ok: false, message: "Could not update password." };
+  }
+}
+
+export async function resetSubAdminPasswordAction(input: {
+  userId: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const mainAdmin = await requireMainAdmin();
+  if (!isValidUuid(input.userId)) {
+    return { ok: false, message: "Invalid user identifier." };
+  }
+  if (!isServiceRoleConfigured()) {
+    return {
+      ok: false,
+      message: "Server configuration is missing to reset sub-admin passwords.",
+    };
+  }
+
+  const schema = z.object({
+    newPassword: z
+      .string()
+      .min(8, "New password must be at least 8 characters.")
+      .max(128, "New password must be 128 characters or fewer."),
+  });
+  const parsed = schema.safeParse({ newPassword: input.newPassword });
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid password." };
+  }
+
+  try {
+    const adminClient = createAdminSupabaseClient();
+    const { data: target, error: fetchErr } = await adminClient
+      .from("admin_profiles")
+      .select("user_id, role, email, full_name")
+      .eq("user_id", input.userId)
+      .maybeSingle();
+
+    if (fetchErr || !target) {
+      return { ok: false, message: "Sub-admin account not found." };
+    }
+    if (target.role !== "sub_admin") {
+      return { ok: false, message: "Only Sub-Admin passwords can be reset here." };
+    }
+
+    const { error: updateErr } = await adminClient.auth.admin.updateUserById(input.userId, {
+      password: parsed.data.newPassword,
+    });
+    if (updateErr) {
+      console.error("[resetSubAdminPasswordAction:updateUserById]", updateErr);
+      return { ok: false, message: "Could not reset sub-admin password." };
+    }
+
+    await writeAuditLog({
+      actor_id: mainAdmin.userId,
+      actor_email: mainAdmin.email,
+      action: "sub_admin_password_reset",
+      entity_type: "admin_profiles",
+      entity_id: input.userId,
+      metadata: { target_email: target.email, target_name: target.full_name },
+    });
+
+    return {
+      ok: true,
+      message: `Password reset for ${target.full_name}. Their previous sessions have been signed out.`,
+    };
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("[resetSubAdminPasswordAction]", err);
+    return { ok: false, message: "Could not reset sub-admin password." };
+  }
+}
+
 export async function signOutAction() {
   const supabase = await createServerSupabaseClient();
   await supabase.auth.signOut();
