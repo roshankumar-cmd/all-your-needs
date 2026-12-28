@@ -162,13 +162,20 @@ export default async function StudentDashboardPage({
 
                   return (
                     <article key={item.id} className="surface-card min-w-0 overflow-hidden p-4 sm:p-5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge tone="accent">{item.subject?.short_name ?? "Subject"}</Badge>
-                          {item.update_date !== today && (
-                            <Badge tone="neutral" className="font-mono">
-                              {formatShortDate(item.update_date)}
-                            </Badge>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge tone="accent">{item.subject?.short_name ?? "Subject"}</Badge>
+                            {item.update_date !== today && (
+                              <Badge tone="neutral" className="font-mono">
+                                {formatShortDate(item.update_date)}
+                              </Badge>
+                            )}
+                          </div>
+                          {item.class_overview && (
+                            <p className="mt-2.5 break-words text-sm leading-relaxed">
+                              {item.class_overview}
+                            </p>
                           )}
                         </div>
                         {(attachedNote || hasHomework) && (
@@ -206,9 +213,6 @@ export default async function StudentDashboardPage({
                           </div>
                         )}
                       </div>
-                      {item.class_overview && (
-                        <p className="mt-2.5 text-sm leading-relaxed">{item.class_overview}</p>
-                      )}
                       {item.highlights && (
                         <p
                           className="mt-2 rounded-lg border px-3 py-1.5 text-xs"
