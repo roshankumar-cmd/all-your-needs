@@ -38,6 +38,13 @@ export default function AdminLoginPage() {
               <LoginForm isConfigured={configured} />
             </Suspense>
           </div>
+
+          <p
+            className="mt-5 border-t pt-4 text-xs leading-relaxed"
+            style={{ borderColor: "var(--border)", color: "var(--fg-muted)" }}
+          >
+            Sub-admins: forgot your password? Contact the main admin to reset your account credentials.
+          </p>
         </div>
       </main>
     </div>

@@ -128,15 +128,24 @@ export function ModalDialog({
       pressedOutsideRef.current = false;
     };
 
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && dialog.open) {
+        e.preventDefault();
+        void closeTopLayer(dialog);
+      }
+    };
+
     dialog.addEventListener("close", handleClose);
     dialog.addEventListener("cancel", handleCancel);
     dialog.addEventListener("pointerdown", handlePointerDown);
     dialog.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("keydown", handleKeyDown);
     return () => {
       dialog.removeEventListener("close", handleClose);
       dialog.removeEventListener("cancel", handleCancel);
       dialog.removeEventListener("pointerdown", handlePointerDown);
       dialog.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("keydown", handleKeyDown);
     };
   }, [onClose]);
 

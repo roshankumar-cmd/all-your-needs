@@ -75,6 +75,8 @@ export function ContactForm() {
           </label>
           <input
             id="contact-name"
+            name="name"
+            autoComplete="name"
             type="text"
             required
             maxLength={120}
@@ -90,6 +92,8 @@ export function ContactForm() {
           </label>
           <input
             id="contact-email"
+            name="email"
+            autoComplete="email"
             type="email"
             maxLength={160}
             value={email}
@@ -97,6 +101,9 @@ export function ContactForm() {
             placeholder="you@college.edu"
             className="field-input"
           />
+          <p className="mt-1 text-[11px]" style={{ color: "var(--fg-muted)" }}>
+            Leave blank to stay anonymous (we won&apos;t be able to reply).
+          </p>
         </div>
       </div>
 
@@ -107,6 +114,7 @@ export function ContactForm() {
           </label>
           <input
             id="contact-batch"
+            name="batch"
             type="text"
             maxLength={60}
             value={batch}
@@ -121,6 +129,7 @@ export function ContactForm() {
           </label>
           <input
             id="contact-subject"
+            name="subject"
             type="text"
             required
             maxLength={160}
@@ -133,11 +142,17 @@ export function ContactForm() {
       </div>
 
       <div>
-        <label htmlFor="contact-message" className="field-label">
-          Message *
-        </label>
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="contact-message" className="field-label mb-0">
+            Message *
+          </label>
+          <span className="font-mono text-[11px]" style={{ color: "var(--fg-muted)" }}>
+            {message.length.toLocaleString()} / 2,500
+          </span>
+        </div>
         <textarea
           id="contact-message"
+          name="message"
           required
           minLength={5}
           maxLength={2500}
@@ -145,7 +160,7 @@ export function ContactForm() {
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           placeholder="Write your question, suggestion, or feedback here..."
-          className="field-input resize-y"
+          className="field-input mt-1.5 resize-y"
         />
       </div>
 

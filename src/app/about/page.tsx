@@ -156,7 +156,15 @@ export default async function AboutPage() {
               <h2 id="team-heading" className="text-xl font-semibold">
                 Contributors &amp; Team
               </h2>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div
+                className={
+                  others.length === 1
+                    ? "mt-4 grid max-w-md gap-4"
+                    : others.length === 2
+                      ? "mt-4 grid max-w-2xl gap-4 sm:grid-cols-2"
+                      : "mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+                }
+              >
                 {others.map((member) => (
                   <article key={member.id} className="surface-card flex flex-col p-5">
                     <MemberAvatar

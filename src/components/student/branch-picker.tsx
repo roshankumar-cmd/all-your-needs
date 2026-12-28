@@ -32,15 +32,17 @@ export function BranchPicker({
       const raw = localStorage.getItem(LAST_PICK_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as { branch: string; sem: number };
-        if (parsed.branch && parsed.sem) {
+        if (parsed.branch) {
           setSelectedBranch(parsed.branch);
+        }
+        if (parsed.sem && semesters.some((s) => s.number === parsed.sem && s.is_active)) {
           setSelectedSem(parsed.sem);
         }
       }
     } catch {
       // Ignore storage errors
     }
-  }, []);
+  }, [semesters]);
 
   const handleOpen = (branchCode = selectedBranch, semNum = selectedSem) => {
     try {
@@ -111,7 +113,7 @@ export function BranchPicker({
                     />
                   )}
                 </span>
-                <span className="mt-0.5 line-clamp-1 text-[11px] sm:text-xs" style={{ color: "var(--fg-muted)" }}>
+                <span className="mt-0.5 line-clamp-1 text-[11px] leading-snug sm:line-clamp-2 sm:text-xs" style={{ color: "var(--fg-muted)" }}>
                   {branch.name}
                 </span>
               </button>
@@ -127,21 +129,28 @@ export function BranchPicker({
         <div className="mt-2 grid grid-cols-4 gap-1.5 sm:mt-3 sm:grid-cols-8 sm:gap-2">
           {semesters.map((sem) => {
             const active = selectedSem === sem.number;
+            const disabled = !sem.is_active;
             return (
               <button
                 key={sem.id}
                 type="button"
+                disabled={disabled}
                 aria-pressed={active}
-                onClick={() => setSelectedSem(sem.number)}
+                title={disabled ? `Semester ${sem.number} — Coming soon` : undefined}
+                onClick={() => !disabled && setSelectedSem(sem.number)}
                 className={cn(
-                  "relative flex flex-col items-center justify-center rounded-lg border py-1.5 text-sm font-medium transition-all duration-200 hover:-translate-y-0.5 sm:py-2.5",
-                  active ? "shadow-xs" : "hover:bg-[var(--surface-muted)]"
+                  "relative flex flex-col items-center justify-center rounded-lg border py-1.5 text-sm font-medium transition-all duration-200 sm:py-2.5",
+                  disabled
+                    ? "cursor-not-allowed"
+                    : active
+                      ? "shadow-xs hover:-translate-y-0.5"
+                      : "hover:-translate-y-0.5 hover:bg-[var(--surface-muted)]"
                 )}
                 style={{
                   borderColor: active ? "var(--accent)" : "var(--border)",
                   backgroundColor: active ? "var(--accent-soft)" : "var(--surface)",
                   color: active ? "var(--accent)" : sem.is_active ? "var(--fg)" : "var(--fg-muted)",
-                  opacity: !active && !sem.is_active ? 0.65 : 1,
+                  opacity: disabled ? 0.55 : 1,
                 }}
               >
                 <span className="font-mono text-sm font-semibold">{sem.number}</span>

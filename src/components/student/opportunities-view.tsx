@@ -63,7 +63,7 @@ export function OpportunitiesView({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search hackathons, organizers, topics..."
+            placeholder="Search hackathons, organizers..."
             className="field-input field-input-search"
           />
         </div>

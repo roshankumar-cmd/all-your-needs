@@ -83,7 +83,7 @@ export function SyllabusView({
     <div className="space-y-6">
       {/* Progress overview strip */}
       {subjects.length > 0 && (
-        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {subjects.map((subject) => {
             const st = statsBySubject.get(subject.id) ?? {
               total: 0,
@@ -91,7 +91,8 @@ export function SyllabusView({
               ongoing: 0,
               upcoming: 0,
             };
-            const pct = st.total > 0 ? Math.round((st.completed / st.total) * 100) : 0;
+            const hasUnits = st.total > 0;
+            const pct = hasUnits ? Math.round((st.completed / st.total) * 100) : 0;
             const active = subjectId === subject.id;
             return (
               <button
@@ -109,16 +110,18 @@ export function SyllabusView({
                   <span className="text-sm font-semibold">{subject.short_name}</span>
                   <span
                     className="font-mono text-xs font-semibold"
-                    style={{ color: "var(--accent)" }}
+                    style={{ color: hasUnits ? "var(--accent)" : "var(--fg-muted)" }}
                   >
-                    {pct}%
+                    {hasUnits ? `${pct}%` : "—"}
                   </span>
                 </div>
                 <p
                   className="mt-0.5 font-mono text-[11px]"
                   style={{ color: "var(--fg-muted)" }}
                 >
-                  {st.completed}/{st.total} done · {st.ongoing} ongoing
+                  {hasUnits
+                    ? `${st.completed}/${st.total} done · ${st.ongoing} ongoing`
+                    : "Syllabus units coming soon"}
                 </p>
                 <progress
                   value={pct}

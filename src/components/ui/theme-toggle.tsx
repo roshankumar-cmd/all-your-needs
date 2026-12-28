@@ -47,6 +47,8 @@ export function ThemeToggle() {
     const system = getSystemScheme();
     const target: ResolvedScheme = resolved === "dark" ? "light" : "dark";
     const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+    const root = document.documentElement;
+    root.setAttribute("data-theme-switching", "");
     try {
       if (target === system) {
         localStorage.removeItem("color-scheme");
@@ -58,6 +60,10 @@ export function ThemeToggle() {
     } catch {
       if (meta) meta.content = target;
     }
+    void root.offsetHeight;
+    requestAnimationFrame(() => {
+      root.removeAttribute("data-theme-switching");
+    });
     setResolved(target);
     window.dispatchEvent(new Event(THEME_SYNC_EVENT));
   };

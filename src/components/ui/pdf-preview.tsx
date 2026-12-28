@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Download, ExternalLink, Eye, FileText, Image as ImageIcon } from "lucide-react";
+import { Download, ExternalLink, Eye, FileText, Image as ImageIcon, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { ModalDialog } from "@/components/ui/dialog";
 import { isImageMimeType } from "@/lib/constants";
 import { formatFileSize } from "@/lib/utils";
@@ -18,12 +18,24 @@ export function AttachmentList({
   documents: DocumentAttachment[] | undefined;
 }) {
   const [activeDoc, setActiveDoc] = useState<DocumentAttachment | null>(null);
+  const [imageZoom, setImageZoom] = useState(1);
 
   if (!documents || documents.length === 0) return null;
+
+  const openPreview = (doc: DocumentAttachment) => {
+    setImageZoom(1);
+    setActiveDoc(doc);
+  };
 
   const images = documents.filter((d) => isImageMimeType(d.mime_type) && d.public_url);
   const files = documents.filter((d) => !isImageMimeType(d.mime_type) && d.public_url);
   const activeIsImage = isImageMimeType(activeDoc?.mime_type);
+  const activePdfSrc =
+    activeDoc?.public_url && !activeIsImage
+      ? activeDoc.public_url.includes("#")
+        ? activeDoc.public_url
+        : `${activeDoc.public_url}#toolbar=1&navpanes=0&view=FitH`
+      : activeDoc?.public_url;
 
   return (
     <div className="mt-3 min-w-0 space-y-2.5">
@@ -44,7 +56,7 @@ export function AttachmentList({
               >
                 <button
                   type="button"
-                  onClick={() => setActiveDoc(img)}
+                  onClick={() => openPreview(img)}
                   aria-label={`View ${img.file_name}`}
                   className="block w-full text-left"
                 >
@@ -62,7 +74,7 @@ export function AttachmentList({
                 >
                   <button
                     type="button"
-                    onClick={() => setActiveDoc(img)}
+                    onClick={() => openPreview(img)}
                     className="inline-flex min-w-0 flex-1 items-center gap-1 text-left font-medium"
                   >
                     <ImageIcon className="h-3 w-3 shrink-0" style={{ color: "var(--accent)" }} />
@@ -122,7 +134,7 @@ export function AttachmentList({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setActiveDoc(doc)}
+                  onClick={() => openPreview(doc)}
                   className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium transition-colors hover:bg-[var(--surface)]"
                   style={{ color: "var(--accent)" }}
                 >
@@ -165,40 +177,90 @@ export function AttachmentList({
       >
         {activeDoc?.public_url && (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <a
-                href={activeDoc.public_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-secondary text-xs"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                Open in new tab
-              </a>
-              <a
-                href={buildDownloadUrl(activeDoc.public_url, activeDoc.file_name)}
-                download={activeDoc.file_name}
-                className="btn-primary text-xs"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Download {activeIsImage ? "Image" : "PDF"}
-              </a>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {activeIsImage ? (
+                <div
+                  className="inline-flex items-center gap-1 rounded-lg border p-0.5"
+                  style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setImageZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                    disabled={imageZoom <= 0.5}
+                    aria-label="Zoom out"
+                    className="rounded p-1.5 transition-colors hover:bg-[var(--surface)] disabled:opacity-40"
+                  >
+                    <ZoomOut className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="min-w-[3.25rem] text-center font-mono text-[11px] font-medium">
+                    {Math.round(imageZoom * 100)}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setImageZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
+                    disabled={imageZoom >= 3}
+                    aria-label="Zoom in"
+                    className="rounded p-1.5 transition-colors hover:bg-[var(--surface)] disabled:opacity-40"
+                  >
+                    <ZoomIn className="h-3.5 w-3.5" />
+                  </button>
+                  {imageZoom !== 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setImageZoom(1)}
+                      aria-label="Reset zoom"
+                      className="rounded p-1.5 transition-colors hover:bg-[var(--surface)]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div />
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={activeDoc.public_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-secondary text-xs"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Open in new tab
+                </a>
+                <a
+                  href={buildDownloadUrl(activeDoc.public_url, activeDoc.file_name)}
+                  download={activeDoc.file_name}
+                  className="btn-primary text-xs"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download {activeIsImage ? "Image" : "PDF"}
+                </a>
+              </div>
             </div>
             {activeIsImage ? (
               <div
-                className="flex justify-center rounded-lg border p-2"
+                className="max-h-[70vh] overflow-auto rounded-lg border p-2"
                 style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={activeDoc.public_url}
-                  alt={activeDoc.file_name}
-                  className="max-h-[70vh] w-auto rounded object-contain"
-                />
+                <div className="flex min-h-full min-w-full items-center justify-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={activeDoc.public_url}
+                    alt={activeDoc.file_name}
+                    onClick={() => setImageZoom((z) => (z === 1 ? 1.75 : 1))}
+                    style={{
+                      width: imageZoom === 1 ? "auto" : `${Math.round(imageZoom * 100)}%`,
+                      maxWidth: imageZoom === 1 ? "100%" : "none",
+                      maxHeight: imageZoom === 1 ? "66vh" : "none",
+                    }}
+                    className="cursor-zoom-in rounded object-contain"
+                  />
+                </div>
               </div>
             ) : (
               <iframe
-                src={activeDoc.public_url}
+                src={activePdfSrc}
                 title={activeDoc.file_name}
                 className="h-[68vh] w-full rounded-lg border"
                 style={{ borderColor: "var(--border)" }}

@@ -43,15 +43,7 @@ export function PublicSiteHeader({
         }}
       >
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-2.5">
-            {brandMark}
-            <span className="text-sm font-semibold tracking-tight">
-              All Your Needs
-            </span>
-          </Link>
-
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
@@ -63,6 +55,16 @@ export function PublicSiteHeader({
             >
               <Menu className="h-4.5 w-4.5" />
             </button>
+            <Link href="/" className="flex items-center gap-2.5">
+              {brandMark}
+              <span className="text-sm font-semibold tracking-tight">
+                All Your Needs
+              </span>
+            </Link>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
           </div>
         </div>
       </header>

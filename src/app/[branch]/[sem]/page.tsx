@@ -64,7 +64,11 @@ export default async function StudentDashboardPage({
   };
 
   const homeworkItems = daily.filter(
-    (d) => d.homework_text && (d.homework_due_date === tomorrow || d.update_date === today)
+    (d) =>
+      d.homework_text &&
+      (d.homework_due_date === today ||
+        d.homework_due_date === tomorrow ||
+        d.update_date === today)
   );
   const urgentAssignments = assignments
     .filter((a) => getDueMeta(a.due_at).tone !== "closed")
@@ -92,6 +96,22 @@ export default async function StudentDashboardPage({
           </p>
         </div>
       </div>
+
+      {!ctx.semester.is_active && (
+        <div
+          role="status"
+          className="surface-card flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
+          style={{
+            borderColor: "var(--accent-border)",
+            backgroundColor: "var(--accent-soft)",
+            color: "var(--accent)",
+          }}
+        >
+          <p className="font-medium">
+            {ctx.branch.short_label} · {ctx.semester.label} is coming soon — notes and updates will appear here once this semester starts.
+          </p>
+        </div>
+      )}
 
       {pinnedAnnouncements.map((notice) => (
         <Link
@@ -237,7 +257,7 @@ export default async function StudentDashboardPage({
         <aside className="min-w-0 space-y-6">
           <section className="surface-card p-5">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold tracking-tight">Tomorrow&apos;s Homework</h2>
+              <h2 className="text-sm font-semibold tracking-tight">Today &amp; Tomorrow&apos;s Homework</h2>
               <Link
                 href={`${basePath}/homework`}
                 className="text-xs font-medium hover:underline"
@@ -249,7 +269,7 @@ export default async function StudentDashboardPage({
 
             {homeworkItems.length === 0 ? (
               <p className="mt-3 text-xs" style={{ color: "var(--fg-muted)" }}>
-                No homework marked for tomorrow yet.
+                No homework due today or tomorrow yet.
               </p>
             ) : (
               <ul className="mt-3 space-y-3">

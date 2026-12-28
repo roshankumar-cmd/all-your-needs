@@ -100,6 +100,12 @@ export function GlobalSearchModal({
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                onClose();
+              }
+            }}
             placeholder="Search notes, assignments, exams, hackathons..."
             className="field-input field-input-search"
             autoCorrect="off"
@@ -108,7 +114,7 @@ export function GlobalSearchModal({
         </div>
       </search>
 
-      <div className="mt-4 divide-y" style={{ borderColor: "var(--border)" }}>
+      <div className="mt-4 space-y-1">
         {loading && items.length === 0 ? (
           <div className="flex items-center justify-center gap-2 py-8 text-sm" style={{ color: "var(--fg-muted)" }}>
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -128,7 +134,7 @@ export function GlobalSearchModal({
               key={`${item.category}-${item.id}`}
               type="button"
               onClick={() => handleSelect(item.href)}
-              className="flex w-full items-center justify-between gap-3 py-3 text-left transition-colors hover:bg-[var(--surface-muted)] px-2 rounded-lg"
+              className="flex w-full items-center justify-between gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-[var(--border)] hover:bg-[var(--surface-muted)]"
             >
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">

@@ -231,12 +231,18 @@ export function NotesView({
 
         {activeTab === "daily" ? (
           <div className="flex items-center gap-2">
-            <label htmlFor="notes-date" className="visually-hidden">
-              Filter by archive date
+            <label
+              htmlFor="notes-date"
+              className="shrink-0 text-xs font-medium"
+              style={{ color: "var(--fg-muted)" }}
+            >
+              Date
             </label>
             <input
               id="notes-date"
               type="date"
+              aria-label="Filter by archive date"
+              title="Filter by archive date"
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
               className="field-input"
@@ -290,7 +296,7 @@ export function NotesView({
                     {formatDayHeading(date)}
                   </h2>
                   <span className="font-mono text-xs" style={{ color: "var(--fg-muted)" }}>
-                    {formatShortDate(date)}
+                    {date === today ? formatShortDate(date) : date.slice(0, 4)}
                   </span>
                   {date === today && <Badge tone="accent">Today</Badge>}
                 </div>

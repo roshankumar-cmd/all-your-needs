@@ -32,7 +32,7 @@ export function HomeworkView({
     return withHomework.filter((u) => {
       if (subjectId !== "all" && u.subject_id !== subjectId) return false;
       const due = u.homework_due_date ?? u.update_date;
-      if (tab === "tomorrow") return due === tomorrow || u.update_date === today;
+      if (tab === "tomorrow") return due === today || due === tomorrow || u.update_date === today;
       if (tab === "upcoming") return due >= today;
       return due < today;
     });
@@ -109,7 +109,9 @@ export function HomeworkView({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge tone="accent">{item.subject?.short_name ?? "Subject"}</Badge>
                     <Badge tone={due === tomorrow ? "warn" : due === today ? "danger" : "neutral"}>
-                      Due {formatDayHeading(due)} ({formatShortDate(due)})
+                      {due === today || due === tomorrow
+                        ? `Due ${formatDayHeading(due)} (${formatShortDate(due)})`
+                        : `Due ${formatDayHeading(due)}, ${due.slice(0, 4)}`}
                     </Badge>
                   </div>
                 </div>
