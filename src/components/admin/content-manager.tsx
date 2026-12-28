@@ -86,6 +86,8 @@ export function ContentManager({
   semesters,
   sessions,
   subjects,
+  unitSuggestionsBySubject,
+  unitTitleByKey,
 }: {
   entityType: ContentEntityType;
   role: AdminRole;
@@ -96,6 +98,8 @@ export function ContentManager({
   semesters: Semester[];
   sessions: AcademicSession[];
   subjects: Subject[];
+  unitSuggestionsBySubject?: Record<string, string[]>;
+  unitTitleByKey?: Record<string, string>;
 }) {
   const router = useRouter();
   const isMain = role === "main_admin";
@@ -118,6 +122,24 @@ export function ContentManager({
   const [reordering, setReordering] = useState(false);
   const [notesTab, setNotesTab] = useState<"daily" | "chapters">("daily");
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [unitSuggestOpen, setUnitSuggestOpen] = useState(false);
+
+  const getNoteUnitLabel = (item: any): string | null => {
+    const explicit = typeof item.unit_name === "string" ? item.unit_name.trim() : "";
+    if (explicit) return explicit;
+    if (!item.unit_number) return null;
+    return unitTitleByKey?.[`${item.subject_id}:${item.unit_number}`] || `Unit ${item.unit_number}`;
+  };
+
+  const activeUnitSuggestions = (() => {
+    if (entityType !== "class_notes") return [];
+    const subjectList = unitSuggestionsBySubject?.[formState.subject_id] ?? [];
+    const typed = String(formState.unit_name ?? "").trim().toLowerCase();
+    if (!typed) return subjectList;
+    return subjectList.filter(
+      (name) => name.toLowerCase().includes(typed) && name.toLowerCase() !== typed
+    );
+  })();
 
   useEffect(() => {
     setOrderedItems(items);
@@ -309,7 +331,8 @@ export function ContentManager({
       topic_date: getTodayISO(),
       exam_date: getTodayISO(),
       announcement_date: getTodayISO(),
-      unit_number: 1,
+      unit_number: entityType === "class_notes" ? null : 1,
+      unit_name: "",
       status: "ongoing",
       sort_order: 0,
       exam_type: "mid_sem",
@@ -341,11 +364,19 @@ export function ContentManager({
         : item.branch_id
           ? [item.branch_id]
           : allBranchIds;
+    const resolvedUnitName =
+      entityType === "class_notes"
+        ? item.unit_name ??
+          (item.unit_number
+            ? unitTitleByKey?.[`${item.subject_id}:${item.unit_number}`] ?? ""
+            : "")
+        : item.unit_name ?? "";
     setFormState({
       ...item,
       branch_id: item.branch_id ?? "",
       branch_ids: existingBranchIds,
       semester_id: item.semester_id ?? "",
+      unit_name: resolvedUnitName,
       due_at: toISTDateInput(item.due_at),
       registration_deadline: item.registration_deadline
         ? String(item.registration_deadline).slice(0, 16)
@@ -717,8 +748,10 @@ export function ContentManager({
                       Prof. Marked
                     </Badge>
                   )}
-                  {entityType === "class_notes" && item.unit_number && (
-                    <Badge tone="neutral">Unit {item.unit_number}</Badge>
+                  {entityType === "class_notes" && getNoteUnitLabel(item) && (
+                    <Badge tone="neutral" className="max-w-full truncate">
+                      {getNoteUnitLabel(item)}
+                    </Badge>
                   )}
                   {entityType === "class_notes" && item.is_chapter_complete && (
                     <Badge tone={item.chapter_status === "completed" ? "success" : "warn"}>
@@ -1152,20 +1185,60 @@ export function ContentManager({
                     className="field-input"
                   />
                 </div>
-                <div>
-                  <label htmlFor="f-unit" className="mb-1 block text-xs font-medium">
-                    {formState.is_chapter_complete ? "Unit / Chapter Number *" : "Unit Number"}
+                <div className="relative">
+                  <label htmlFor="f-unit-name" className="mb-1 block text-xs font-medium">
+                    {formState.is_chapter_complete ? "Unit / Chapter Name *" : "Unit Name"}
                   </label>
                   <input
-                    id="f-unit"
-                    type="number"
+                    id="f-unit-name"
+                    type="text"
+                    autoComplete="off"
                     required={Boolean(formState.is_chapter_complete)}
-                    min={1}
-                    max={20}
-                    value={formState.unit_number ?? ""}
-                    onChange={(e) => updateField("unit_number", e.target.value)}
+                    maxLength={180}
+                    placeholder="e.g. Atomic Structure"
+                    value={formState.unit_name ?? ""}
+                    onFocus={() => setUnitSuggestOpen(true)}
+                    onBlur={() => setUnitSuggestOpen(false)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && unitSuggestOpen) {
+                        e.stopPropagation();
+                        setUnitSuggestOpen(false);
+                      }
+                    }}
+                    onChange={(e) => {
+                      updateField("unit_name", e.target.value);
+                      setUnitSuggestOpen(true);
+                    }}
                     className="field-input"
                   />
+                  {unitSuggestOpen && activeUnitSuggestions.length > 0 && (
+                    <ul
+                      role="listbox"
+                      aria-label="Unit name suggestions"
+                      className="absolute top-full right-0 left-0 z-30 mt-1 max-h-48 overflow-y-auto rounded-lg border py-1 shadow-lg"
+                      style={{
+                        backgroundColor: "var(--surface)",
+                        borderColor: "var(--border-strong)",
+                      }}
+                    >
+                      {activeUnitSuggestions.map((suggestion) => (
+                        <li key={suggestion} role="option" aria-selected={false}>
+                          <button
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              updateField("unit_name", suggestion);
+                              setUnitSuggestOpen(false);
+                            }}
+                            className="block w-full truncate px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--surface-muted)]"
+                            style={{ color: "var(--fg)" }}
+                          >
+                            {suggestion}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </div>
               <div>

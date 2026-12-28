@@ -101,6 +101,13 @@ export const classNoteSchema = scopeFieldsSchema
     summary: z.string().max(1000).optional().nullable(),
     content_markdown: z.string().max(20000).optional().nullable(),
     unit_number: z.coerce.number().int().min(1).max(20).optional().nullable(),
+    unit_name: z
+      .string()
+      .trim()
+      .max(180)
+      .optional()
+      .nullable()
+      .transform((v) => (v && v.trim() !== "" ? v.trim() : null)),
     is_chapter_complete: z.boolean().optional().default(false),
     chapter_status: z
       .enum(["ongoing", "completed"])

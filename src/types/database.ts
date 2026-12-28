@@ -129,6 +129,7 @@ export interface ClassNote {
   summary: string | null;
   content_markdown: string | null;
   unit_number: number | null;
+  unit_name?: string | null;
   is_chapter_complete?: boolean;
   chapter_status?: ChapterNoteStatus | null;
   sort_order?: number | null;

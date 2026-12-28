@@ -433,16 +433,16 @@ export function DraftEditModal({
                 />
               </div>
               <div>
-                <label htmlFor="de-unit" className="mb-1 block text-xs font-medium">
-                  Unit Number
+                <label htmlFor="de-unit-name" className="mb-1 block text-xs font-medium">
+                  Unit Name
                 </label>
                 <input
-                  id="de-unit"
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={formState.unit_number ?? ""}
-                  onChange={(e) => updateField("unit_number", e.target.value)}
+                  id="de-unit-name"
+                  type="text"
+                  maxLength={180}
+                  placeholder="e.g. Atomic Structure"
+                  value={formState.unit_name ?? ""}
+                  onChange={(e) => updateField("unit_name", e.target.value)}
                   className="field-input"
                 />
               </div>

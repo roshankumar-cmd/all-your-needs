@@ -125,6 +125,54 @@ export default async function AdminContentPage({
     );
   }
 
+  let unitSuggestionsBySubject: Record<string, string[]> | undefined;
+  let unitTitleByKey: Record<string, string> | undefined;
+
+  if (entityType === "class_notes") {
+    const { data: syllabusRows } = await supabase
+      .from("syllabus_topics")
+      .select("subject_id, unit_number, unit_title")
+      .order("unit_number", { ascending: true })
+      .limit(1000);
+
+    const suggestionsMap = new Map<string, Map<string, string>>();
+    const titleMap: Record<string, string> = {};
+
+    const addSuggestion = (subjectId: string, rawTitle: string | null | undefined) => {
+      const title = rawTitle?.trim();
+      if (!subjectId || !title) return;
+      const existing = suggestionsMap.get(subjectId) ?? new Map<string, string>();
+      const norm = title.toLowerCase();
+      if (!existing.has(norm)) {
+        existing.set(norm, title);
+      }
+      suggestionsMap.set(subjectId, existing);
+    };
+
+    for (const row of (syllabusRows ?? []) as Array<{
+      subject_id: string;
+      unit_number: number;
+      unit_title: string | null;
+    }>) {
+      addSuggestion(row.subject_id, row.unit_title);
+      const key = `${row.subject_id}:${row.unit_number}`;
+      const title = row.unit_title?.trim();
+      if (title && !titleMap[key]) {
+        titleMap[key] = title;
+      }
+    }
+
+    for (const note of hydratedItems) {
+      addSuggestion(note.subject_id, note.unit_name);
+    }
+
+    unitSuggestionsBySubject = {};
+    for (const [subjectId, map] of suggestionsMap.entries()) {
+      unitSuggestionsBySubject[subjectId] = Array.from(map.values());
+    }
+    unitTitleByKey = titleMap;
+  }
+
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
   return (
@@ -139,6 +187,8 @@ export default async function AdminContentPage({
         semesters={refData.semesters}
         sessions={refData.sessions}
         subjects={refData.subjects}
+        unitSuggestionsBySubject={unitSuggestionsBySubject}
+        unitTitleByKey={unitTitleByKey}
       />
       {totalPages > 1 && (
         <div

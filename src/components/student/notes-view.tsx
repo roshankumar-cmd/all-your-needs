@@ -25,6 +25,8 @@ export function NotesView({
   basePath?: string;
 }) {
   const getUnitLabel = (note: ClassNote) => {
+    const explicit = note.unit_name?.trim();
+    if (explicit) return explicit;
     if (!note.unit_number) return null;
     return unitTitleByKey?.[`${note.subject_id}:${note.unit_number}`] || `Unit ${note.unit_number}`;
   };
@@ -86,6 +88,7 @@ export function NotesView({
       if (
         q &&
         !n.title.toLowerCase().includes(q) &&
+        !(n.unit_name ?? "").toLowerCase().includes(q) &&
         !(n.summary ?? "").toLowerCase().includes(q) &&
         !(n.content_markdown ?? "").toLowerCase().includes(q)
       ) {
@@ -115,6 +118,7 @@ export function NotesView({
       if (
         q &&
         !n.title.toLowerCase().includes(q) &&
+        !(n.unit_name ?? "").toLowerCase().includes(q) &&
         !(n.summary ?? "").toLowerCase().includes(q) &&
         !(n.subject?.short_name ?? "").toLowerCase().includes(q) &&
         !(n.content_markdown ?? "").toLowerCase().includes(q)
@@ -341,7 +345,7 @@ export function NotesView({
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <Badge tone="accent">{note.subject?.short_name ?? "Subject"}</Badge>
-                            {note.unit_number && (
+                            {getUnitLabel(note) && (
                               <Badge tone="neutral" className="max-w-full truncate">
                                 {getUnitLabel(note)}
                               </Badge>
@@ -417,7 +421,7 @@ export function NotesView({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge tone="accent">{note.subject?.short_name ?? "Subject"}</Badge>
-                      {note.unit_number && (
+                      {getUnitLabel(note) && (
                         <Badge tone="neutral" className="max-w-full truncate">
                           {getUnitLabel(note)}
                         </Badge>
