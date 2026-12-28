@@ -134,7 +134,7 @@ export function PublicSiteFooter() {
       style={{ borderColor: "var(--border)", color: "var(--fg-muted)" }}
     >
       <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-3 px-4 sm:flex-row sm:px-6">
-        <span>All Your Needs · B.Tech Academic Hub</span>
+        <span>All Your Needs · UCET Hazaribagh</span>
         <div className="flex items-center gap-4">
           <Link href="/" className="underline-offset-4 hover:underline">
             Home

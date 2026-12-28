@@ -73,7 +73,7 @@ export function BranchPicker({
         <div>
           <p className="text-sm font-semibold">Choose your batch</p>
           <p className="text-xs" style={{ color: "var(--fg-muted)" }}>
-            Session <span className="font-mono">{sessionLabel}</span>
+            UCET · Session <span className="font-mono">{sessionLabel}</span>
           </p>
         </div>
       </div>

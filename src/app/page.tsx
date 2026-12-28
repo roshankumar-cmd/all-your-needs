@@ -36,10 +36,10 @@ export default async function HomePage() {
             className="stagger-1 font-mono text-[11px] font-medium tracking-wider uppercase sm:text-xs"
             style={{ color: "var(--accent)" }}
           >
-            B.Tech Academic Hub · CSE · IT · ECE · MECH
+            UCET Hazaribagh · B.Tech Academic Hub
           </p>
           <h1 className="stagger-2 mt-1.5 text-2xl font-semibold tracking-tight sm:mt-3 sm:text-4xl">
-            Everything for today&apos;s classes, in one calm place.
+            Your UCET semester, all in one place.
           </h1>
           <p
             className="stagger-3 mt-1.5 text-xs leading-snug sm:mt-3 sm:text-base sm:leading-relaxed"
