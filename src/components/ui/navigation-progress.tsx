@@ -30,11 +30,17 @@ function NavigationProgressInner() {
   const slowTimerRef = useRef<number | null>(null);
   const stallTimerRef = useRef<number | null>(null);
   const hideBarTimerRef = useRef<number | null>(null);
+  const popDelayRef = useRef<number | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const activeRef = useRef(false);
+  const stalledRef = useRef(false);
   const currentUrlRef = useRef("");
 
   const clearNavTimers = () => {
+    if (popDelayRef.current !== null) {
+      window.clearTimeout(popDelayRef.current);
+      popDelayRef.current = null;
+    }
     if (trickleRef.current !== null) {
       window.clearInterval(trickleRef.current);
       trickleRef.current = null;
@@ -58,8 +64,13 @@ function NavigationProgressInner() {
   };
 
   const finish = () => {
-    if (!activeRef.current && navPhase !== "stalled") return;
+    if (popDelayRef.current !== null) {
+      window.clearTimeout(popDelayRef.current);
+      popDelayRef.current = null;
+    }
+    if (!activeRef.current && !stalledRef.current) return;
     activeRef.current = false;
+    stalledRef.current = false;
     clearNavTimers();
     setShowPill(false);
     setNavPhase("idle");
@@ -73,6 +84,7 @@ function NavigationProgressInner() {
   const begin = () => {
     clearNavTimers();
     activeRef.current = true;
+    stalledRef.current = false;
     setBarVisible(true);
     setShowPill(false);
     setNavPhase("loading");
@@ -106,6 +118,7 @@ function NavigationProgressInner() {
         window.clearInterval(trickleRef.current);
         trickleRef.current = null;
       }
+      stalledRef.current = true;
       setBarVisible(false);
       setProgress(0);
       setShowPill(true);
@@ -156,17 +169,39 @@ function NavigationProgressInner() {
       }
     };
 
-    const onPopState = () => begin();
+    const onPopState = () => {
+      const nextKey = `${window.location.pathname}${window.location.search}`;
+      // If Next.js already updated the route (or only hash/state changed), don't start a stuck loader
+      if (nextKey === currentUrlRef.current) {
+        finish();
+        return;
+      }
+      // Wait briefly so cached Back/Forward navigations finish without triggering a false loader
+      if (popDelayRef.current !== null) {
+        window.clearTimeout(popDelayRef.current);
+      }
+      popDelayRef.current = window.setTimeout(() => {
+        popDelayRef.current = null;
+        const latestKey = `${window.location.pathname}${window.location.search}`;
+        if (latestKey !== currentUrlRef.current) {
+          begin();
+        }
+      }, 120);
+    };
+
+    const onPageShow = () => finish();
 
     window.addEventListener("ayn:nav-start", onNavStart);
     document.addEventListener("click", onClick, true);
     window.addEventListener("popstate", onPopState);
+    window.addEventListener("pageshow", onPageShow);
 
     return () => {
       clearNavTimers();
       window.removeEventListener("ayn:nav-start", onNavStart);
       document.removeEventListener("click", onClick, true);
       window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("pageshow", onPageShow);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
