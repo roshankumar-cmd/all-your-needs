@@ -26,8 +26,15 @@ export function GlobalSearchModal({
   const [retryToken, setRetryToken] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const loadedKeyRef = useRef<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const scopeKey = `${branchCode}:sem-${semNumber}`;
+
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -49,12 +56,14 @@ export function GlobalSearchModal({
         return res.json() as Promise<{ items?: SearchIndexItem[] }>;
       })
       .then((data) => {
+        if (controller.signal.aborted) return;
         setItems(Array.isArray(data.items) ? data.items : []);
         loadedKeyRef.current = scopeKey;
         setRetryToken(0);
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
+        if (controller.signal.aborted) return;
         setError("Could not load search index. Try again.");
       })
       .finally(() => {
@@ -107,14 +116,15 @@ export function GlobalSearchModal({
             Search semester content
           </label>
           <input
+            ref={inputRef}
             id="global-search-input"
             type="search"
-            autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 e.preventDefault();
+                e.stopPropagation();
                 onClose();
               } else if (e.key === "ArrowDown" && results.length > 0) {
                 e.preventDefault();
@@ -122,7 +132,7 @@ export function GlobalSearchModal({
               } else if (e.key === "ArrowUp" && results.length > 0) {
                 e.preventDefault();
                 setActiveIndex((idx) => (idx - 1 + results.length) % results.length);
-              } else if (e.key === "Enter" && results.length > 0) {
+              } else if (e.key === "Enter" && !e.nativeEvent.isComposing && results.length > 0) {
                 const chosen = results[activeIndex] ?? results[0];
                 if (chosen) {
                   e.preventDefault();

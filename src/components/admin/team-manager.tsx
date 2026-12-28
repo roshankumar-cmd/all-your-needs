@@ -1060,21 +1060,31 @@ export function TeamManager({
               return;
             }
             setChangingMainPassword(true);
-            const res = await changeMainAdminPasswordAction({
-              currentPassword,
-              newPassword: newMainPassword,
-            });
-            setChangingMainPassword(false);
-            const fb: FeedbackState = {
-              tone: res.ok ? "success" : "danger",
-              text: res.message,
-            };
-            setMainPasswordFeedback(fb);
-            showToast(fb);
-            if (res.ok) {
-              setCurrentPassword("");
-              setNewMainPassword("");
-              setConfirmMainPassword("");
+            try {
+              const res = await changeMainAdminPasswordAction({
+                currentPassword,
+                newPassword: newMainPassword,
+              });
+              const fb: FeedbackState = {
+                tone: res.ok ? "success" : "danger",
+                text: res.message,
+              };
+              setMainPasswordFeedback(fb);
+              showToast(fb);
+              if (res.ok) {
+                setCurrentPassword("");
+                setNewMainPassword("");
+                setConfirmMainPassword("");
+              }
+            } catch {
+              const fb: FeedbackState = {
+                tone: "danger",
+                text: "Could not update password. Please try again.",
+              };
+              setMainPasswordFeedback(fb);
+              showToast(fb);
+            } finally {
+              setChangingMainPassword(false);
             }
           }}
           className="mt-4 space-y-3"
@@ -1184,22 +1194,30 @@ export function TeamManager({
                 return;
               }
               setResettingSubPassword(true);
-              const res = await resetSubAdminPasswordAction({
-                userId: resetTarget.user_id,
-                newPassword: resetPasswordValue,
-              });
-              setResettingSubPassword(false);
-              const fb: FeedbackState = {
-                tone: res.ok ? "success" : "danger",
-                text: res.message,
-              };
-              if (res.ok) {
-                setUserFeedback((prev) => ({ ...prev, [resetTarget.user_id]: fb }));
-                showToast(fb);
-                setResetTarget(null);
-                setResetPasswordValue("");
-              } else {
-                setResetModalFeedback(fb);
+              try {
+                const res = await resetSubAdminPasswordAction({
+                  userId: resetTarget.user_id,
+                  newPassword: resetPasswordValue,
+                });
+                const fb: FeedbackState = {
+                  tone: res.ok ? "success" : "danger",
+                  text: res.message,
+                };
+                if (res.ok) {
+                  setUserFeedback((prev) => ({ ...prev, [resetTarget.user_id]: fb }));
+                  showToast(fb);
+                  setResetTarget(null);
+                  setResetPasswordValue("");
+                } else {
+                  setResetModalFeedback(fb);
+                }
+              } catch {
+                setResetModalFeedback({
+                  tone: "danger",
+                  text: "Could not reset password. Please try again.",
+                });
+              } finally {
+                setResettingSubPassword(false);
               }
             }}
             className="space-y-4"

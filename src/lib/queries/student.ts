@@ -136,53 +136,24 @@ export const getCachedReferenceData = cache(async (): Promise<{
   return fetchReferenceDataCached();
 });
 
-const fetchStudentContextCached = unstable_cache(
-  async (normalizedBranch: string, semNumber: number): Promise<StudentContextData | null> => {
+const fetchContextOfferingsCached = unstable_cache(
+  async (branchId: string, semesterId: string, sessionId: string): Promise<Subject[]> => {
     const supabase = createPublicSupabaseClient();
-    const [
-      { data: branches, error: branchesErr },
-      { data: semesters, error: semestersErr },
-      { data: sessions, error: sessionsErr },
-    ] = await Promise.all([
-      supabase.from("branches").select("*").eq("is_active", true).order("sort_order"),
-      supabase.from("semesters").select("*").order("number"),
-      supabase.from("academic_sessions").select("*").eq("is_current", true).limit(1),
-    ]);
-    if (branchesErr) throw new Error(`Failed to fetch branches: ${branchesErr.message}`);
-    if (semestersErr) throw new Error(`Failed to fetch semesters: ${semestersErr.message}`);
-    if (sessionsErr) throw new Error(`Failed to fetch sessions: ${sessionsErr.message}`);
-
-    const branch = (branches ?? []).find((b) => b.code === normalizedBranch) as Branch | undefined;
-    const semester = (semesters ?? []).find((s) => s.number === semNumber) as Semester | undefined;
-    const session = (sessions?.[0] ?? null) as AcademicSession | null;
-
-    if (!branch || !semester || !session) return null;
-
     const { data: offerings, error: offeringsErr } = await supabase
       .from("subject_offerings")
       .select("sort_order, subject:subjects(*)")
-      .eq("branch_id", branch.id)
-      .eq("semester_id", semester.id)
-      .eq("session_id", session.id)
+      .eq("branch_id", branchId)
+      .eq("semester_id", semesterId)
+      .eq("session_id", sessionId)
       .eq("is_active", true)
       .order("sort_order");
     if (offeringsErr) throw new Error(`Failed to fetch subject offerings: ${offeringsErr.message}`);
 
-    const subjects = (offerings ?? [])
+    return (offerings ?? [])
       .map((o: any) => o.subject as Subject | null)
       .filter((s): s is Subject => Boolean(s && s.is_active));
-
-    return {
-      branch,
-      semester,
-      session,
-      branches: (branches ?? []) as Branch[],
-      semesters: (semesters ?? []) as Semester[],
-      subjects,
-      isPreviewMode: false,
-    };
   },
-  ["student-context"],
+  ["student-context-offerings"],
   { revalidate: REVALIDATE_SECONDS, tags: ["structure"] }
 );
 
@@ -191,7 +162,8 @@ export const getStudentContext = cache(
     const semNumber = parseSemSlug(semSlug);
     if (!semNumber) return null;
 
-    const normalizedBranch = branchCode.toLowerCase();
+    const normalizedBranch = branchCode.trim().toLowerCase();
+    if (!normalizedBranch || normalizedBranch.length > 32) return null;
 
     if (!isSupabaseConfigured()) {
       const branch = PREVIEW_BRANCHES.find((b) => b.code === normalizedBranch);
@@ -208,7 +180,24 @@ export const getStudentContext = cache(
       };
     }
 
-    return fetchStudentContextCached(normalizedBranch, semNumber);
+    const directory = await getDirectoryOverview();
+    const branch = directory.branches.find((b) => b.code === normalizedBranch);
+    const semester = directory.semesters.find((s) => s.number === semNumber);
+    const session = directory.session?.is_current ? directory.session : null;
+
+    if (!branch || !semester || !session) return null;
+
+    const subjects = await fetchContextOfferingsCached(branch.id, semester.id, session.id);
+
+    return {
+      branch,
+      semester,
+      session,
+      branches: directory.branches,
+      semesters: directory.semesters,
+      subjects,
+      isPreviewMode: false,
+    };
   }
 );
 

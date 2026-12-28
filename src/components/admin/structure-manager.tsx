@@ -234,7 +234,20 @@ export function StructureManager({
               <select
                 id="s-sem"
                 value={semesterId}
-                onChange={(e) => setSemesterId(e.target.value)}
+                onChange={(e) => {
+                  const nextSemId = e.target.value;
+                  setSemesterId(nextSemId);
+                  if (editingId) {
+                    const matched = offerings.filter(
+                      (o) =>
+                        o.subject_id === editingId &&
+                        o.semester_id === nextSemId &&
+                        o.session_id === sessionId
+                    );
+                    setSelectedBranches(Array.from(new Set(matched.map((o) => o.branch_id))));
+                    setProfName(matched[0]?.professor_name ?? "");
+                  }
+                }}
                 className="field-input"
               >
                 {semesters.map((s) => (
@@ -251,7 +264,20 @@ export function StructureManager({
               <select
                 id="s-sess"
                 value={sessionId}
-                onChange={(e) => setSessionId(e.target.value)}
+                onChange={(e) => {
+                  const nextSessId = e.target.value;
+                  setSessionId(nextSessId);
+                  if (editingId) {
+                    const matched = offerings.filter(
+                      (o) =>
+                        o.subject_id === editingId &&
+                        o.semester_id === semesterId &&
+                        o.session_id === nextSessId
+                    );
+                    setSelectedBranches(Array.from(new Set(matched.map((o) => o.branch_id))));
+                    setProfName(matched[0]?.professor_name ?? "");
+                  }
+                }}
                 className="field-input"
               >
                 {sessions.map((s) => (

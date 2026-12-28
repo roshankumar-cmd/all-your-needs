@@ -277,7 +277,7 @@ export function PdfUploader({
         <span className="mt-0.5 text-[11px]" style={{ color: "var(--fg-muted)" }}>
           PDF, JPG, PNG, WebP, or GIF (images auto-resized for fast mobile viewing) ·{" "}
           {bucket === "pending-docs"
-            ? "stored privately until approved"
+            ? "staged privately until published"
             : "published directly"}
         </span>
       </button>

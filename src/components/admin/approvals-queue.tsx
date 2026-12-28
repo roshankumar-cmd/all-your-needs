@@ -371,7 +371,12 @@ export function ApprovalsQueue({
               <div className="flex shrink-0 gap-2">
                 <button
                   type="button"
-                  disabled={busyId === edit.id}
+                  disabled={busyId === edit.id || edit.status === "processing"}
+                  title={
+                    edit.status === "processing"
+                      ? "Cannot reject while processing — retry approval if stalled (>5 min)."
+                      : undefined
+                  }
                   onClick={() => handleReject(edit.id)}
                   className="btn-danger"
                 >

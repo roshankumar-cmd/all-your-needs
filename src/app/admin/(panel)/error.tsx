@@ -1,14 +1,20 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { AlertCircle, LayoutDashboard, RefreshCw } from "lucide-react";
 
 export default function AdminPanelError({
+  error,
   reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  useEffect(() => {
+    console.error("[AdminPanelError]", error);
+  }, [error]);
+
   return (
     <div className="flex min-h-[60vh] items-center justify-center px-4 py-12">
       <div className="surface-card page-enter max-w-md p-8 text-center">
