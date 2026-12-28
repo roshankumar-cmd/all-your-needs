@@ -128,7 +128,7 @@ export default async function AdminContentPage({
   let unitSuggestionsBySubject: Record<string, string[]> | undefined;
   let unitTitleByKey: Record<string, string> | undefined;
 
-  if (entityType === "class_notes") {
+  if (entityType === "class_notes" || entityType === "daily_updates") {
     const { data: syllabusRows } = await supabase
       .from("syllabus_topics")
       .select("subject_id, unit_number, unit_title")

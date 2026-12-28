@@ -365,6 +365,20 @@ export function DraftEditModal({
               </div>
             </div>
             <div>
+              <label htmlFor="de-daily-unit-name" className="mb-1 block text-xs font-medium">
+                Unit Name (optional)
+              </label>
+              <input
+                id="de-daily-unit-name"
+                type="text"
+                maxLength={180}
+                placeholder="e.g. Matrices & Linear Algebra"
+                value={formState.unit_name ?? ""}
+                onChange={(e) => updateField("unit_name", e.target.value)}
+                className="field-input"
+              />
+            </div>
+            <div>
               <label htmlFor="de-overview" className="mb-1 block text-xs font-medium">
                 Today&apos;s Class Overview
               </label>

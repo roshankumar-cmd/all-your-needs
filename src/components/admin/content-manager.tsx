@@ -132,7 +132,7 @@ export function ContentManager({
   };
 
   const activeUnitSuggestions = (() => {
-    if (entityType !== "class_notes") return [];
+    if (entityType !== "class_notes" && entityType !== "daily_updates") return [];
     const subjectList = unitSuggestionsBySubject?.[formState.subject_id] ?? [];
     const typed = String(formState.unit_name ?? "").trim().toLowerCase();
     if (!typed) return subjectList;
@@ -748,6 +748,11 @@ export function ContentManager({
                       Prof. Marked
                     </Badge>
                   )}
+                  {entityType === "daily_updates" && item.unit_name && (
+                    <Badge tone="neutral" className="max-w-full truncate">
+                      {item.unit_name}
+                    </Badge>
+                  )}
                   {entityType === "class_notes" && getNoteUnitLabel(item) && (
                     <Badge tone="neutral" className="max-w-full truncate">
                       {getNoteUnitLabel(item)}
@@ -1085,6 +1090,60 @@ export function ContentManager({
                     className="field-input"
                   />
                 </div>
+              </div>
+              <div className="relative">
+                <label htmlFor="f-daily-unit-name" className="mb-1 block text-xs font-medium">
+                  Unit Name (optional)
+                </label>
+                <input
+                  id="f-daily-unit-name"
+                  type="text"
+                  autoComplete="off"
+                  maxLength={180}
+                  placeholder="e.g. Matrices & Linear Algebra"
+                  value={formState.unit_name ?? ""}
+                  onFocus={() => setUnitSuggestOpen(true)}
+                  onBlur={() => setUnitSuggestOpen(false)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && unitSuggestOpen) {
+                      e.stopPropagation();
+                      setUnitSuggestOpen(false);
+                    }
+                  }}
+                  onChange={(e) => {
+                    updateField("unit_name", e.target.value);
+                    setUnitSuggestOpen(true);
+                  }}
+                  className="field-input"
+                />
+                {unitSuggestOpen && activeUnitSuggestions.length > 0 && (
+                  <ul
+                    role="listbox"
+                    aria-label="Unit name suggestions"
+                    className="absolute top-full right-0 left-0 z-30 mt-1 max-h-48 overflow-y-auto rounded-lg border py-1 shadow-lg"
+                    style={{
+                      backgroundColor: "var(--surface)",
+                      borderColor: "var(--border-strong)",
+                    }}
+                  >
+                    {activeUnitSuggestions.map((suggestion) => (
+                      <li key={suggestion} role="option" aria-selected={false}>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            updateField("unit_name", suggestion);
+                            setUnitSuggestOpen(false);
+                          }}
+                          className="block w-full truncate px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--surface-muted)]"
+                          style={{ color: "var(--fg)" }}
+                        >
+                          {suggestion}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
               <div>
                 <label htmlFor="f-overview" className="mb-1 block text-xs font-medium">

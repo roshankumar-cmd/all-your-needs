@@ -88,6 +88,13 @@ export const scopeFieldsSchema = z.object({
 
 export const dailyUpdateSchema = scopeFieldsSchema.extend({
   update_date: requiredIsoDate("Enter a valid date."),
+  unit_name: z
+    .string()
+    .trim()
+    .max(180)
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.trim() !== "" ? v.trim() : null)),
   class_overview: z.string().max(4000).optional().nullable(),
   homework_text: z.string().max(4000).optional().nullable(),
   homework_due_date: optionalIsoDate,

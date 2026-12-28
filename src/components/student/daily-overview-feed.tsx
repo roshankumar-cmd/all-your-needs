@@ -84,6 +84,11 @@ export function DailyOverviewFeed({
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge tone="accent">{item.subject?.short_name ?? "Subject"}</Badge>
+                        {item.unit_name?.trim() && (
+                          <Badge tone="neutral" className="max-w-full truncate">
+                            {item.unit_name.trim()}
+                          </Badge>
+                        )}
                       </div>
                       {item.class_overview && (
                         <p className="mt-2.5 break-words text-sm leading-relaxed">

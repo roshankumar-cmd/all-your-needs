@@ -105,6 +105,7 @@ export interface DailyUpdate {
   branch_ids?: string[] | null;
   subject_id: string;
   update_date: string;
+  unit_name?: string | null;
   class_overview: string | null;
   homework_text: string | null;
   homework_due_date: string | null;

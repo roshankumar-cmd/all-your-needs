@@ -158,6 +158,11 @@ export function HomeworkView({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge tone="accent">{item.subject?.short_name ?? "Subject"}</Badge>
+                    {item.unit_name?.trim() && (
+                      <Badge tone="neutral" className="max-w-full truncate">
+                        {item.unit_name.trim()}
+                      </Badge>
+                    )}
                     <Badge tone={due === tomorrow ? "warn" : due === today ? "danger" : "neutral"}>
                       {due === today || due === tomorrow
                         ? `Due ${formatDayHeading(due)} (${formatShortDate(due)})`
