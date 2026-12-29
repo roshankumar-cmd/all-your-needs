@@ -6,13 +6,19 @@ import {
 } from "@/components/student/public-site-shell";
 import { SupportCard } from "@/components/student/support-card";
 import { getSiteSettings } from "@/lib/queries/site";
+import { buildPublicPageMetadata } from "@/lib/seo";
 
 export const revalidate = 300;
 
-export const metadata: Metadata = {
-  title: "Support — All Your Needs",
-  description: "Support All Your Needs via UPI QR code or UPI ID.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getSiteSettings();
+  return buildPublicPageMetadata({
+    title: "Support — All Your Needs",
+    description: "Support All Your Needs via UPI QR code or UPI ID.",
+    path: "/support",
+    noIndex: !settings.support_enabled,
+  });
+}
 
 export default async function SupportPage() {
   const settings = await getSiteSettings();

@@ -1,9 +1,25 @@
 import { notFound } from "next/navigation";
 import { AssignmentsView } from "@/components/student/assignments-view";
 import { getAssignments, getStudentContext } from "@/lib/queries/student";
+import { buildStudentSectionMetadata } from "@/lib/seo";
 import { buildStudentHref } from "@/lib/utils";
 
 export const revalidate = 300;
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ branch: string; sem: string }>;
+}) {
+  const { branch, sem } = await params;
+  return buildStudentSectionMetadata({
+    branch,
+    sem,
+    sectionTitle: "Assignments",
+    sectionDescription: "Deadlines, professor instructions, and step-by-step guides.",
+    sectionPath: "assignments",
+  });
+}
 
 export default async function AssignmentsPage({
   params,

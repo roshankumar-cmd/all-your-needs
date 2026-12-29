@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
-import { ArrowRight, BookOpen, Loader2 } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { ArrowRight, BookOpen } from "lucide-react";
 import { startNavigationProgress } from "@/components/ui/navigation-progress";
 import { buildStudentHref, cn } from "@/lib/utils";
 import type { Branch, Semester } from "@/types/database";
@@ -18,21 +18,23 @@ export function BranchPicker({
   semesters: Semester[];
   sessionLabel: string;
 }) {
-  const router = useRouter();
   const defaultBranch = branches[0]?.code ?? "cse";
+  const activeSemesters = semesters.filter((s) => s.is_active);
   const defaultSem =
-    semesters.find((s) => s.is_default)?.number ?? semesters[0]?.number ?? 1;
+    activeSemesters.find((s) => s.is_default)?.number ??
+    activeSemesters[0]?.number ??
+    semesters[0]?.number ??
+    1;
 
   const [selectedBranch, setSelectedBranch] = useState(defaultBranch);
   const [selectedSem, setSelectedSem] = useState(defaultSem);
-  const [isNavigating, startTransition] = useTransition();
 
   useEffect(() => {
     try {
       const raw = localStorage.getItem(LAST_PICK_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as { branch: string; sem: number };
-        if (parsed.branch) {
+        if (parsed.branch && branches.some((b) => b.code === parsed.branch)) {
           setSelectedBranch(parsed.branch);
         }
         if (parsed.sem && semesters.some((s) => s.number === parsed.sem && s.is_active)) {
@@ -42,9 +44,9 @@ export function BranchPicker({
     } catch {
       // Ignore storage errors
     }
-  }, [semesters]);
+  }, [branches, semesters]);
 
-  const handleOpen = (branchCode = selectedBranch, semNum = selectedSem) => {
+  const rememberSelection = (branchCode: string, semNum: number) => {
     try {
       localStorage.setItem(
         LAST_PICK_KEY,
@@ -54,12 +56,10 @@ export function BranchPicker({
       // Ignore
     }
     startNavigationProgress();
-    startTransition(() => {
-      router.push(buildStudentHref(branchCode, semNum));
-    });
   };
 
   const activeBranchObj = branches.find((b) => b.code === selectedBranch);
+  const selectedHref = buildStudentHref(selectedBranch, selectedSem);
 
   return (
     <div className="surface-card p-4 sm:p-8">
@@ -164,25 +164,39 @@ export function BranchPicker({
       </fieldset>
 
       <div className="mt-4 flex justify-end sm:mt-7">
-        <button
-          type="button"
-          disabled={isNavigating}
-          onClick={() => handleOpen()}
+        <Link
+          href={selectedHref}
+          onClick={() => rememberSelection(selectedBranch, selectedSem)}
           className="btn-primary w-full sm:w-auto"
         >
-          {isNavigating ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Opening…
-            </>
-          ) : (
-            <>
-              Open {activeBranchObj?.short_label ?? selectedBranch.toUpperCase()} · Sem {selectedSem}
-              <ArrowRight className="h-4 w-4" />
-            </>
-          )}
-        </button>
+          Open {activeBranchObj?.short_label ?? selectedBranch.toUpperCase()} · Sem {selectedSem}
+          <ArrowRight className="h-4 w-4" />
+        </Link>
       </div>
+
+      {branches.length > 0 && activeSemesters.length > 0 && (
+        <nav
+          aria-label="Direct batch links"
+          className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t pt-4 text-xs"
+          style={{ borderColor: "var(--border)", color: "var(--fg-muted)" }}
+        >
+          <span className="font-mono text-[10px] tracking-wider uppercase">
+            Quick links:
+          </span>
+          {branches.flatMap((branch) =>
+            activeSemesters.map((sem) => (
+              <Link
+                key={`${branch.id}-${sem.id}`}
+                href={buildStudentHref(branch.code, sem.number)}
+                onClick={() => rememberSelection(branch.code, sem.number)}
+                className="font-medium underline-offset-4 transition-colors hover:text-[var(--accent)] hover:underline"
+              >
+                {branch.short_label} Sem {sem.number}
+              </Link>
+            ))
+          )}
+        </nav>
+      )}
     </div>
   );
 }

@@ -11,9 +11,24 @@ import {
   getDailyUpdates,
   getStudentContext,
 } from "@/lib/queries/student";
+import { buildStudentSectionMetadata } from "@/lib/seo";
 import { buildStudentHref, formatShortDate, getTodayISO } from "@/lib/utils";
 
 export const revalidate = 300;
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ branch: string; sem: string }>;
+}) {
+  const { branch, sem } = await params;
+  return buildStudentSectionMetadata({
+    branch,
+    sem,
+    sectionTitle: "Daily Overview",
+    sectionDescription: "Today's class updates, lecture notes, homework, and announcements.",
+  });
+}
 
 export default async function StudentDashboardPage({
   params,

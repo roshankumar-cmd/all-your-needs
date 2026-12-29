@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Mail } from "lucide-react";
 import {
@@ -7,9 +8,17 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { SocialIconLinks, type SocialLinkEntry } from "@/components/ui/social-icons";
 import { getPublicTeamMembers, getSiteSettings } from "@/lib/queries/site";
+import { buildPublicPageMetadata } from "@/lib/seo";
 import type { TeamMember } from "@/types/database";
 
 export const revalidate = 300;
+
+export const metadata: Metadata = buildPublicPageMetadata({
+  title: "About — All Your Needs",
+  description:
+    "Learn about All Your Needs, the academic hub built for UCET students, and meet the contributors behind it.",
+  path: "/about",
+});
 
 function getInitials(name: string): string {
   return name
