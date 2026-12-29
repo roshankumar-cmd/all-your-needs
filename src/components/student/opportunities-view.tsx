@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
   Clock,
@@ -13,6 +13,10 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
+import {
+  DeepLinkFocus,
+  scrollToFocusedElement,
+} from "@/components/student/deep-link-focus";
 import { OPPORTUNITY_TYPE_LABELS } from "@/lib/constants";
 import { formatShortDate, getDueMeta } from "@/lib/utils";
 import type { Opportunity, OpportunityType } from "@/types/database";
@@ -26,6 +30,42 @@ export function OpportunitiesView({
   const [typeFilter, setTypeFilter] = useState<"all" | OpportunityType>("all");
   const [statusFilter, setStatusFilter] = useState<"open" | "all">("open");
   const [query, setQuery] = useState("");
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      cleanupRef.current?.();
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const focusOpportunity = useCallback(
+    (targetId: string) => {
+      const target = opportunities.find((item) => item.id === targetId);
+      if (!target) return;
+
+      setTypeFilter("all");
+      setStatusFilter("all");
+      setQuery("");
+      setHighlightedId(target.id);
+
+      cleanupRef.current?.();
+      cleanupRef.current = scrollToFocusedElement(`opportunity-${target.id}`);
+
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedId((prev) => (prev === target.id ? null : prev));
+        highlightTimerRef.current = null;
+      }, 2600);
+    },
+    [opportunities]
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -49,6 +89,7 @@ export function OpportunitiesView({
 
   return (
     <div className="space-y-5">
+      <DeepLinkFocus param="item" onTarget={focusOpportunity} />
       <search className="surface-card grid gap-3 p-4 sm:grid-cols-3">
         <div className="relative">
           <label htmlFor="opp-search" className="visually-hidden">
@@ -149,7 +190,20 @@ export function OpportunitiesView({
                   : null;
 
             return (
-              <article key={item.id} className="surface-card min-w-0 overflow-hidden p-5 sm:p-6">
+              <article
+                key={item.id}
+                id={`opportunity-${item.id}`}
+                className="surface-card min-w-0 scroll-mt-24 overflow-hidden p-5 transition-shadow duration-500 sm:p-6"
+                style={
+                  highlightedId === item.id
+                    ? {
+                        borderColor: "var(--accent)",
+                        boxShadow:
+                          "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                      }
+                    : undefined
+                }
+              >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">

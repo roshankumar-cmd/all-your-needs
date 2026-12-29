@@ -1,10 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { LocalCheck } from "@/components/ui/local-check";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
+import {
+  DeepLinkFocus,
+  scrollToFocusedElement,
+} from "@/components/student/deep-link-focus";
 import { formatDayHeading, formatShortDate, getTodayISO, getTomorrowISO } from "@/lib/utils";
 import type { DailyUpdate, Subject } from "@/types/database";
 
@@ -21,6 +25,8 @@ export function HomeworkView({
   const [tab, setTab] = useState<TabKey>("tomorrow");
   const [subjectId, setSubjectId] = useState("all");
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
   const today = getTodayISO();
   const tomorrow = getTomorrowISO();
 
@@ -30,40 +36,43 @@ export function HomeworkView({
   );
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const targetId = params.get("hw");
-    if (!targetId) return;
-
-    const target = withHomework.find((u) => u.id === targetId);
-    if (!target) return;
-
-    const due = target.homework_due_date ?? target.update_date;
-    if (due === today || due === tomorrow || target.update_date === today) {
-      setTab("tomorrow");
-    } else if (due >= today) {
-      setTab("upcoming");
-    } else {
-      setTab("past");
-    }
-    setSubjectId("all");
-    setHighlightedId(target.id);
-
-    const scrollTimer = window.setTimeout(() => {
-      const el = document.getElementById(`hw-${target.id}`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
-    }, 80);
-
-    const clearTimer = window.setTimeout(() => {
-      setHighlightedId((prev) => (prev === target.id ? null : prev));
-    }, 2600);
-
     return () => {
-      window.clearTimeout(scrollTimer);
-      window.clearTimeout(clearTimer);
+      cleanupRef.current?.();
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
     };
-  }, [withHomework, today, tomorrow]);
+  }, []);
+
+  const focusHomework = useCallback(
+    (targetId: string) => {
+      const target = withHomework.find((u) => u.id === targetId);
+      if (!target) return;
+
+      const due = target.homework_due_date ?? target.update_date;
+      if (due === today || due === tomorrow || target.update_date === today) {
+        setTab("tomorrow");
+      } else if (due >= today) {
+        setTab("upcoming");
+      } else {
+        setTab("past");
+      }
+      setSubjectId("all");
+      setHighlightedId(target.id);
+
+      cleanupRef.current?.();
+      cleanupRef.current = scrollToFocusedElement(`hw-${target.id}`);
+
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedId((prev) => (prev === target.id ? null : prev));
+        highlightTimerRef.current = null;
+      }, 2600);
+    },
+    [withHomework, today, tomorrow]
+  );
 
   const filtered = useMemo(() => {
     return withHomework.filter((u) => {
@@ -77,6 +86,7 @@ export function HomeworkView({
 
   return (
     <div className="space-y-5">
+      <DeepLinkFocus param="hw" onTarget={focusHomework} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
           className="inline-flex rounded-lg border p-1"

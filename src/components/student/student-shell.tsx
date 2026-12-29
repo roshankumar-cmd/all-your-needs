@@ -146,6 +146,9 @@ export function StudentShell({
   }, [pathname]);
 
   const switchSelection = (nextBranch: string, nextSem: number) => {
+    const targetSem = ctx.semesters.find((s) => s.number === nextSem);
+    if (!targetSem || !targetSem.is_active) return;
+    if (nextBranch === ctx.branch.code && nextSem === ctx.semester.number) return;
     const suffix = pathname.startsWith(basePath)
       ? pathname.slice(basePath.length)
       : "";
@@ -411,8 +414,8 @@ export function StudentShell({
                     }}
                   >
                     {ctx.semesters.map((s) => (
-                      <option key={s.id} value={s.number}>
-                        Sem {s.number}
+                      <option key={s.id} value={s.number} disabled={!s.is_active}>
+                        {s.is_active ? `Sem ${s.number}` : `Sem ${s.number} (Soon)`}
                       </option>
                     ))}
                   </select>
@@ -561,8 +564,8 @@ export function StudentShell({
               }}
             >
               {ctx.semesters.map((s) => (
-                <option key={s.id} value={s.number}>
-                  Sem {s.number}
+                <option key={s.id} value={s.number} disabled={!s.is_active}>
+                  {s.is_active ? `Sem ${s.number}` : `Sem ${s.number} (Soon)`}
                 </option>
               ))}
             </select>

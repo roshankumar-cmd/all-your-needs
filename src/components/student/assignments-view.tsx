@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ClipboardList, Clock, FileCheck2, Info } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { LocalCheck } from "@/components/ui/local-check";
 import { UpdateNote } from "@/components/ui/update-note";
+import {
+  DeepLinkFocus,
+  scrollToFocusedElement,
+} from "@/components/student/deep-link-focus";
 import { formatShortDate, getDueMeta } from "@/lib/utils";
 import type { Assignment, Subject } from "@/types/database";
 
@@ -73,6 +77,41 @@ export function AssignmentsView({
 }) {
   const [subjectId, setSubjectId] = useState("all");
   const [statusFilter, setStatusFilter] = useState<"active" | "all" | "closed">("all");
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      cleanupRef.current?.();
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const focusAssignment = useCallback(
+    (targetId: string) => {
+      const target = assignments.find((a) => a.id === targetId);
+      if (!target) return;
+
+      setSubjectId("all");
+      setStatusFilter("all");
+      setHighlightedId(target.id);
+
+      cleanupRef.current?.();
+      cleanupRef.current = scrollToFocusedElement(`assignment-${target.id}`);
+
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedId((prev) => (prev === target.id ? null : prev));
+        highlightTimerRef.current = null;
+      }, 2600);
+    },
+    [assignments]
+  );
 
   const filtered = useMemo(() => {
     return assignments.filter((a) => {
@@ -86,6 +125,7 @@ export function AssignmentsView({
 
   return (
     <div className="space-y-5">
+      <DeepLinkFocus param="item" onTarget={focusAssignment} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
           className="inline-flex rounded-lg border p-1"
@@ -159,7 +199,20 @@ export function AssignmentsView({
                     : "accent";
 
             return (
-              <article key={a.id} className="surface-card min-w-0 overflow-hidden p-4 sm:p-6">
+              <article
+                key={a.id}
+                id={`assignment-${a.id}`}
+                className="surface-card min-w-0 scroll-mt-24 overflow-hidden p-4 transition-shadow duration-500 sm:p-6"
+                style={
+                  highlightedId === a.id
+                    ? {
+                        borderColor: "var(--accent)",
+                        boxShadow:
+                          "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                      }
+                    : undefined
+                }
+              >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">

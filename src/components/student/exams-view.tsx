@@ -1,10 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarDays, Clock, MapPin, ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
+import {
+  DeepLinkFocus,
+  scrollToFocusedElement,
+} from "@/components/student/deep-link-focus";
 import { EXAM_TYPE_LABELS } from "@/lib/constants";
 import { formatShortDate, getExamCountdown } from "@/lib/utils";
 import type { Exam } from "@/types/database";
@@ -16,6 +21,39 @@ export function ExamsView({
   exams: Exam[];
   basePath: string;
 }) {
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      cleanupRef.current?.();
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const focusExam = useCallback(
+    (targetId: string) => {
+      const target = exams.find((exam) => exam.id === targetId);
+      if (!target) return;
+
+      setHighlightedId(target.id);
+      cleanupRef.current?.();
+      cleanupRef.current = scrollToFocusedElement(`exam-${target.id}`);
+
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedId((prev) => (prev === target.id ? null : prev));
+        highlightTimerRef.current = null;
+      }, 2600);
+    },
+    [exams]
+  );
+
   if (exams.length === 0) {
     return (
       <div className="surface-card px-6 py-12 text-center">
@@ -29,6 +67,7 @@ export function ExamsView({
 
   return (
     <div className="grid gap-4">
+      <DeepLinkFocus param="item" onTarget={focusExam} />
       {exams.map((exam) => {
         const countdown = getExamCountdown(exam.exam_date);
         const tone = countdown.isPast
@@ -40,7 +79,20 @@ export function ExamsView({
               : "accent";
 
         return (
-          <article key={exam.id} className="surface-card min-w-0 overflow-hidden p-5 sm:p-6">
+          <article
+            key={exam.id}
+            id={`exam-${exam.id}`}
+            className="surface-card min-w-0 scroll-mt-24 overflow-hidden p-5 transition-shadow duration-500 sm:p-6"
+            style={
+              highlightedId === exam.id
+                ? {
+                    borderColor: "var(--accent)",
+                    boxShadow:
+                      "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                  }
+                : undefined
+            }
+          >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">

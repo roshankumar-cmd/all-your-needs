@@ -1,10 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpenCheck, Calendar, CheckCircle2, Clock, Download, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
+import {
+  DeepLinkFocus,
+  scrollToFocusedElement,
+} from "@/components/student/deep-link-focus";
 import { isImageMimeType } from "@/lib/constants";
 import { formatDayHeading, formatFileSize, formatShortDate, getTodayISO } from "@/lib/utils";
 import type { ChapterNoteStatus, ClassNote, Subject } from "@/types/database";
@@ -36,39 +40,44 @@ export function NotesView({
   const [chapterStatusFilter, setChapterStatusFilter] = useState<"all" | ChapterNoteStatus>("all");
   const [query, setQuery] = useState("");
   const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
   const today = getTodayISO();
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const targetId = params.get("note");
-    if (!targetId) return;
-
-    const target = notes.find((n) => n.id === targetId);
-    if (!target) return;
-
-    setActiveTab(target.is_chapter_complete ? "chapters" : "daily");
-    setSubjectId("all");
-    setDateFilter("");
-    setChapterStatusFilter("all");
-    setQuery("");
-    setHighlightedNoteId(target.id);
-
-    const scrollTimer = window.setTimeout(() => {
-      const el = document.getElementById(`note-${target.id}`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
-    }, 80);
-
-    const clearTimer = window.setTimeout(() => {
-      setHighlightedNoteId((prev) => (prev === target.id ? null : prev));
-    }, 2600);
-
     return () => {
-      window.clearTimeout(scrollTimer);
-      window.clearTimeout(clearTimer);
+      cleanupRef.current?.();
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
     };
-  }, [notes]);
+  }, []);
+
+  const focusNote = useCallback(
+    (targetId: string) => {
+      const target = notes.find((n) => n.id === targetId);
+      if (!target) return;
+
+      setActiveTab(target.is_chapter_complete ? "chapters" : "daily");
+      setSubjectId("all");
+      setDateFilter("");
+      setChapterStatusFilter("all");
+      setQuery("");
+      setHighlightedNoteId(target.id);
+
+      cleanupRef.current?.();
+      cleanupRef.current = scrollToFocusedElement(`note-${target.id}`);
+
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedNoteId((prev) => (prev === target.id ? null : prev));
+        highlightTimerRef.current = null;
+      }, 2600);
+    },
+    [notes]
+  );
 
   const dailyNotes = useMemo(
     () => notes.filter((n) => !n.is_chapter_complete),
@@ -131,6 +140,7 @@ export function NotesView({
 
   return (
     <div className="space-y-5">
+      <DeepLinkFocus param="note" onTarget={focusNote} />
       {/* Top mode switcher: Daily Lectures vs Complete Chapter Notes */}
       <div className="flex items-center justify-between gap-3">
         <div

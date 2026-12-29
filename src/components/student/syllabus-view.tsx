@@ -1,9 +1,13 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, Circle, Clock, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { UpdateNote } from "@/components/ui/update-note";
+import {
+  DeepLinkFocus,
+  scrollToFocusedElement,
+} from "@/components/student/deep-link-focus";
 import { SYLLABUS_STATUS_LABELS } from "@/lib/constants";
 import type { Subject, SyllabusStatus, SyllabusTopic } from "@/types/database";
 
@@ -18,7 +22,45 @@ export function SyllabusView({
   const [subjectId, setSubjectId] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [manualToggle, setManualToggle] = useState<Record<string, boolean>>({});
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      cleanupRef.current?.();
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const focusTopic = useCallback(
+    (targetId: string) => {
+      const target = topics.find((t) => t.id === targetId);
+      if (!target) return;
+
+      const unitKey = `${target.subject_id}::${target.unit_number}::${target.unit_title}`;
+      setStatusTab("all");
+      setSubjectId("all");
+      setSearchQuery("");
+      setManualToggle((prev) => ({ ...prev, [unitKey]: true }));
+      setHighlightedId(target.id);
+
+      cleanupRef.current?.();
+      cleanupRef.current = scrollToFocusedElement(`topic-${target.id}`);
+
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedId((prev) => (prev === target.id ? null : prev));
+        highlightTimerRef.current = null;
+      }, 2600);
+    },
+    [topics]
+  );
 
   const handleSelectSubjectTile = (id: string) => {
     const next = subjectId === id ? "all" : id;
@@ -81,6 +123,7 @@ export function SyllabusView({
 
   return (
     <div className="space-y-6">
+      <DeepLinkFocus param="item" onTarget={focusTopic} />
       {/* Progress overview strip */}
       {subjects.length > 0 && (
         <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -354,8 +397,17 @@ export function SyllabusView({
                             {unit.items.map((topic) => (
                               <li
                                 key={topic.id}
-                                className="flex flex-wrap items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5"
-                                style={{ borderColor: "var(--border)" }}
+                                id={`topic-${topic.id}`}
+                                className="flex scroll-mt-24 flex-wrap items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-shadow duration-500"
+                                style={
+                                  highlightedId === topic.id
+                                    ? {
+                                        borderColor: "var(--accent)",
+                                        boxShadow:
+                                          "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                                      }
+                                    : { borderColor: "var(--border)" }
+                                }
                               >
                                 <div className="flex min-w-0 items-start gap-2.5">
                                   {topic.status === "completed" ? (

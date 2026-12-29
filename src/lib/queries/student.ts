@@ -138,7 +138,7 @@ const fetchStudentContextCached = unstable_cache(
     const semester = (semesters ?? []).find((s) => s.number === semNumber) as Semester | undefined;
     const session = (sessions?.[0] ?? null) as AcademicSession | null;
 
-    if (!branch || !semester || !session) return null;
+    if (!branch || !semester || !semester.is_active || !session) return null;
 
     const { data: offerings } = await supabase
       .from("subject_offerings")
@@ -177,7 +177,7 @@ export const getStudentContext = cache(
     if (!isSupabaseConfigured()) {
       const branch = PREVIEW_BRANCHES.find((b) => b.code === normalizedBranch);
       const semester = PREVIEW_SEMESTERS.find((s) => s.number === semNumber);
-      if (!branch || !semester) return null;
+      if (!branch || !semester || !semester.is_active) return null;
       return {
         branch,
         semester,

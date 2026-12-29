@@ -1,10 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ExternalLink, Megaphone, Pin, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
+import {
+  DeepLinkFocus,
+  scrollToFocusedElement,
+} from "@/components/student/deep-link-focus";
 import { ANNOUNCEMENT_PRIORITY_LABELS } from "@/lib/constants";
 import { formatShortDate, getTodayISO } from "@/lib/utils";
 import type { Announcement, AnnouncementPriority } from "@/types/database";
@@ -16,7 +20,42 @@ export function AnnouncementsView({
 }) {
   const [priorityFilter, setPriorityFilter] = useState<"all" | AnnouncementPriority>("all");
   const [query, setQuery] = useState("");
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
   const today = getTodayISO();
+
+  useEffect(() => {
+    return () => {
+      cleanupRef.current?.();
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const focusAnnouncement = useCallback(
+    (targetId: string) => {
+      const target = announcements.find((item) => item.id === targetId);
+      if (!target) return;
+
+      setPriorityFilter("all");
+      setQuery("");
+      setHighlightedId(target.id);
+
+      cleanupRef.current?.();
+      cleanupRef.current = scrollToFocusedElement(`announcement-${target.id}`);
+
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedId((prev) => (prev === target.id ? null : prev));
+        highlightTimerRef.current = null;
+      }, 2600);
+    },
+    [announcements]
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -36,6 +75,7 @@ export function AnnouncementsView({
 
   return (
     <div className="space-y-5">
+      <DeepLinkFocus param="item" onTarget={focusAnnouncement} />
       <search className="surface-card grid gap-3 p-4 sm:grid-cols-2">
         <div className="relative">
           <label htmlFor="ann-search" className="visually-hidden">
@@ -107,15 +147,24 @@ export function AnnouncementsView({
             return (
               <article
                 key={item.id}
-                className="surface-card min-w-0 overflow-hidden p-5 sm:p-6"
-                style={{
-                  borderColor:
-                    item.priority === "urgent"
-                      ? "color-mix(in srgb, var(--status-danger) 40%, var(--border))"
-                      : item.is_pinned
-                        ? "var(--accent-border)"
-                        : "var(--border)",
-                }}
+                id={`announcement-${item.id}`}
+                className="surface-card min-w-0 scroll-mt-24 overflow-hidden p-5 transition-shadow duration-500 sm:p-6"
+                style={
+                  highlightedId === item.id
+                    ? {
+                        borderColor: "var(--accent)",
+                        boxShadow:
+                          "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                      }
+                    : {
+                        borderColor:
+                          item.priority === "urgent"
+                            ? "color-mix(in srgb, var(--status-danger) 40%, var(--border))"
+                            : item.is_pinned
+                              ? "var(--accent-border)"
+                              : "var(--border)",
+                      }
+                }
               >
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge tone={priorityTone}>
