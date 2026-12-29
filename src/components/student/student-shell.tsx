@@ -464,7 +464,7 @@ export function StudentShell({
           </header>
 
           <main className="mx-auto w-full min-w-0 max-w-5xl flex-1 overflow-x-clip px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-            <div key={pathname} className="page-enter min-w-0">
+            <div className="min-w-0">
               {children}
             </div>
           </main>
