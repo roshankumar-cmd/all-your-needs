@@ -531,12 +531,6 @@ dialog[open]:not(.nav-drawer):where(:not([data-closing])) {
   scrollbar-width: none;
 }
 
-@property --drawer-backdrop {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
-}
-
 @supports (animation-timeline: scroll()) {
   .nav-drawer {
     timeline-scope: --drawer-fade;
@@ -546,6 +540,12 @@ dialog[open]:not(.nav-drawer):where(:not([data-closing])) {
 
   .nav-drawer-scroller {
     scroll-timeline: --drawer-fade x;
+  }
+
+  @property --drawer-backdrop {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
   }
 
   @keyframes fade-drawer-backdrop {
@@ -662,7 +662,6 @@ progress::-moz-progress-bar {
 
 /* Subtle staggered reveal on article & section cards inside main content */
 main article.surface-card {
-  overflow-wrap: anywhere;
   @media (prefers-reduced-motion: no-preference) {
     animation: card-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
@@ -896,14 +895,6 @@ a[class*="btn-"]:active {
     line-height: 1.4;
     min-height: 42px;
     transition: border-color 150ms ease, box-shadow 150ms ease;
-  }
-
-  .field-label {
-    display: block;
-    margin-bottom: 0.25rem;
-    font-size: 0.75rem;
-    font-weight: 500;
-    color: var(--fg);
   }
 
   .field-input:focus {

@@ -27,7 +27,7 @@ export type ContentEntityType =
   | "opportunities"
   | "announcements";
 export type PendingAction = "create" | "update" | "delete";
-export type PendingStatus = "draft" | "pending" | "processing" | "approved" | "rejected";
+export type PendingStatus = "draft" | "pending" | "approved" | "rejected";
 
 export interface Branch {
   id: string;

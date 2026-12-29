@@ -153,14 +153,9 @@ export function AdminShell({
 
   const handleLogout = async () => {
     setDrawerOpen(false);
-    try {
-      await signOutAction();
-    } catch {
-      // Redirect even if the server action throws due to an expired/offline session
-    } finally {
-      router.push("/admin/login");
-      router.refresh();
-    }
+    await signOutAction();
+    router.push("/admin/login");
+    router.refresh();
   };
 
   const brandMark = <BrandLogo size={28} />;
@@ -332,7 +327,7 @@ export function AdminShell({
         </header>
 
         <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-          <div className="mx-auto max-w-5xl">
+          <div key={pathname} className="mx-auto max-w-5xl page-enter">
             {children}
           </div>
         </main>

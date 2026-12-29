@@ -37,26 +37,6 @@ function getClientIp(request: NextRequest): string | null {
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-
-  // Canonicalize uppercase branch/semester URLs (e.g. /CSE/SEM-1/notes -> /cse/sem-1/notes)
-  const studentRouteMatch = pathname.match(/^\/([^/]+)\/(sem-\d+)(\/.*)?$/i);
-  if (studentRouteMatch) {
-    const [, rawBranch, rawSem, rest = ""] = studentRouteMatch;
-    const lowerBranch = rawBranch.toLowerCase();
-    const lowerSem = rawSem.toLowerCase();
-    if (rawBranch !== lowerBranch || rawSem !== lowerSem) {
-      const url = request.nextUrl.clone();
-      url.pathname = `/${lowerBranch}/${lowerSem}${rest}`;
-      return NextResponse.redirect(url, 308);
-    }
-    if (!request.headers.has(VERIFIED_USER_HEADER)) {
-      return NextResponse.next();
-    }
-    const cleanHeaders = new Headers(request.headers);
-    cleanHeaders.delete(VERIFIED_USER_HEADER);
-    return NextResponse.next({ request: { headers: cleanHeaders } });
-  }
-
   const ip = getClientIp(request);
 
   // Throttle public contact POST floods (skip shared bucket when IP is absent)
@@ -87,19 +67,11 @@ export async function middleware(request: NextRequest) {
     return await updateSession(request);
   }
 
-  if (!request.headers.has(VERIFIED_USER_HEADER)) {
-    return NextResponse.next();
-  }
   const cleanHeaders = new Headers(request.headers);
   cleanHeaders.delete(VERIFIED_USER_HEADER);
   return NextResponse.next({ request: { headers: cleanHeaders } });
 }
 
 export const config = {
-  matcher: [
-    "/admin/:path*",
-    "/api/:path*",
-    "/contact",
-    "/((?!_next/static|_next/image|favicon\\.ico|robots\\.txt|sitemap\\.xml|.*\\..*).*)",
-  ],
+  matcher: ["/admin/:path*", "/api/:path*", "/contact"],
 };

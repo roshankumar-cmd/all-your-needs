@@ -1,13 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ClipboardList, Clock, FileCheck2, Info } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { LocalCheck } from "@/components/ui/local-check";
 import { UpdateNote } from "@/components/ui/update-note";
-import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
-import { useIstClock } from "@/lib/use-ist-clock";
 import { formatShortDate, getDueMeta } from "@/lib/utils";
 import type { Assignment, Subject } from "@/types/database";
 
@@ -68,56 +66,26 @@ function ExpandableText({ text }: { text: string }) {
 export function AssignmentsView({
   assignments,
   subjects,
-  renderedAt,
 }: {
   assignments: Assignment[];
   subjects: Subject[];
-  renderedAt?: string;
+  basePath?: string;
 }) {
   const [subjectId, setSubjectId] = useState("all");
   const [statusFilter, setStatusFilter] = useState<"active" | "all" | "closed">("all");
-  const [highlightedId, setHighlightedId] = useState<string | null>(null);
-  const cleanupRef = useRef<(() => void) | null>(null);
-  const { now } = useIstClock(renderedAt);
-
-  const handleFocusTarget = useCallback(
-    (targetId: string) => {
-      const target = assignments.find((a) => a.id === targetId);
-      if (!target) return;
-
-      cleanupRef.current?.();
-      setSubjectId("all");
-      setStatusFilter("all");
-      setHighlightedId(target.id);
-
-      const cancelScroll = scrollToFocusedElement(`assignment-${target.id}`);
-      const clearTimer = window.setTimeout(() => {
-        setHighlightedId((prev) => (prev === target.id ? null : prev));
-      }, 2600);
-
-      cleanupRef.current = () => {
-        cancelScroll();
-        window.clearTimeout(clearTimer);
-      };
-    },
-    [assignments]
-  );
-
-  useEffect(() => () => cleanupRef.current?.(), []);
 
   const filtered = useMemo(() => {
     return assignments.filter((a) => {
       if (subjectId !== "all" && a.subject_id !== subjectId) return false;
-      const meta = getDueMeta(a.due_at, now);
+      const meta = getDueMeta(a.due_at);
       if (statusFilter === "active") return meta.tone !== "closed";
       if (statusFilter === "closed") return meta.tone === "closed";
       return true;
     });
-  }, [assignments, subjectId, statusFilter, now]);
+  }, [assignments, subjectId, statusFilter]);
 
   return (
     <div className="space-y-5">
-      <DeepLinkFocus param="item" onTarget={handleFocusTarget} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
           className="inline-flex rounded-lg border p-1"
@@ -180,7 +148,7 @@ export function AssignmentsView({
       ) : (
         <div key={`${statusFilter}-${subjectId}`} className="page-enter grid min-w-0 grid-cols-1 gap-5">
           {filtered.map((a) => {
-            const due = getDueMeta(a.due_at, now);
+            const due = getDueMeta(a.due_at);
             const dueTone =
               due.tone === "urgent"
                 ? "danger"
@@ -191,20 +159,7 @@ export function AssignmentsView({
                     : "accent";
 
             return (
-              <article
-                key={a.id}
-                id={`assignment-${a.id}`}
-                className="surface-card min-w-0 scroll-mt-24 overflow-hidden p-4 transition-shadow duration-500 sm:p-6"
-                style={
-                  highlightedId === a.id
-                    ? {
-                        borderColor: "var(--accent)",
-                        boxShadow:
-                          "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
-                      }
-                    : undefined
-                }
-              >
+              <article key={a.id} className="surface-card min-w-0 overflow-hidden p-4 sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">

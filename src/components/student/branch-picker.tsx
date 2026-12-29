@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, BookOpen, Loader2 } from "lucide-react";
 import { startNavigationProgress } from "@/components/ui/navigation-progress";
@@ -13,34 +13,26 @@ export function BranchPicker({
   branches,
   semesters,
   sessionLabel,
-  hasCurrentSession = true,
 }: {
   branches: Branch[];
   semesters: Semester[];
   sessionLabel: string;
-  hasCurrentSession?: boolean;
 }) {
   const router = useRouter();
   const defaultBranch = branches[0]?.code ?? "cse";
   const defaultSem =
-    semesters.find((s) => s.is_default && s.is_active)?.number ??
-    semesters.find((s) => s.is_active)?.number ??
-    semesters[0]?.number ??
-    1;
+    semesters.find((s) => s.is_default)?.number ?? semesters[0]?.number ?? 1;
 
   const [selectedBranch, setSelectedBranch] = useState(defaultBranch);
   const [selectedSem, setSelectedSem] = useState(defaultSem);
   const [isNavigating, startTransition] = useTransition();
-  const restoredSelectionRef = useRef(false);
 
   useEffect(() => {
-    if (restoredSelectionRef.current) return;
-    restoredSelectionRef.current = true;
     try {
       const raw = localStorage.getItem(LAST_PICK_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as { branch: string; sem: number };
-        if (parsed.branch && branches.some((b) => b.code === parsed.branch)) {
+        if (parsed.branch) {
           setSelectedBranch(parsed.branch);
         }
         if (parsed.sem && semesters.some((s) => s.number === parsed.sem && s.is_active)) {
@@ -50,14 +42,9 @@ export function BranchPicker({
     } catch {
       // Ignore storage errors
     }
-  }, [branches, semesters]);
-
-  const activeBranchObj = branches.find((b) => b.code === selectedBranch);
-  const hasActiveSemester = semesters.some((s) => s.is_active);
-  const canOpen = hasCurrentSession && branches.length > 0 && hasActiveSemester && Boolean(activeBranchObj);
+  }, [semesters]);
 
   const handleOpen = (branchCode = selectedBranch, semNum = selectedSem) => {
-    if (!canOpen) return;
     try {
       localStorage.setItem(
         LAST_PICK_KEY,
@@ -72,6 +59,8 @@ export function BranchPicker({
     });
   };
 
+  const activeBranchObj = branches.find((b) => b.code === selectedBranch);
+
   return (
     <div className="surface-card p-4 sm:p-8">
       <div className="flex items-center gap-2.5 border-b pb-3 sm:pb-4" style={{ borderColor: "var(--border)" }}>
@@ -84,13 +73,7 @@ export function BranchPicker({
         <div>
           <p className="text-sm font-semibold">Choose your batch</p>
           <p className="text-xs" style={{ color: "var(--fg-muted)" }}>
-            {sessionLabel ? (
-              <>
-                UCET · Session <span className="font-mono">{sessionLabel}</span>
-              </>
-            ) : (
-              "UCET · Academic Hub"
-            )}
+            UCET · Session <span className="font-mono">{sessionLabel}</span>
           </p>
         </div>
       </div>
@@ -181,37 +164,24 @@ export function BranchPicker({
       </fieldset>
 
       <div className="mt-4 flex justify-end sm:mt-7">
-        {canOpen ? (
-          <button
-            type="button"
-            disabled={isNavigating}
-            onClick={() => handleOpen()}
-            className="btn-primary w-full sm:w-auto"
-          >
-            {isNavigating ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Opening…
-              </>
-            ) : (
-              <>
-                Open {activeBranchObj?.short_label ?? selectedBranch.toUpperCase()} · Sem {selectedSem}
-                <ArrowRight className="h-4 w-4" />
-              </>
-            )}
-          </button>
-        ) : (
-          <p
-            className="w-full rounded-lg border px-3.5 py-2.5 text-center text-xs sm:w-auto"
-            style={{
-              borderColor: "var(--border)",
-              backgroundColor: "var(--surface-muted)",
-              color: "var(--fg-muted)",
-            }}
-          >
-            Academic session setup is in progress. Check back soon.
-          </p>
-        )}
+        <button
+          type="button"
+          disabled={isNavigating}
+          onClick={() => handleOpen()}
+          className="btn-primary w-full sm:w-auto"
+        >
+          {isNavigating ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Opening…
+            </>
+          ) : (
+            <>
+              Open {activeBranchObj?.short_label ?? selectedBranch.toUpperCase()} · Sem {selectedSem}
+              <ArrowRight className="h-4 w-4" />
+            </>
+          )}
+        </button>
       </div>
     </div>
   );

@@ -87,18 +87,8 @@ export function StudentShell({
   useEffect(() => {
     try {
       const raw = localStorage.getItem(seenStorageKey);
-      if (raw) {
-        const parsed: unknown = JSON.parse(raw);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          const clean: Record<string, string> = {};
-          for (const [k, v] of Object.entries(parsed)) {
-            if (typeof v === "string") clean[k] = v;
-          }
-          setSeenMap(clean);
-          return;
-        }
-      }
-      setSeenMap({});
+      if (raw) setSeenMap(JSON.parse(raw) as Record<string, string>);
+      else setSeenMap({});
     } catch {
       setSeenMap({});
     }
@@ -156,9 +146,6 @@ export function StudentShell({
   }, [pathname]);
 
   const switchSelection = (nextBranch: string, nextSem: number) => {
-    const targetSem = ctx.semesters.find((s) => s.number === nextSem);
-    if (!targetSem || !targetSem.is_active) return;
-    if (nextBranch === ctx.branch.code && nextSem === ctx.semester.number) return;
     const suffix = pathname.startsWith(basePath)
       ? pathname.slice(basePath.length)
       : "";
@@ -363,11 +350,7 @@ export function StudentShell({
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(true)}
-                  aria-label={
-                    anyFreshUpdate
-                      ? "Open navigation menu — new updates available"
-                      : "Open navigation menu"
-                  }
+                  aria-label="Open navigation menu"
                   aria-expanded={drawerOpen}
                   aria-haspopup="dialog"
                   className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors hover:bg-[var(--surface-muted)] lg:hidden"
@@ -428,8 +411,8 @@ export function StudentShell({
                     }}
                   >
                     {ctx.semesters.map((s) => (
-                      <option key={s.id} value={s.number} disabled={!s.is_active}>
-                        {s.is_active ? `Sem ${s.number}` : `Sem ${s.number} (Soon)`}
+                      <option key={s.id} value={s.number}>
+                        Sem {s.number}
                       </option>
                     ))}
                   </select>
@@ -464,7 +447,7 @@ export function StudentShell({
           </header>
 
           <main className="mx-auto w-full min-w-0 max-w-5xl flex-1 overflow-x-clip px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-            <div className="min-w-0">
+            <div key={pathname} className="page-enter min-w-0">
               {children}
             </div>
           </main>
@@ -578,8 +561,8 @@ export function StudentShell({
               }}
             >
               {ctx.semesters.map((s) => (
-                <option key={s.id} value={s.number} disabled={!s.is_active}>
-                  {s.is_active ? `Sem ${s.number}` : `Sem ${s.number} (Soon)`}
+                <option key={s.id} value={s.number}>
+                  Sem {s.number}
                 </option>
               ))}
             </select>

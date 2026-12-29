@@ -100,10 +100,7 @@ export async function updateSession(request: NextRequest) {
     return supabaseResponse;
   }
 
-  const pendingCookies = new Map<
-    string,
-    { name: string; value: string; options: CookieOptions }
-  >();
+  let pendingCookies: { name: string; value: string; options: CookieOptions }[] = [];
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -114,20 +111,14 @@ export async function updateSession(request: NextRequest) {
           return request.cookies.getAll();
         },
         setAll(cookiesToSet: { name: string; value: string; options: CookieOptions }[]) {
-          cookiesToSet.forEach((cookie) => {
-            pendingCookies.set(cookie.name, cookie);
-            request.cookies.set(cookie.name, cookie.value);
-          });
-          const cookieHeader = request.cookies.toString();
-          if (cookieHeader) {
-            requestHeaders.set("cookie", cookieHeader);
-          } else {
-            requestHeaders.delete("cookie");
-          }
+          pendingCookies = cookiesToSet;
+          cookiesToSet.forEach(({ name, value }) =>
+            request.cookies.set(name, value)
+          );
           supabaseResponse = NextResponse.next({
             request: { headers: requestHeaders },
           });
-          pendingCookies.forEach(({ name, value, options }) =>
+          cookiesToSet.forEach(({ name, value, options }) =>
             supabaseResponse.cookies.set(name, value, options)
           );
         },
@@ -144,11 +135,7 @@ export async function updateSession(request: NextRequest) {
     loginUrl.pathname = "/admin/login";
     loginUrl.search = "";
     loginUrl.searchParams.set("next", fullNext);
-    const redirectResponse = NextResponse.redirect(loginUrl);
-    pendingCookies.forEach(({ name, value, options }) =>
-      redirectResponse.cookies.set(name, value, options)
-    );
-    return redirectResponse;
+    return NextResponse.redirect(loginUrl);
   }
 
   // Pass an HMAC-signed, short-lived verified user token to RSC so getCurrentAdmin()

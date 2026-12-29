@@ -62,48 +62,12 @@ const optionalIsoDate = z
   .transform((v) => (v && v.trim() !== "" ? v.trim() : null))
   .refine((v) => v === null || isSafeIsoDate(v), "Enter a valid date (YYYY-MM-DD).");
 
-const ISO_DATETIME_RE =
-  /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/i;
-
-function isSafeIsoDateTime(value: string): boolean {
-  const match = ISO_DATETIME_RE.exec(value);
-  if (!match) return false;
-  const [, datePart, hhStr, mmStr, ssStr] = match;
-  if (!isSafeIsoDate(datePart)) return false;
-  const hh = Number(hhStr);
-  const mm = Number(mmStr);
-  const ss = ssStr ? Number(ssStr) : 0;
-  if (hh > 23 || mm > 59 || ss > 59) return false;
-  return !Number.isNaN(Date.parse(value));
-}
-
-const HAS_TZ_OFFSET_RE = /(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
-
 const optionalIsoDateTime = z
   .string()
   .optional()
   .nullable()
   .transform((v) => (v && v.trim() !== "" ? v.trim() : null))
-  .refine((v) => v === null || isSafeIsoDateTime(v), "Enter a valid date and time.")
-  .transform((v) => (v === null || HAS_TZ_OFFSET_RE.test(v) ? v : `${v}+05:30`));
-
-const optionalCoercedInt = (min: number, max: number) =>
-  z.preprocess(
-    (v) => (v === "" || v === null || v === undefined ? null : v),
-    z.coerce.number().int().min(min).max(max).nullable()
-  );
-
-const optionalCoercedNumber = (min: number, max: number) =>
-  z.preprocess(
-    (v) => (v === "" || v === null || v === undefined ? null : v),
-    z.coerce.number().min(min).max(max).nullable()
-  );
-
-const defaultZeroInt = (max: number) =>
-  z.preprocess(
-    (v) => (v === "" || v === null || v === undefined ? 0 : v),
-    z.coerce.number().int().min(0).max(max)
-  );
+  .refine((v) => v === null || !Number.isNaN(Date.parse(v)), "Enter a valid date and time.");
 
 const branchIdsSchema = z
   .array(z.string().uuid())
@@ -143,7 +107,7 @@ export const classNoteSchema = scopeFieldsSchema
     topic_date: requiredIsoDate("Enter a valid date."),
     summary: z.string().max(1000).optional().nullable(),
     content_markdown: z.string().max(20000).optional().nullable(),
-    unit_number: optionalCoercedInt(1, 20),
+    unit_number: z.coerce.number().int().min(1).max(20).optional().nullable(),
     unit_name: z
       .string()
       .trim()
@@ -158,15 +122,6 @@ export const classNoteSchema = scopeFieldsSchema
       .nullable()
       .transform((v) => v ?? null),
   })
-  .superRefine((data, ctx) => {
-    if (data.is_chapter_complete && (!data.unit_name || data.unit_name.trim().length < 2)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["unit_name"],
-        message: "Unit / Chapter name is required for complete chapter notes.",
-      });
-    }
-  })
   .transform((data) => ({
     ...data,
     chapter_status: data.is_chapter_complete ? (data.chapter_status ?? "ongoing") : null,
@@ -178,7 +133,7 @@ export const assignmentSchema = scopeFieldsSchema.extend({
   professor_instructions: z.string().max(8000).optional().nullable(),
   how_to_make: z.string().max(8000).optional().nullable(),
   submission_mode: z.string().max(120).optional().nullable(),
-  max_marks: optionalCoercedNumber(0, 500),
+  max_marks: z.coerce.number().min(0).max(500).optional().nullable(),
 });
 
 export const syllabusTopicSchema = scopeFieldsSchema.extend({
@@ -187,11 +142,11 @@ export const syllabusTopicSchema = scopeFieldsSchema.extend({
   topic_title: z.string().trim().min(2, "Topic title is required.").max(240),
   notes: z.string().max(1500).optional().nullable(),
   status: z.enum(["upcoming", "ongoing", "completed"]),
-  sort_order: defaultZeroInt(9999),
+  sort_order: z.coerce.number().int().min(0).max(9999).default(0),
 });
 
 export const importantQuestionSchema = scopeFieldsSchema.extend({
-  unit_number: optionalCoercedInt(1, 20),
+  unit_number: z.coerce.number().int().min(1).max(20).optional().nullable(),
   chapter_name: z
     .string()
     .trim()

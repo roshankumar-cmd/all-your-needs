@@ -5,8 +5,7 @@ import { useMemo, useState } from "react";
 import { ArrowRight, Calendar, ClipboardList, Paperclip } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { UpdateNote } from "@/components/ui/update-note";
-import { useIstClock } from "@/lib/use-ist-clock";
-import { formatDayHeading, formatShortDate } from "@/lib/utils";
+import { formatDayHeading, formatShortDate, getTodayISO } from "@/lib/utils";
 import type { DailyUpdate } from "@/types/database";
 
 const INITIAL_DAYS = 7;
@@ -21,16 +20,14 @@ export function DailyOverviewFeed({
   attachedNoteByKey,
   basePath,
   emptyBranchLabel,
-  renderedAt,
 }: {
   updates: DailyUpdate[];
   attachedNoteByKey: Record<string, AttachedNoteRef>;
   basePath: string;
   emptyBranchLabel: string;
-  renderedAt?: string;
 }) {
   const [visibleDays, setVisibleDays] = useState(INITIAL_DAYS);
-  const { today } = useIstClock(renderedAt);
+  const today = getTodayISO();
 
   const groupedByDate = useMemo(() => {
     const map = new Map<string, DailyUpdate[]>();
@@ -63,7 +60,7 @@ export function DailyOverviewFeed({
           <div className="flex items-center gap-2">
             <Calendar className="h-4 w-4 shrink-0" style={{ color: "var(--accent)" }} />
             <h2 className="text-sm font-semibold tracking-tight">
-              {formatDayHeading(date, today)}
+              {formatDayHeading(date)}
             </h2>
             <span className="font-mono text-xs" style={{ color: "var(--fg-muted)" }}>
               {date === today ? formatShortDate(date) : date.slice(0, 4)}

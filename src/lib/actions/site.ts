@@ -76,11 +76,10 @@ const optionalUrl = z
 const optionalEmail = z
   .string()
   .trim()
-  .max(160, "Email address is too long.")
   .optional()
   .transform((v) => (v && v.length > 0 ? v : null))
   .refine(
-    (v) => v === null || /^[^\s\x00-\x1f\x7f@?&#,;]+@[^\s\x00-\x1f\x7f@?&#,;]+\.[^\s\x00-\x1f\x7f@?&#,;]+$/.test(v),
+    (v) => v === null || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
     "Please enter a valid email address."
   );
 
@@ -88,34 +87,8 @@ const optionalText = (max: number) =>
   z
     .string()
     .trim()
-    .max(max, `Must be at most ${max} characters.`)
     .optional()
-    .transform((v) => (v && v.length > 0 ? v : null));
-
-async function writeSiteAuditLog(entry: {
-  actor_id: string;
-  actor_email: string;
-  action: string;
-  entity_type: string;
-  entity_id?: string | null;
-  metadata?: Record<string, unknown>;
-}) {
-  if (!isServiceRoleConfigured()) return;
-  try {
-    const adminClient = createAdminSupabaseClient();
-    const { error } = await adminClient.from("audit_logs").insert({
-      actor_id: entry.actor_id,
-      actor_email: entry.actor_email,
-      action: entry.action,
-      entity_type: entry.entity_type,
-      entity_id: entry.entity_id ?? null,
-      metadata: entry.metadata ?? {},
-    });
-    if (error) console.error("[writeSiteAuditLog]", error);
-  } catch (err) {
-    console.error("[writeSiteAuditLog]", err);
-  }
-}
+    .transform((v) => (v && v.length > 0 ? v.slice(0, max) : null));
 
 // ----------------------------------------------------------------------------
 // Public Contact Form Submission
@@ -202,67 +175,11 @@ export async function submitContactMessageAction(input: {
 // ----------------------------------------------------------------------------
 // Main Admin: Site Settings (About story & Contact info)
 // ----------------------------------------------------------------------------
-const optionalPhone = z
-  .string()
-  .trim()
-  .optional()
-  .transform((v) => (v && v.length > 0 ? v : null))
-  .refine(
-    (v) => v === null || /^\+?(?=(?:\D*\d){7,15}\D*$)[0-9\s().-]{7,25}$/.test(v),
-    {
-      message: "Enter a valid phone number (7–15 digits, optional +, spaces, -, or parentheses).",
-    }
-  );
-
-const aboutSettingsSchema = z.object({
+const siteSettingsSchema = z.object({
   about_tagline: z.string().trim().min(1, "Enter a short tagline.").max(180),
   about_story: z.string().trim().min(1, "Enter an About description.").max(3000),
-});
-
-export async function updateAboutSettingsAction(input: {
-  about_tagline: string;
-  about_story: string;
-}): Promise<{ ok: boolean; message: string }> {
-  const admin = await requireMainAdmin();
-  const parsed = aboutSettingsSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      message: parsed.error.issues[0]?.message ?? "Please check the About fields.",
-    };
-  }
-
-  const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.from("site_settings").upsert(
-    {
-      id: "default",
-      ...parsed.data,
-    },
-    { onConflict: "id" }
-  );
-
-  if (error) {
-    console.error("[updateAboutSettingsAction]", error);
-    return { ok: false, message: "Could not save About details." };
-  }
-
-  await writeSiteAuditLog({
-    actor_id: admin.userId,
-    actor_email: admin.email,
-    action: "update_about_settings",
-    entity_type: "site_settings",
-    entity_id: "default",
-  });
-
-  revalidateTag("site-settings");
-  revalidatePath("/about");
-  revalidatePath("/admin/site");
-  return { ok: true, message: "About details saved." };
-}
-
-const contactSettingsSchema = z.object({
   contact_email: optionalEmail,
-  contact_phone: optionalPhone,
+  contact_phone: optionalText(40),
   contact_location: optionalText(160),
   response_hours: optionalText(120),
   github_url: optionalUrl,
@@ -271,7 +188,9 @@ const contactSettingsSchema = z.object({
   website_url: optionalUrl,
 });
 
-export async function updateContactSettingsAction(input: {
+export async function updateSiteSettingsAction(input: {
+  about_tagline: string;
+  about_story: string;
   contact_email?: string;
   contact_phone?: string;
   contact_location?: string;
@@ -281,12 +200,12 @@ export async function updateContactSettingsAction(input: {
   instagram_url?: string;
   website_url?: string;
 }): Promise<{ ok: boolean; message: string }> {
-  const admin = await requireMainAdmin();
-  const parsed = contactSettingsSchema.safeParse(input);
+  await requireMainAdmin();
+  const parsed = siteSettingsSchema.safeParse(input);
   if (!parsed.success) {
     return {
       ok: false,
-      message: parsed.error.issues[0]?.message ?? "Please check the Contact fields.",
+      message: parsed.error.issues[0]?.message ?? "Please check the fields.",
     };
   }
 
@@ -300,23 +219,15 @@ export async function updateContactSettingsAction(input: {
   );
 
   if (error) {
-    console.error("[updateContactSettingsAction]", error);
-    return { ok: false, message: "Could not save Contact details." };
+    console.error("[updateSiteSettingsAction]", error);
+    return { ok: false, message: "Could not save About & Contact details." };
   }
 
-  await writeSiteAuditLog({
-    actor_id: admin.userId,
-    actor_email: admin.email,
-    action: "update_contact_settings",
-    entity_type: "site_settings",
-    entity_id: "default",
-  });
-
   revalidateTag("site-settings");
-  revalidatePath("/contact");
   revalidatePath("/about");
+  revalidatePath("/contact");
   revalidatePath("/admin/site");
-  return { ok: true, message: "Contact details saved." };
+  return { ok: true, message: "About & Contact details saved." };
 }
 
 // ----------------------------------------------------------------------------
@@ -337,7 +248,7 @@ export async function updateSupportSettingsAction(input: {
   support_qr_path?: string | null;
   support_qr_url?: string | null;
 }): Promise<{ ok: boolean; message: string }> {
-  const admin = await requireMainAdmin();
+  await requireMainAdmin();
   const parsed = supportSettingsSchema.safeParse({
     support_enabled: input.support_enabled,
     support_account_name: input.support_account_name ?? "",
@@ -383,30 +294,14 @@ export async function updateSupportSettingsAction(input: {
     return { ok: false, message: "Could not save support settings." };
   }
 
-  // Remove replaced or cleared QR image from storage cleanly (non-blocking)
+  // Remove replaced or cleared QR image from storage cleanly
   if (
     existing?.support_qr_path &&
     existing.support_qr_path !== fields.support_qr_path &&
     isSafeSiteMediaPath(existing.support_qr_path, "site/support/")
   ) {
-    try {
-      const { error: rmErr } = await supabase.storage
-        .from("public-docs")
-        .remove([existing.support_qr_path]);
-      if (rmErr) console.error("[updateSupportSettingsAction:cleanupQr]", rmErr);
-    } catch (rmErr) {
-      console.error("[updateSupportSettingsAction:cleanupQr]", rmErr);
-    }
+    await supabase.storage.from("public-docs").remove([existing.support_qr_path]);
   }
-
-  await writeSiteAuditLog({
-    actor_id: admin.userId,
-    actor_email: admin.email,
-    action: "update_support_settings",
-    entity_type: "site_settings",
-    entity_id: "default",
-    metadata: { support_enabled: fields.support_enabled, has_qr: Boolean(fields.support_qr_path) },
-  });
 
   revalidateTag("site-settings");
   revalidatePath("/", "layout");
@@ -417,49 +312,6 @@ export async function updateSupportSettingsAction(input: {
     message: fields.support_enabled
       ? "Support (UPI) details saved and visible on the public site."
       : "Support (UPI) details saved and hidden from the public site.",
-  };
-}
-
-export async function toggleSupportEnabledAction(
-  enabled: boolean
-): Promise<{ ok: boolean; message: string }> {
-  const admin = await requireMainAdmin();
-  if (typeof enabled !== "boolean") {
-    return { ok: false, message: "Invalid toggle value." };
-  }
-
-  const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.from("site_settings").upsert(
-    {
-      id: "default",
-      support_enabled: enabled,
-    },
-    { onConflict: "id" }
-  );
-
-  if (error) {
-    console.error("[toggleSupportEnabledAction]", error);
-    return { ok: false, message: "Could not update support page visibility." };
-  }
-
-  await writeSiteAuditLog({
-    actor_id: admin.userId,
-    actor_email: admin.email,
-    action: "toggle_support_enabled",
-    entity_type: "site_settings",
-    entity_id: "default",
-    metadata: { support_enabled: enabled },
-  });
-
-  revalidateTag("site-settings");
-  revalidatePath("/", "layout");
-  revalidatePath("/support");
-  revalidatePath("/admin/site");
-  return {
-    ok: true,
-    message: enabled
-      ? "Support page is now visible on the public site."
-      : "Support page is now hidden from the public site.",
   };
 }
 
@@ -479,10 +331,7 @@ const teamMemberSchema = z.object({
   github_url: optionalUrl,
   linkedin_url: optionalUrl,
   instagram_url: optionalUrl,
-  sort_order: z.preprocess(
-    (v) => (v === "" || v === null || v === undefined ? 0 : v),
-    z.coerce.number().int().min(0).max(999)
-  ),
+  sort_order: z.coerce.number().int().min(0).max(999).default(0),
   is_visible: z.boolean().default(true),
 });
 
@@ -502,7 +351,7 @@ export async function upsertTeamMemberAction(input: {
   sort_order: number;
   is_visible: boolean;
 }): Promise<{ ok: boolean; message: string }> {
-  const admin = await requireMainAdmin();
+  await requireMainAdmin();
   const parsed = teamMemberSchema.safeParse({
     ...input,
     photo_path: input.photo_path ?? "",
@@ -548,20 +397,13 @@ export async function upsertTeamMemberAction(input: {
       return { ok: false, message: "Could not update member." };
     }
 
-    // Remove replaced storage photo cleanly (non-blocking)
+    // Remove replaced storage photo cleanly
     if (
       existing?.photo_path &&
       existing.photo_path !== fields.photo_path &&
       isSafeSiteMediaPath(existing.photo_path, "site/team/")
     ) {
-      try {
-        const { error: rmErr } = await supabase.storage
-          .from("public-docs")
-          .remove([existing.photo_path]);
-        if (rmErr) console.error("[upsertTeamMemberAction:cleanupPhoto]", rmErr);
-      } catch (rmErr) {
-        console.error("[upsertTeamMemberAction:cleanupPhoto]", rmErr);
-      }
+      await supabase.storage.from("public-docs").remove([existing.photo_path]);
     }
   } else {
     const { error } = await supabase.from("team_members").insert(rowPayload);
@@ -570,15 +412,6 @@ export async function upsertTeamMemberAction(input: {
       return { ok: false, message: "Could not add member." };
     }
   }
-
-  await writeSiteAuditLog({
-    actor_id: admin.userId,
-    actor_email: admin.email,
-    action: id ? "update_team_member" : "create_team_member",
-    entity_type: "team_members",
-    entity_id: id ?? null,
-    metadata: { full_name: fields.full_name, is_visible: fields.is_visible },
-  });
 
   revalidateTag("team-members");
   revalidatePath("/about");
@@ -592,7 +425,7 @@ export async function upsertTeamMemberAction(input: {
 export async function deleteTeamMemberAction(
   id: string
 ): Promise<{ ok: boolean; message: string }> {
-  const admin = await requireMainAdmin();
+  await requireMainAdmin();
   if (!isValidUuid(id)) {
     return { ok: false, message: "Invalid member identifier." };
   }
@@ -611,24 +444,8 @@ export async function deleteTeamMemberAction(
   }
 
   if (existing?.photo_path && isSafeSiteMediaPath(existing.photo_path, "site/team/")) {
-    try {
-      const { error: rmErr } = await supabase.storage
-        .from("public-docs")
-        .remove([existing.photo_path]);
-      if (rmErr) console.error("[deleteTeamMemberAction:cleanupPhoto]", rmErr);
-    } catch (rmErr) {
-      console.error("[deleteTeamMemberAction:cleanupPhoto]", rmErr);
-    }
+    await supabase.storage.from("public-docs").remove([existing.photo_path]);
   }
-
-  await writeSiteAuditLog({
-    actor_id: admin.userId,
-    actor_email: admin.email,
-    action: "delete_team_member",
-    entity_type: "team_members",
-    entity_id: id,
-    metadata: { full_name: existing?.full_name ?? null },
-  });
 
   revalidateTag("team-members");
   revalidatePath("/about");
@@ -647,8 +464,8 @@ export async function markContactMessageReadAction(
   isRead: boolean
 ): Promise<{ ok: boolean; message: string }> {
   await requireMainAdmin();
-  if (!isValidUuid(id) || typeof isRead !== "boolean") {
-    return { ok: false, message: "Invalid message update request." };
+  if (!isValidUuid(id)) {
+    return { ok: false, message: "Invalid message identifier." };
   }
   const supabase = await createServerSupabaseClient();
   const { error } = await supabase
@@ -668,7 +485,7 @@ export async function markContactMessageReadAction(
 export async function deleteContactMessageAction(
   id: string
 ): Promise<{ ok: boolean; message: string }> {
-  const admin = await requireMainAdmin();
+  await requireMainAdmin();
   if (!isValidUuid(id)) {
     return { ok: false, message: "Invalid message identifier." };
   }
@@ -678,13 +495,6 @@ export async function deleteContactMessageAction(
     console.error("[deleteContactMessageAction]", error);
     return { ok: false, message: "Could not delete message." };
   }
-  await writeSiteAuditLog({
-    actor_id: admin.userId,
-    actor_email: admin.email,
-    action: "delete_contact_message",
-    entity_type: "contact_messages",
-    entity_id: id,
-  });
   revalidateTag("admin-badges");
   revalidatePath("/admin/site");
   revalidatePath("/admin", "layout");

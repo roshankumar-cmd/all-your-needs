@@ -1,4 +1,3 @@
-import type { Metadata } from "next";
 import { BranchPicker } from "@/components/student/branch-picker";
 import {
   PublicSiteFooter,
@@ -6,16 +5,8 @@ import {
 } from "@/components/student/public-site-shell";
 import { getDirectoryOverview } from "@/lib/queries/student";
 import { getSupportEnabled } from "@/lib/queries/site";
-import { buildPublicPageMetadata } from "@/lib/seo";
 
 export const revalidate = 300;
-
-export const metadata: Metadata = buildPublicPageMetadata({
-  title: "All Your Needs — Academic Hub",
-  description:
-    "Daily class overviews, notes, homework, assignments, syllabus progress, professor-marked questions, exam schedules, opportunities, and announcements for CSE, IT, ECE, and MECH.",
-  path: "",
-});
 
 export default async function HomePage() {
   const [{ branches, semesters, session, isPreviewMode }, supportEnabled] =
@@ -63,8 +54,7 @@ export default async function HomePage() {
           <BranchPicker
             branches={branches}
             semesters={semesters}
-            sessionLabel={session?.label ?? ""}
-            hasCurrentSession={Boolean(session && (isPreviewMode || session.is_current))}
+            sessionLabel={session.label}
           />
         </div>
       </main>

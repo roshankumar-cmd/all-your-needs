@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { HardDrive, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -20,14 +20,11 @@ export function StorageHygieneManager({
   const [report, setReport] = useState<StorageHygieneReport>(initialReport);
   const [scanning, setScanning] = useState(false);
   const [cleaning, setCleaning] = useState(false);
-  const busyRef = useRef(false);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(
     initialReport.ok ? null : { tone: "danger", text: initialReport.message ?? "Scan failed." }
   );
 
   const handleScan = async () => {
-    if (busyRef.current || scanning || cleaning) return;
-    busyRef.current = true;
     setScanning(true);
     setFeedback(null);
     try {
@@ -36,16 +33,13 @@ export function StorageHygieneManager({
       if (!next.ok) {
         setFeedback({ tone: "danger", text: next.message ?? "Scan failed." });
       }
-    } catch {
-      setFeedback({ tone: "danger", text: "Network error while scanning storage. Please try again." });
     } finally {
-      busyRef.current = false;
       setScanning(false);
     }
   };
 
   const handleCleanup = async () => {
-    if (busyRef.current || scanning || cleaning || report.staleObjects.length === 0) return;
+    if (report.staleObjects.length === 0) return;
     if (
       !window.confirm(
         `Permanently delete ${report.staleObjects.length} stale / unreferenced file(s) from Supabase Storage? Active live files and active drafts are NOT touched.`
@@ -54,7 +48,6 @@ export function StorageHygieneManager({
       return;
     }
 
-    busyRef.current = true;
     setCleaning(true);
     setFeedback(null);
     try {
@@ -65,17 +58,8 @@ export function StorageHygieneManager({
       if (res.ok) {
         const refreshed = await scanStorageHygieneAction();
         setReport(refreshed);
-        if (!refreshed.ok) {
-          setFeedback({
-            tone: "danger",
-            text: `${res.message} (Re-scan failed: ${refreshed.message ?? "unknown error"})`,
-          });
-        }
       }
-    } catch {
-      setFeedback({ tone: "danger", text: "Network error while cleaning up storage. Please try again." });
     } finally {
-      busyRef.current = false;
       setCleaning(false);
     }
   };
@@ -87,7 +71,7 @@ export function StorageHygieneManager({
     <div className="space-y-6">
       {feedback && (
         <div
-          role={feedback.tone === "danger" ? "alert" : "status"}
+          role="status"
           className="rounded-lg border px-4 py-2.5 text-sm font-medium"
           style={{
             backgroundColor:
@@ -115,12 +99,7 @@ export function StorageHygieneManager({
           <p className="mt-0.5 font-mono text-[11px]" style={{ color: "var(--fg-muted)" }}>
             {usedPct}% of 1 GB free tier
           </p>
-          <progress
-            value={usedPct}
-            max={100}
-            aria-label="Supabase storage usage"
-            className="mt-3 h-2 w-full rounded-full"
-          />
+          <progress value={usedPct} max={100} className="mt-3 h-2 w-full rounded-full" />
         </div>
 
         <div className="surface-card p-5">
@@ -171,7 +150,7 @@ export function StorageHygieneManager({
             </button>
             <button
               type="button"
-              disabled={scanning || cleaning || report.staleObjects.length === 0}
+              disabled={cleaning || report.staleObjects.length === 0}
               onClick={handleCleanup}
               className="btn-danger text-xs"
             >
@@ -185,16 +164,12 @@ export function StorageHygieneManager({
           </div>
         </div>
 
-        {!report.ok ? (
-          <p className="mt-5 text-sm font-medium" role="alert" style={{ color: "var(--status-danger)" }}>
-            {report.message ?? "Storage scan failed. Click Re-scan to try again."}
-          </p>
-        ) : report.staleObjects.length === 0 ? (
+        {report.staleObjects.length === 0 ? (
           <p className="mt-5 text-sm" style={{ color: "var(--fg-muted)" }}>
             Storage is completely clean — no stale or orphan files found.
           </p>
         ) : (
-          <ul className="mt-4 divide-y divide-[var(--border)] text-xs" style={{ borderColor: "var(--border)" }}>
+          <ul className="mt-4 divide-y text-xs" style={{ borderColor: "var(--border)" }}>
             {report.staleObjects.map((obj) => (
               <li
                 key={`${obj.bucket}:${obj.path}`}

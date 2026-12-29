@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { CheckCircle2, Send } from "lucide-react";
 import { submitContactMessageAction } from "@/lib/actions/site";
 
@@ -16,41 +16,26 @@ export function ContactForm() {
     message: string;
   } | null>(null);
   const [isPending, startTransition] = useTransition();
-  const submittingRef = useRef(false);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (submittingRef.current) return;
-    submittingRef.current = true;
     setFeedback(null);
-
-    const snapshot = {
-      sender_name: name,
-      sender_email: email,
-      batch_label: batch,
-      subject,
-      message,
-      website,
-    };
-
     startTransition(async () => {
-      try {
-        const res = await submitContactMessageAction(snapshot);
-        setFeedback(res);
-        if (res.ok) {
-          setName((cur) => (cur === snapshot.sender_name ? "" : cur));
-          setEmail((cur) => (cur === snapshot.sender_email ? "" : cur));
-          setBatch((cur) => (cur === snapshot.batch_label ? "" : cur));
-          setSubject((cur) => (cur === snapshot.subject ? "" : cur));
-          setMessage((cur) => (cur === snapshot.message ? "" : cur));
-        }
-      } catch {
-        setFeedback({
-          ok: false,
-          message: "Could not send message right now. Please try again.",
-        });
-      } finally {
-        submittingRef.current = false;
+      const res = await submitContactMessageAction({
+        sender_name: name,
+        sender_email: email,
+        batch_label: batch,
+        subject,
+        message,
+        website,
+      });
+      setFeedback(res);
+      if (res.ok) {
+        setName("");
+        setEmail("");
+        setBatch("");
+        setSubject("");
+        setMessage("");
       }
     });
   };

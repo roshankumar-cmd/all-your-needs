@@ -1,4 +1,4 @@
-import { formatISODateIST, getTodayISO, getTomorrowISO } from "@/lib/utils";
+import { getTodayISO, getTomorrowISO } from "@/lib/utils";
 import type {
   AcademicSession,
   Announcement,
@@ -51,9 +51,9 @@ export const PREVIEW_SUBJECTS: Subject[] = [
 ];
 
 function addDaysISO(offset: number): string {
-  const base = new Date(`${getTodayISO()}T00:00:00+05:30`);
-  base.setTime(base.getTime() + offset * 24 * 60 * 60 * 1000);
-  return formatISODateIST(base);
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 export function getPreviewDailyUpdates(): DailyUpdate[] {

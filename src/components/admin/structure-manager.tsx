@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -45,7 +45,6 @@ export function StructureManager({
   const [newSession, setNewSession] = useState("");
   const [makeCurrent, setMakeCurrent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const busyRef = useRef(false);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
   const toggleBranch = (id: string) => {
@@ -59,40 +58,22 @@ export function StructureManager({
     setCode("");
     setName("");
     setShortName("");
-    setCredits("4");
-    setSemesterId(defaultSem?.id ?? "");
-    setSessionId(currentSession?.id ?? "");
     setProfName("");
-    setSelectedBranches(branches.map((b) => b.id));
   };
 
   const startEdit = (subject: Subject) => {
     const linked = offerings.filter((o) => o.subject_id === subject.id);
-    const matchingCurrentScope = linked.filter(
-      (o) => o.semester_id === semesterId && o.session_id === sessionId
-    );
-    const primaryOffering = matchingCurrentScope[0] ?? linked[0] ?? null;
-    const targetSemesterId = primaryOffering?.semester_id ?? semesterId;
-    const targetSessionId = primaryOffering?.session_id ?? sessionId;
-    const scopedLinked = primaryOffering
-      ? linked.filter(
-          (o) =>
-            o.semester_id === targetSemesterId &&
-            o.session_id === targetSessionId
-        )
-      : [];
-
     setEditingId(subject.id);
     setCode(subject.code ?? "");
     setName(subject.name);
     setShortName(subject.short_name);
     setCredits(subject.credits !== null && subject.credits !== undefined ? String(subject.credits) : "");
-    setSemesterId(targetSemesterId);
-    setSessionId(targetSessionId);
-    setProfName(primaryOffering?.professor_name ?? "");
+    if (linked[0]?.semester_id) setSemesterId(linked[0].semester_id);
+    if (linked[0]?.session_id) setSessionId(linked[0].session_id);
+    setProfName(linked[0]?.professor_name ?? "");
     setSelectedBranches(
-      scopedLinked.length > 0
-        ? Array.from(new Set(scopedLinked.map((o) => o.branch_id)))
+      linked.length > 0
+        ? Array.from(new Set(linked.map((o) => o.branch_id)))
         : branches.map((b) => b.id)
     );
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -100,8 +81,6 @@ export function StructureManager({
 
   const handleAddSubject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busyRef.current) return;
-    busyRef.current = true;
     setBusy(true);
     setFeedback(null);
     try {
@@ -121,35 +100,25 @@ export function StructureManager({
         resetForm();
         router.refresh();
       }
-    } catch {
-      setFeedback({ tone: "danger", text: "Network error while saving subject. Please try again." });
     } finally {
-      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleToggleSem = async (sem: Semester) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
     setBusy(true);
     setFeedback(null);
     try {
       const res = await toggleSemesterActiveAction(sem.id, !sem.is_active);
       setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
       router.refresh();
-    } catch {
-      setFeedback({ tone: "danger", text: "Network error while updating semester. Please try again." });
     } finally {
-      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleAddSession = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busyRef.current) return;
-    busyRef.current = true;
     setBusy(true);
     setFeedback(null);
     try {
@@ -159,10 +128,7 @@ export function StructureManager({
         setNewSession("");
         router.refresh();
       }
-    } catch {
-      setFeedback({ tone: "danger", text: "Network error while creating session. Please try again." });
     } finally {
-      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -171,7 +137,7 @@ export function StructureManager({
     <div className="space-y-8">
       {feedback && (
         <div
-          role={feedback.tone === "danger" ? "alert" : "status"}
+          role="status"
           className="rounded-lg border px-4 py-2.5 text-sm font-medium"
           style={{
             backgroundColor:
@@ -197,12 +163,7 @@ export function StructureManager({
             </p>
           </div>
           {editingId && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={resetForm}
-              className="btn-secondary px-2.5 py-1 text-xs"
-            >
+            <button type="button" onClick={resetForm} className="btn-secondary px-2.5 py-1 text-xs">
               <X className="h-3.5 w-3.5" />
               Cancel edit
             </button>
@@ -259,20 +220,7 @@ export function StructureManager({
               <select
                 id="s-sem"
                 value={semesterId}
-                onChange={(e) => {
-                  const nextSemId = e.target.value;
-                  setSemesterId(nextSemId);
-                  if (editingId) {
-                    const matched = offerings.filter(
-                      (o) =>
-                        o.subject_id === editingId &&
-                        o.semester_id === nextSemId &&
-                        o.session_id === sessionId
-                    );
-                    setSelectedBranches(Array.from(new Set(matched.map((o) => o.branch_id))));
-                    setProfName(matched[0]?.professor_name ?? "");
-                  }
-                }}
+                onChange={(e) => setSemesterId(e.target.value)}
                 className="field-input"
               >
                 {semesters.map((s) => (
@@ -289,20 +237,7 @@ export function StructureManager({
               <select
                 id="s-sess"
                 value={sessionId}
-                onChange={(e) => {
-                  const nextSessId = e.target.value;
-                  setSessionId(nextSessId);
-                  if (editingId) {
-                    const matched = offerings.filter(
-                      (o) =>
-                        o.subject_id === editingId &&
-                        o.semester_id === semesterId &&
-                        o.session_id === nextSessId
-                    );
-                    setSelectedBranches(Array.from(new Set(matched.map((o) => o.branch_id))));
-                    setProfName(matched[0]?.professor_name ?? "");
-                  }
-                }}
+                onChange={(e) => setSessionId(e.target.value)}
                 className="field-input"
               >
                 {sessions.map((s) => (
@@ -375,7 +310,7 @@ export function StructureManager({
       {/* Current subjects overview */}
       <section className="surface-card p-5 sm:p-6">
         <h2 className="text-base font-semibold">Existing Subjects ({subjects.length})</h2>
-        <div className="mt-3 divide-y divide-[var(--border)]" style={{ borderColor: "var(--border)" }}>
+        <div className="mt-3 divide-y" style={{ borderColor: "var(--border)" }}>
           {subjects.length === 0 ? (
             <p className="py-4 text-xs" style={{ color: "var(--fg-muted)" }}>
               No subjects added yet.
@@ -409,10 +344,9 @@ export function StructureManager({
                     ))}
                     <button
                       type="button"
-                      disabled={busy}
                       aria-label={`Edit ${subject.name}`}
                       onClick={() => startEdit(subject)}
-                      className="rounded p-1 transition-colors hover:bg-[var(--surface-muted)] disabled:opacity-40"
+                      className="rounded p-1 transition-colors hover:bg-[var(--surface-muted)]"
                       style={{ color: "var(--fg-muted)" }}
                     >
                       <Pencil className="h-3.5 w-3.5" />
@@ -422,7 +356,6 @@ export function StructureManager({
                       disabled={busy}
                       aria-label={`Delete ${subject.name}`}
                       onClick={async () => {
-                        if (busyRef.current) return;
                         if (
                           !window.confirm(
                             `Delete "${subject.name}"${subject.code ? ` (${subject.code})` : ""} and all its linked notes, homework, assignments, syllabus, questions, and exams?`
@@ -430,20 +363,13 @@ export function StructureManager({
                         ) {
                           return;
                         }
-                        busyRef.current = true;
                         setBusy(true);
                         setFeedback(null);
                         try {
                           const res = await deleteSubjectAction(subject.id, subject.name);
                           setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
-                          if (res.ok && editingId === subject.id) {
-                            resetForm();
-                          }
                           router.refresh();
-                        } catch {
-                          setFeedback({ tone: "danger", text: "Network error while deleting subject. Please try again." });
                         } finally {
-                          busyRef.current = false;
                           setBusy(false);
                         }
                       }}
@@ -491,7 +417,7 @@ export function StructureManager({
           <p className="mt-0.5 text-xs" style={{ color: "var(--fg-muted)" }}>
             Switch the active session or delete unused ones.
           </p>
-          <ul className="mt-3 divide-y divide-[var(--border)]" style={{ borderColor: "var(--border)" }}>
+          <ul className="mt-3 divide-y" style={{ borderColor: "var(--border)" }}>
             {sessions.map((sess) => {
               const canDelete = !sess.is_current && sessions.length > 1;
               return (
@@ -509,18 +435,13 @@ export function StructureManager({
                         type="button"
                         disabled={busy}
                         onClick={async () => {
-                          if (busyRef.current) return;
-                          busyRef.current = true;
                           setBusy(true);
                           setFeedback(null);
                           try {
                             const res = await setCurrentSessionAction(sess.id, sess.label);
                             setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
                             router.refresh();
-                          } catch {
-                            setFeedback({ tone: "danger", text: "Network error while switching session. Please try again." });
                           } finally {
-                            busyRef.current = false;
                             setBusy(false);
                           }
                         }}
@@ -539,7 +460,6 @@ export function StructureManager({
                           : `Delete session ${sess.label}`
                       }
                       onClick={async () => {
-                        if (busyRef.current) return;
                         if (
                           !window.confirm(
                             `Delete academic session "${sess.label}" and any content linked to it?`
@@ -547,23 +467,13 @@ export function StructureManager({
                         ) {
                           return;
                         }
-                        busyRef.current = true;
                         setBusy(true);
                         setFeedback(null);
                         try {
                           const res = await deleteSessionAction(sess.id, sess.label);
                           setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
-                          if (res.ok && sessionId === sess.id) {
-                            const fallback =
-                              sessions.find((s) => s.id !== sess.id && s.is_current) ??
-                              sessions.find((s) => s.id !== sess.id);
-                            setSessionId(fallback?.id ?? "");
-                          }
                           router.refresh();
-                        } catch {
-                          setFeedback({ tone: "danger", text: "Network error while deleting session. Please try again." });
                         } finally {
-                          busyRef.current = false;
                           setBusy(false);
                         }
                       }}

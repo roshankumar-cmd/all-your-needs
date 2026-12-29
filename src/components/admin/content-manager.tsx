@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
@@ -9,6 +9,7 @@ import {
   BookOpenCheck,
   Calendar,
   GripVertical,
+  ListPlus,
   Loader2,
   Pencil,
   Plus,
@@ -18,7 +19,9 @@ import { ModalDialog } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { PdfUploader } from "@/components/admin/pdf-uploader";
 import {
+  bulkCreateSyllabusTopicsAction,
   deleteOrRequestDeleteAction,
+  quickUpdateSyllabusStatusAction,
   reorderContentItemsAction,
   saveContentAction,
 } from "@/lib/actions/admin";
@@ -27,8 +30,9 @@ import {
   ENTITY_LABELS,
   EXAM_TYPE_LABELS,
   OPPORTUNITY_TYPE_LABELS,
+  SYLLABUS_STATUS_LABELS,
 } from "@/lib/constants";
-import { formatShortDate, getTodayISO, toISTDateInput, toISTDateTimeInput } from "@/lib/utils";
+import { formatShortDate, getTodayISO, toISTDateInput } from "@/lib/utils";
 import type {
   AcademicSession,
   AdminRole,
@@ -59,6 +63,8 @@ function getItemTitle(type: ContentEntityType, item: any): string {
       return item.title;
     case "assignments":
       return item.title;
+    case "syllabus_topics":
+      return `Unit ${item.unit_number}: ${item.topic_title}`;
     case "important_questions":
       return item.question_text;
     case "exams":
@@ -67,8 +73,6 @@ function getItemTitle(type: ContentEntityType, item: any): string {
       return item.title;
     case "announcements":
       return item.title;
-    default:
-      return item.title ?? "";
   }
 }
 
@@ -78,69 +82,46 @@ export function ContentManager({
   userId,
   items,
   reorderOffset = 0,
-  initialNotesTab = "daily",
-  classNoteTabCounts,
   branches,
   semesters,
   sessions,
   subjects,
   unitSuggestionsBySubject,
   unitTitleByKey,
-  allowedScope,
 }: {
   entityType: ContentEntityType;
   role: AdminRole;
   userId: string;
   items: any[];
   reorderOffset?: number;
-  initialNotesTab?: "daily" | "chapters";
-  classNoteTabCounts?: { daily: number; chapters: number };
   branches: Branch[];
   semesters: Semester[];
   sessions: AcademicSession[];
   subjects: Subject[];
   unitSuggestionsBySubject?: Record<string, string[]>;
   unitTitleByKey?: Record<string, string>;
-  allowedScope?: {
-    branchIds: string[] | null;
-    semesterIds: string[] | null;
-    subjectIds: string[] | null;
-  };
 }) {
   const router = useRouter();
   const isMain = role === "main_admin";
-  const selectableBranches = allowedScope?.branchIds
-    ? branches.filter((b) => allowedScope.branchIds!.includes(b.id))
-    : branches;
-  const selectableSemesters = allowedScope?.semesterIds
-    ? semesters.filter((s) => allowedScope.semesterIds!.includes(s.id))
-    : semesters;
-  const selectableSubjects = allowedScope?.subjectIds
-    ? subjects.filter((s) => allowedScope.subjectIds!.includes(s.id))
-    : subjects;
-  const selectableBranchIds = selectableBranches.map((b) => b.id);
   const currentSession = sessions.find((s) => s.is_current) ?? sessions[0];
-  const defaultSem = selectableSemesters.find((s) => s.is_default) ?? selectableSemesters[0];
+  const defaultSem = semesters.find((s) => s.is_default) ?? semesters[0];
 
   const [modalOpen, setModalOpen] = useState(false);
-  const [modalSessionId, setModalSessionId] = useState(0);
   const [editingItem, setEditingItem] = useState<any | null>(null);
   const [formState, setFormState] = useState<Record<string, any>>({});
   const [uploadedFiles, setUploadedFiles] = useState<PendingFileMeta[]>([]);
   const [removedDocIds, setRemovedDocIds] = useState<string[]>([]);
   const [summaryNote, setSummaryNote] = useState("");
   const [saving, setSaving] = useState(false);
-  const [uploadingFiles, setUploadingFiles] = useState(false);
-  const savingRef = useRef(false);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
-  const [deletingById, setDeletingById] = useState<Record<string, boolean>>({});
-  const deletingRef = useRef<Set<string>>(new Set());
+  const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [orderedItems, setOrderedItems] = useState<any[]>(items);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
-  const [notesTab, setNotesTab] = useState<"daily" | "chapters">(initialNotesTab);
-  const [isSwitchingTab, startTabTransition] = useTransition();
+  const [notesTab, setNotesTab] = useState<"daily" | "chapters">("daily");
+  const [bulkOpen, setBulkOpen] = useState(false);
   const [unitSuggestOpen, setUnitSuggestOpen] = useState(false);
 
   const getNoteUnitLabel = (item: any): string | null => {
@@ -164,31 +145,24 @@ export function ContentManager({
     setOrderedItems(items);
   }, [items]);
 
-  useEffect(() => {
-    setNotesTab(initialNotesTab);
-  }, [initialNotesTab]);
+  const dailyNoteItems =
+    entityType === "class_notes"
+      ? orderedItems.filter((entry) => !entry.is_chapter_complete)
+      : [];
+  const chapterNoteItems =
+    entityType === "class_notes"
+      ? orderedItems.filter((entry) => Boolean(entry.is_chapter_complete))
+      : [];
+  const visibleItems =
+    entityType === "class_notes"
+      ? notesTab === "chapters"
+        ? chapterNoteItems
+        : dailyNoteItems
+      : orderedItems;
 
-  const handleNotesTabChange = (nextTab: "daily" | "chapters") => {
-    if (nextTab === notesTab || isSwitchingTab || reordering) return;
-    if (entityType === "class_notes") {
-      startTabTransition(() => {
-        router.push(`/admin/content/class_notes?tab=${nextTab}`);
-      });
-    } else {
-      setNotesTab(nextTab);
-    }
-  };
-
-  const visibleItems = orderedItems;
-  const dailyTabCount = classNoteTabCounts?.daily ?? orderedItems.filter((e) => !e.is_chapter_complete).length;
-  const chapterTabCount = classNoteTabCounts?.chapters ?? orderedItems.filter((e) => Boolean(e.is_chapter_complete)).length;
-
-  const canReorder = isMain && !isSwitchingTab && visibleItems.length > 1;
-  const reorderingRef = useRef(false);
+  const canReorder = isMain && entityType !== "syllabus_topics" && visibleItems.length > 1;
 
   const commitReorder = async (nextItems: any[]) => {
-    if (reorderingRef.current) return;
-    reorderingRef.current = true;
     const previousItems = orderedItems;
     setOrderedItems(nextItems);
     setReordering(true);
@@ -210,17 +184,24 @@ export function ContentManager({
       setOrderedItems(previousItems);
       setFeedback({ tone: "danger", text: "Could not save the new order." });
     } finally {
-      reorderingRef.current = false;
       setReordering(false);
     }
   };
 
   const applyVisibleOrder = (nextVisible: any[]) => {
-    void commitReorder(nextVisible);
+    if (entityType !== "class_notes") {
+      void commitReorder(nextVisible);
+      return;
+    }
+    const combined =
+      notesTab === "chapters"
+        ? [...dailyNoteItems, ...nextVisible]
+        : [...nextVisible, ...chapterNoteItems];
+    void commitReorder(combined);
   };
 
   const moveItemByIds = (sourceId: string, targetId: string) => {
-    if (reorderingRef.current || reordering || sourceId === targetId) return;
+    if (reordering || sourceId === targetId) return;
     const fromIdx = visibleItems.findIndex((entry) => entry.id === sourceId);
     const toIdx = visibleItems.findIndex((entry) => entry.id === targetId);
     if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
@@ -231,13 +212,85 @@ export function ContentManager({
   };
 
   const moveItemByDelta = (index: number, delta: -1 | 1) => {
-    if (reorderingRef.current || reordering) return;
+    if (reordering) return;
     const targetIdx = index + delta;
     if (targetIdx < 0 || targetIdx >= visibleItems.length) return;
     const next = [...visibleItems];
     const [moved] = next.splice(index, 1);
     next.splice(targetIdx, 0, moved);
     applyVisibleOrder(next);
+  };
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [bulkState, setBulkState] = useState<{
+    session_id: string;
+    semester_id: string;
+    branch_ids: string[];
+    subject_id: string;
+    unit_number: number;
+    unit_title: string;
+    status: "upcoming" | "ongoing" | "completed";
+    topics_text: string;
+  }>({
+    session_id: currentSession?.id ?? "",
+    semester_id: defaultSem?.id ?? "",
+    branch_ids: branches.map((b) => b.id),
+    subject_id: subjects[0]?.id ?? "",
+    unit_number: 1,
+    unit_title: "",
+    status: "upcoming",
+    topics_text: "",
+  });
+
+  const bulkLineCount = bulkState.topics_text
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^[-*•\d.)\s]+/, "").trim())
+    .filter(Boolean).length;
+
+  const handleQuickSyllabusStatus = async (
+    topicId: string,
+    nextStatus: "upcoming" | "ongoing" | "completed"
+  ) => {
+    setStatusBusyId(topicId);
+    setFeedback(null);
+    try {
+      const res = await quickUpdateSyllabusStatusAction({ topicId, status: nextStatus });
+      setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+      router.refresh();
+    } finally {
+      setStatusBusyId(null);
+    }
+  };
+
+  const handleBulkSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (bulkState.branch_ids.length === 0) {
+      setFeedback({ tone: "danger", text: "Select at least one branch." });
+      return;
+    }
+    setBulkSaving(true);
+    setFeedback(null);
+    try {
+      const isAllSelected =
+        branches.length > 0 && bulkState.branch_ids.length === branches.length;
+      const res = await bulkCreateSyllabusTopicsAction({
+        session_id: bulkState.session_id,
+        semester_id: bulkState.semester_id,
+        branch_ids: isAllSelected ? null : bulkState.branch_ids,
+        subject_id: bulkState.subject_id,
+        unit_number: bulkState.unit_number,
+        unit_title: bulkState.unit_title,
+        status: bulkState.status,
+        topics_text: bulkState.topics_text,
+      });
+      setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+      if (res.ok) {
+        setBulkState((prev) => ({ ...prev, topics_text: "" }));
+        setBulkOpen(false);
+        router.refresh();
+      }
+    } finally {
+      setBulkSaving(false);
+    }
   };
 
   const isGlobalEntity = entityType === "opportunities" || entityType === "announcements";
@@ -264,26 +317,24 @@ export function ContentManager({
       entityType === "class_notes"
         ? (presetChapterComplete ?? notesTab === "chapters")
         : false;
-    setFeedback(null);
     setEditingItem(null);
     setUploadedFiles([]);
-    setUploadingFiles(false);
     setRemovedDocIds([]);
     setSummaryNote("");
-    setModalSessionId((n) => n + 1);
     setFormState({
       session_id: currentSession?.id ?? "",
-      semester_id:
-        isGlobalEntity && !allowedScope?.semesterIds ? "" : defaultSem?.id ?? "",
+      semester_id: isGlobalEntity ? "" : defaultSem?.id ?? "",
       branch_id: "",
-      branch_ids: selectableBranchIds,
-      subject_id: isGlobalEntity ? "" : selectableSubjects[0]?.id ?? "",
+      branch_ids: allBranchIds,
+      subject_id: isGlobalEntity ? "" : subjects[0]?.id ?? "",
       update_date: getTodayISO(),
       topic_date: getTodayISO(),
       exam_date: getTodayISO(),
       announcement_date: getTodayISO(),
       unit_number: entityType === "class_notes" ? null : 1,
       unit_name: "",
+      status: "ongoing",
+      sort_order: 0,
       exam_type: "mid_sem",
       opportunity_type: "hackathon",
       mode: "Online",
@@ -298,12 +349,9 @@ export function ContentManager({
   };
 
   const openEdit = (item: any) => {
-    setFeedback(null);
     setEditingItem(item);
     setUploadedFiles([]);
-    setUploadingFiles(false);
     setRemovedDocIds([]);
-    setModalSessionId((n) => n + 1);
     setSummaryNote(item.update_note ?? "");
     const extLinksText = Array.isArray(item.external_links)
       ? item.external_links
@@ -330,7 +378,9 @@ export function ContentManager({
       semester_id: item.semester_id ?? "",
       unit_name: resolvedUnitName,
       due_at: toISTDateInput(item.due_at),
-      registration_deadline: toISTDateTimeInput(item.registration_deadline),
+      registration_deadline: item.registration_deadline
+        ? String(item.registration_deadline).slice(0, 16)
+        : "",
       external_links_text: extLinksText,
       is_chapter_complete: Boolean(item.is_chapter_complete),
       chapter_status: item.chapter_status ?? "ongoing",
@@ -353,7 +403,6 @@ export function ContentManager({
   };
 
   const handleSave = async (submitMode: "draft" | "pending" | "publish") => {
-    if (savingRef.current || uploadingFiles) return;
     const selectedBranches: string[] = Array.isArray(formState.branch_ids)
       ? formState.branch_ids
       : [];
@@ -362,7 +411,6 @@ export function ContentManager({
       return;
     }
 
-    savingRef.current = true;
     setSaving(true);
     setFeedback(null);
     try {
@@ -379,11 +427,8 @@ export function ContentManager({
         }
       }
       if (entityType === "opportunities") {
-        if (typeof payload.registration_deadline === "string") {
-          const trimmedDeadline = payload.registration_deadline.trim();
-          if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmedDeadline)) {
-            payload.registration_deadline = `${trimmedDeadline}:00+05:30`;
-          }
+        if (payload.registration_deadline && payload.registration_deadline.length === 16) {
+          payload.registration_deadline = new Date(payload.registration_deadline).toISOString();
         }
         const rawLines = String(payload.external_links_text ?? "")
           .split("\n")
@@ -414,24 +459,19 @@ export function ContentManager({
       setFeedback({ tone: "success", text: res.message });
       setModalOpen(false);
       router.refresh();
-    } catch {
-      setFeedback({ tone: "danger", text: "Network error while saving. Please try again." });
     } finally {
-      savingRef.current = false;
       setSaving(false);
     }
   };
 
   const handleDelete = async (item: any) => {
-    if (deletingRef.current.has(item.id)) return;
     const label = getItemTitle(entityType, item);
     const promptMsg = isMain
       ? `Delete "${label}" permanently from the live portal?`
       : `Send a delete request for "${label}" to Main Admin?`;
     if (!window.confirm(promptMsg)) return;
 
-    deletingRef.current.add(item.id);
-    setDeletingById((prev) => ({ ...prev, [item.id]: true }));
+    setDeletingId(item.id);
     setFeedback(null);
     try {
       const res = await deleteOrRequestDeleteAction({
@@ -446,15 +486,8 @@ export function ContentManager({
       });
       setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
       router.refresh();
-    } catch {
-      setFeedback({ tone: "danger", text: "Network error while deleting. Please try again." });
     } finally {
-      deletingRef.current.delete(item.id);
-      setDeletingById((prev) => {
-        const next = { ...prev };
-        delete next[item.id];
-        return next;
-      });
+      setDeletingId(null);
     }
   };
 
@@ -475,6 +508,16 @@ export function ContentManager({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {entityType === "syllabus_topics" && (
+            <button
+              type="button"
+              onClick={() => setBulkOpen(true)}
+              className="btn-secondary"
+            >
+              <ListPlus className="h-4 w-4" />
+              Bulk Add
+            </button>
+          )}
           <button type="button" onClick={() => openCreate()} className="btn-primary">
             <Plus className="h-4 w-4" />
             {entityType === "class_notes"
@@ -496,10 +539,9 @@ export function ContentManager({
           <button
             type="button"
             role="tab"
-            disabled={isSwitchingTab || reordering}
             aria-selected={notesTab === "daily"}
-            onClick={() => handleNotesTabChange("daily")}
-            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors disabled:opacity-60 sm:px-3 sm:py-1.5"
+            onClick={() => setNotesTab("daily")}
+            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
             style={{
               backgroundColor: notesTab === "daily" ? "var(--surface)" : "transparent",
               color: notesTab === "daily" ? "var(--accent)" : "var(--fg-muted)",
@@ -517,16 +559,15 @@ export function ContentManager({
                 color: notesTab === "daily" ? "var(--accent)" : "var(--fg-muted)",
               }}
             >
-              {dailyTabCount}
+              {dailyNoteItems.length}
             </span>
           </button>
           <button
             type="button"
             role="tab"
-            disabled={isSwitchingTab || reordering}
             aria-selected={notesTab === "chapters"}
-            onClick={() => handleNotesTabChange("chapters")}
-            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors disabled:opacity-60 sm:px-3 sm:py-1.5"
+            onClick={() => setNotesTab("chapters")}
+            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
             style={{
               backgroundColor: notesTab === "chapters" ? "var(--surface)" : "transparent",
               color: notesTab === "chapters" ? "var(--accent)" : "var(--fg-muted)",
@@ -544,15 +585,15 @@ export function ContentManager({
                 color: notesTab === "chapters" ? "var(--accent)" : "var(--fg-muted)",
               }}
             >
-              {chapterTabCount}
+              {chapterNoteItems.length}
             </span>
           </button>
         </div>
       )}
 
-      {feedback && !modalOpen && (
+      {feedback && (
         <div
-          role={feedback.tone === "danger" ? "alert" : "status"}
+          role="status"
           className="rounded-lg border px-4 py-2.5 text-sm font-medium"
           style={{
             backgroundColor:
@@ -598,7 +639,7 @@ export function ContentManager({
           </p>
         </div>
       ) : (
-        <div className="surface-card divide-y divide-[var(--border)]" style={{ borderColor: "var(--border)" }}>
+        <div className="surface-card divide-y" style={{ borderColor: "var(--border)" }}>
           {visibleItems.map((item, idx) => {
             const isDragging = draggedId === item.id;
             const isDropTarget = dragOverId === item.id && draggedId !== null && draggedId !== item.id;
@@ -685,7 +726,19 @@ export function ContentManager({
                   {entityType === "announcements" && item.is_pinned && (
                     <Badge tone="neutral">Pinned</Badge>
                   )}
-
+                  {entityType === "syllabus_topics" && (
+                    <Badge
+                      tone={
+                        item.status === "completed"
+                          ? "success"
+                          : item.status === "ongoing"
+                            ? "warn"
+                            : "neutral"
+                      }
+                    >
+                      {SYLLABUS_STATUS_LABELS[item.status as keyof typeof SYLLABUS_STATUS_LABELS]}
+                    </Badge>
+                  )}
                   {entityType === "important_questions" && item.chapter_name && (
                     <Badge tone="neutral">{item.chapter_name}</Badge>
                   )}
@@ -720,9 +773,6 @@ export function ContentManager({
                       {item.documents.length}{" "}
                       {item.documents.length === 1 ? "file" : "files"}
                     </Badge>
-                  )}
-                  {item._canManage === false && (
-                    <Badge tone="neutral">Read-only</Badge>
                   )}
                 </div>
                 <p className="mt-1.5 truncate text-sm font-medium">
@@ -794,10 +844,51 @@ export function ContentManager({
                     </button>
                   </div>
                 )}
+                {entityType === "syllabus_topics" && (
+                  <div
+                    role="group"
+                    aria-label="Quick status toggle"
+                    className="inline-flex rounded-md border p-0.5"
+                    style={{
+                      backgroundColor: "var(--surface-muted)",
+                      borderColor: "var(--border)",
+                    }}
+                  >
+                    {(["upcoming", "ongoing", "completed"] as const).map((st) => {
+                      const active = item.status === st;
+                      const label = st === "upcoming" ? "Soon" : st === "ongoing" ? "Ongoing" : "Done";
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          disabled={statusBusyId === item.id || active}
+                          onClick={() => handleQuickSyllabusStatus(item.id, st)}
+                          className="rounded px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-default"
+                          style={{
+                            backgroundColor: active
+                              ? st === "completed"
+                                ? "var(--status-success-bg)"
+                                : st === "ongoing"
+                                  ? "var(--status-warn-bg)"
+                                  : "var(--surface)"
+                              : "transparent",
+                            color: active
+                              ? st === "completed"
+                                ? "var(--status-success)"
+                                : st === "ongoing"
+                                  ? "var(--status-warn)"
+                                  : "var(--fg)"
+                              : "var(--fg-muted)",
+                          }}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 <button
                   type="button"
-                  disabled={item._canManage === false}
-                  title={item._canManage === false ? "Outside your assigned scope" : undefined}
                   onClick={() => openEdit(item)}
                   className="btn-secondary px-3 py-1.5 text-xs"
                 >
@@ -806,13 +897,12 @@ export function ContentManager({
                 </button>
                 <button
                   type="button"
-                  disabled={Boolean(deletingById[item.id]) || item._canManage === false}
-                  title={item._canManage === false ? "Outside your assigned scope" : undefined}
+                  disabled={deletingId === item.id}
                   onClick={() => handleDelete(item)}
                   aria-label={`Delete ${getItemTitle(entityType, item)}`}
                   className="btn-danger px-2.5 py-1.5 text-xs"
                 >
-                  {deletingById[item.id] ? (
+                  {deletingId === item.id ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
                     <Trash2 className="h-3.5 w-3.5" />
@@ -828,12 +918,7 @@ export function ContentManager({
       {/* Create / Edit Modal */}
       <ModalDialog
         open={modalOpen}
-        preventClose={saving || uploadingFiles}
-        onClose={() => {
-          if (saving || uploadingFiles) return;
-          setModalOpen(false);
-          setFeedback(null);
-        }}
+        onClose={() => setModalOpen(false)}
         title={`${editingItem ? (isMain ? "Edit" : "Propose Edit —") : "New"} ${
           entityType === "class_notes"
             ? formState.is_chapter_complete
@@ -855,19 +940,6 @@ export function ContentManager({
           }}
           className="space-y-4"
         >
-          {feedback && feedback.tone === "danger" && (
-            <div
-              role="alert"
-              className="rounded-lg border px-3.5 py-2.5 text-xs font-medium"
-              style={{
-                backgroundColor: "var(--status-danger-bg)",
-                borderColor: "color-mix(in srgb, var(--status-danger) 30%, transparent)",
-                color: "var(--status-danger)",
-              }}
-            >
-              {feedback.text}
-            </div>
-          )}
           {/* Common Scope Selectors */}
           <div className="grid gap-3 sm:grid-cols-2">
             {!isGlobalEntity && (
@@ -883,7 +955,7 @@ export function ContentManager({
                   className="field-input"
                 >
                   <option value="">Select subject</option>
-                  {selectableSubjects.map((s) => (
+                  {subjects.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.short_name}
                       {s.code ? ` (${s.code})` : ""}
@@ -906,19 +978,19 @@ export function ContentManager({
                       : [];
                     updateField(
                       "branch_ids",
-                      current.length === selectableBranches.length ? [] : selectableBranchIds
+                      current.length === branches.length ? [] : allBranchIds
                     );
                   }}
                   className="text-[11px] font-medium hover:underline"
                   style={{ color: "var(--accent)" }}
                 >
-                  {(formState.branch_ids?.length ?? 0) === selectableBranches.length
+                  {(formState.branch_ids?.length ?? 0) === branches.length
                     ? "Clear all"
                     : "Select all"}
                 </button>
               </div>
               <div className="flex flex-wrap gap-2">
-                {selectableBranches.map((b) => {
+                {branches.map((b) => {
                   const selected =
                     Array.isArray(formState.branch_ids) &&
                     formState.branch_ids.includes(b.id);
@@ -959,10 +1031,8 @@ export function ContentManager({
                 onChange={(e) => updateField("semester_id", e.target.value)}
                 className="field-input"
               >
-                {isGlobalEntity && !allowedScope?.semesterIds && (
-                  <option value="">All semesters</option>
-                )}
-                {selectableSemesters.map((s) => (
+                {isGlobalEntity && <option value="">All semesters</option>}
+                {semesters.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label}
                   </option>
@@ -1035,8 +1105,7 @@ export function ContentManager({
                   onFocus={() => setUnitSuggestOpen(true)}
                   onBlur={() => setUnitSuggestOpen(false)}
                   onKeyDown={(e) => {
-                    if (e.key === "Escape" && unitSuggestOpen && activeUnitSuggestions.length > 0) {
-                      e.preventDefault();
+                    if (e.key === "Escape" && unitSuggestOpen) {
                       e.stopPropagation();
                       setUnitSuggestOpen(false);
                     }
@@ -1190,8 +1259,7 @@ export function ContentManager({
                     onFocus={() => setUnitSuggestOpen(true)}
                     onBlur={() => setUnitSuggestOpen(false)}
                     onKeyDown={(e) => {
-                      if (e.key === "Escape" && unitSuggestOpen && activeUnitSuggestions.length > 0) {
-                        e.preventDefault();
+                      if (e.key === "Escape" && unitSuggestOpen) {
                         e.stopPropagation();
                         setUnitSuggestOpen(false);
                       }
@@ -1349,6 +1417,95 @@ export function ContentManager({
             </>
           )}
 
+          {entityType === "syllabus_topics" && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label htmlFor="f-sy-unit" className="mb-1 block text-xs font-medium">
+                    Unit No. *
+                  </label>
+                  <input
+                    id="f-sy-unit"
+                    type="number"
+                    min={1}
+                    max={20}
+                    required
+                    value={formState.unit_number ?? 1}
+                    onChange={(e) => updateField("unit_number", e.target.value)}
+                    className="field-input"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="f-sy-unit-title" className="mb-1 block text-xs font-medium">
+                    Unit Title *
+                  </label>
+                  <input
+                    id="f-sy-unit-title"
+                    type="text"
+                    required
+                    value={formState.unit_title ?? ""}
+                    onChange={(e) => updateField("unit_title", e.target.value)}
+                    className="field-input"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="f-sy-topic" className="mb-1 block text-xs font-medium">
+                  Topic Title *
+                </label>
+                <input
+                  id="f-sy-topic"
+                  type="text"
+                  required
+                  value={formState.topic_title ?? ""}
+                  onChange={(e) => updateField("topic_title", e.target.value)}
+                  className="field-input"
+                />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="f-sy-status" className="mb-1 block text-xs font-medium">
+                    Status *
+                  </label>
+                  <select
+                    id="f-sy-status"
+                    value={formState.status ?? "ongoing"}
+                    onChange={(e) => updateField("status", e.target.value)}
+                    className="field-input"
+                  >
+                    <option value="upcoming">Upcoming</option>
+                    <option value="ongoing">Ongoing</option>
+                    <option value="completed">Completed</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="f-sy-order" className="mb-1 block text-xs font-medium">
+                    Sort Order
+                  </label>
+                  <input
+                    id="f-sy-order"
+                    type="number"
+                    min={0}
+                    value={formState.sort_order ?? 0}
+                    onChange={(e) => updateField("sort_order", e.target.value)}
+                    className="field-input"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="f-sy-notes" className="mb-1 block text-xs font-medium">
+                  Notes (optional)
+                </label>
+                <input
+                  id="f-sy-notes"
+                  type="text"
+                  value={formState.notes ?? ""}
+                  onChange={(e) => updateField("notes", e.target.value)}
+                  className="field-input"
+                />
+              </div>
+            </>
+          )}
 
           {entityType === "important_questions" && (
             <>
@@ -1909,12 +2066,10 @@ export function ContentManager({
 
           {SUPPORTS_FILES[entityType] && (
             <PdfUploader
-              key={`${editingItem?.id ?? "new"}-${modalSessionId}`}
               userId={userId}
-              bucket="pending-docs"
+              bucket={isMain ? "public-docs" : "pending-docs"}
               uploadedFiles={uploadedFiles}
               onChange={setUploadedFiles}
-              onUploadingChange={setUploadingFiles}
             />
           )}
 
@@ -1938,31 +2093,236 @@ export function ContentManager({
           >
             <button
               type="button"
-              disabled={saving || uploadingFiles}
-              onClick={() => {
-                if (saving || uploadingFiles) return;
-                setModalOpen(false);
-                setFeedback(null);
-              }}
+              onClick={() => setModalOpen(false)}
               className="btn-secondary"
             >
               Cancel
             </button>
             <button
               type="button"
-              disabled={saving || uploadingFiles}
+              disabled={saving}
               onClick={() => handleSave("draft")}
               className="btn-secondary"
             >
               Save Draft
             </button>
-            <button type="submit" disabled={saving || uploadingFiles} className="btn-primary">
-              {(saving || uploadingFiles) && <Loader2 className="h-4 w-4 animate-spin" />}
+            <button type="submit" disabled={saving} className="btn-primary">
+              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
               {isMain ? "Publish Live" : "Submit for Approval"}
             </button>
           </div>
         </form>
       </ModalDialog>
+
+      {/* Bulk-Add Syllabus Topics Modal */}
+      {entityType === "syllabus_topics" && (
+        <ModalDialog
+          open={bulkOpen}
+          onClose={() => setBulkOpen(false)}
+          title="Bulk-Add Syllabus Topics"
+          description="Paste one topic per line (up to 60 at once). Bullet points and numbering are cleaned automatically."
+          maxWidthClass="max-w-2xl"
+        >
+          <form onSubmit={handleBulkSubmit} className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="bk-subj" className="mb-1 block text-xs font-medium">
+                  Subject *
+                </label>
+                <select
+                  id="bk-subj"
+                  required
+                  value={bulkState.subject_id}
+                  onChange={(e) =>
+                    setBulkState((prev) => ({ ...prev, subject_id: e.target.value }))
+                  }
+                  className="field-input"
+                >
+                  <option value="">Select subject</option>
+                  {subjects.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.short_name}
+                      {s.code ? ` (${s.code})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="bk-sem" className="mb-1 block text-xs font-medium">
+                  Semester *
+                </label>
+                <select
+                  id="bk-sem"
+                  required
+                  value={bulkState.semester_id}
+                  onChange={(e) =>
+                    setBulkState((prev) => ({ ...prev, semester_id: e.target.value }))
+                  }
+                  className="field-input"
+                >
+                  {semesters.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="bk-unit-num" className="mb-1 block text-xs font-medium">
+                  Unit Number *
+                </label>
+                <input
+                  id="bk-unit-num"
+                  type="number"
+                  min={1}
+                  max={20}
+                  required
+                  value={bulkState.unit_number}
+                  onChange={(e) =>
+                    setBulkState((prev) => ({
+                      ...prev,
+                      unit_number: Number(e.target.value) || 1,
+                    }))
+                  }
+                  className="field-input"
+                />
+              </div>
+              <div>
+                <label htmlFor="bk-status" className="mb-1 block text-xs font-medium">
+                  Initial Status *
+                </label>
+                <select
+                  id="bk-status"
+                  value={bulkState.status}
+                  onChange={(e) =>
+                    setBulkState((prev) => ({
+                      ...prev,
+                      status: e.target.value as "upcoming" | "ongoing" | "completed",
+                    }))
+                  }
+                  className="field-input"
+                >
+                  <option value="upcoming">Upcoming</option>
+                  <option value="ongoing">Ongoing</option>
+                  <option value="completed">Completed</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="bk-unit-title" className="mb-1 block text-xs font-medium">
+                Unit Title *
+              </label>
+              <input
+                id="bk-unit-title"
+                required
+                value={bulkState.unit_title}
+                onChange={(e) =>
+                  setBulkState((prev) => ({ ...prev, unit_title: e.target.value }))
+                }
+                placeholder="e.g. Matrices & Linear Systems"
+                className="field-input"
+              />
+            </div>
+
+            <fieldset>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <legend className="text-xs font-medium">Applies To Branches *</legend>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBulkState((prev) => ({
+                      ...prev,
+                      branch_ids:
+                        prev.branch_ids.length === branches.length ? [] : allBranchIds,
+                    }))
+                  }
+                  className="text-[11px] font-medium hover:underline"
+                  style={{ color: "var(--accent)" }}
+                >
+                  {bulkState.branch_ids.length === branches.length
+                    ? "Clear all"
+                    : "Select all"}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {branches.map((b) => {
+                  const selected = bulkState.branch_ids.includes(b.id);
+                  return (
+                    <label
+                      key={b.id}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium"
+                      style={{
+                        borderColor: selected ? "var(--accent)" : "var(--border-strong)",
+                        backgroundColor: selected ? "var(--accent-soft)" : "var(--surface)",
+                        color: selected ? "var(--accent)" : "var(--fg)",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() =>
+                          setBulkState((prev) => ({
+                            ...prev,
+                            branch_ids: prev.branch_ids.includes(b.id)
+                              ? prev.branch_ids.filter((id) => id !== b.id)
+                              : [...prev.branch_ids, b.id],
+                          }))
+                        }
+                        className="h-3.5 w-3.5"
+                      />
+                      {b.short_label}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <label htmlFor="bk-lines" className="text-xs font-medium">
+                  Topics (one per line) *
+                </label>
+                <span className="font-mono text-[11px]" style={{ color: "var(--accent)" }}>
+                  {bulkLineCount} topic{bulkLineCount === 1 ? "" : "s"} detected
+                </span>
+              </div>
+              <textarea
+                id="bk-lines"
+                rows={7}
+                required
+                value={bulkState.topics_text}
+                onChange={(e) =>
+                  setBulkState((prev) => ({ ...prev, topics_text: e.target.value }))
+                }
+                placeholder={
+                  "Rank of a Matrix\nRow Echelon Form\nGauss-Jordan Elimination\nEigenvalues and Eigenvectors\nCayley-Hamilton Theorem"
+                }
+                className="field-input"
+              />
+            </div>
+
+            <div
+              className="flex flex-wrap items-center justify-end gap-2 border-t pt-4"
+              style={{ borderColor: "var(--border)" }}
+            >
+              <button
+                type="button"
+                onClick={() => setBulkOpen(false)}
+                className="btn-secondary"
+              >
+                Cancel
+              </button>
+              <button type="submit" disabled={bulkSaving} className="btn-primary">
+                {bulkSaving && <Loader2 className="h-4 w-4 animate-spin" />}
+                {isMain
+                  ? `Add ${bulkLineCount || ""} Topics Live`
+                  : `Submit ${bulkLineCount || ""} Topics`}
+              </button>
+            </div>
+          </form>
+        </ModalDialog>
+      )}
     </div>
   );
 }

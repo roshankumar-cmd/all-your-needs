@@ -1,27 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BookOpenCheck, Calendar, CheckCircle2, Clock, Download, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
-import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
 import { isImageMimeType } from "@/lib/constants";
-import { useIstClock } from "@/lib/use-ist-clock";
-import { buildDownloadUrl, formatDayHeading, formatFileSize, formatShortDate } from "@/lib/utils";
-import { isSafeHttpUrl } from "@/lib/validators/content";
+import { formatDayHeading, formatFileSize, formatShortDate, getTodayISO } from "@/lib/utils";
 import type { ChapterNoteStatus, ClassNote, Subject } from "@/types/database";
+
+function buildDownloadUrl(publicUrl: string, fileName: string): string {
+  const separator = publicUrl.includes("?") ? "&" : "?";
+  return `${publicUrl}${separator}download=${encodeURIComponent(fileName)}`;
+}
 
 export function NotesView({
   notes,
   subjects,
   unitTitleByKey,
-  renderedAt,
 }: {
   notes: ClassNote[];
   subjects: Subject[];
   unitTitleByKey?: Record<string, string>;
-  renderedAt?: string;
+  basePath?: string;
 }) {
   const getUnitLabel = (note: ClassNote) => {
     const explicit = note.unit_name?.trim();
@@ -32,42 +33,42 @@ export function NotesView({
   const [activeTab, setActiveTab] = useState<"daily" | "chapters">("daily");
   const [subjectId, setSubjectId] = useState("all");
   const [dateFilter, setDateFilter] = useState("");
-  const [dateFocused, setDateFocused] = useState(false);
   const [chapterStatusFilter, setChapterStatusFilter] = useState<"all" | ChapterNoteStatus>("all");
   const [query, setQuery] = useState("");
   const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
-  const { today } = useIstClock(renderedAt);
+  const today = getTodayISO();
 
-  const cleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const targetId = params.get("note");
+    if (!targetId) return;
 
-  const handleFocusTarget = useCallback(
-    (targetId: string) => {
-      const target = notes.find((n) => n.id === targetId);
-      if (!target) return;
+    const target = notes.find((n) => n.id === targetId);
+    if (!target) return;
 
-      cleanupRef.current?.();
+    setActiveTab(target.is_chapter_complete ? "chapters" : "daily");
+    setSubjectId("all");
+    setDateFilter("");
+    setChapterStatusFilter("all");
+    setQuery("");
+    setHighlightedNoteId(target.id);
 
-      setActiveTab(target.is_chapter_complete ? "chapters" : "daily");
-      setSubjectId("all");
-      setDateFilter("");
-      setChapterStatusFilter("all");
-      setQuery("");
-      setHighlightedNoteId(target.id);
+    const scrollTimer = window.setTimeout(() => {
+      const el = document.getElementById(`note-${target.id}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 80);
 
-      const cancelScroll = scrollToFocusedElement(`note-${target.id}`);
-      const clearTimer = window.setTimeout(() => {
-        setHighlightedNoteId((prev) => (prev === target.id ? null : prev));
-      }, 2600);
+    const clearTimer = window.setTimeout(() => {
+      setHighlightedNoteId((prev) => (prev === target.id ? null : prev));
+    }, 2600);
 
-      cleanupRef.current = () => {
-        cancelScroll();
-        window.clearTimeout(clearTimer);
-      };
-    },
-    [notes]
-  );
-
-  useEffect(() => () => cleanupRef.current?.(), []);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [notes]);
 
   const dailyNotes = useMemo(
     () => notes.filter((n) => !n.is_chapter_complete),
@@ -131,7 +132,6 @@ export function NotesView({
   return (
     <div className="space-y-5">
       {/* Top mode switcher: Daily Lectures vs Complete Chapter Notes */}
-      <DeepLinkFocus param="note" onTarget={handleFocusTarget} />
       <div className="flex items-center justify-between gap-3">
         <div
           role="tablist"
@@ -140,20 +140,10 @@ export function NotesView({
           style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
         >
           <button
-            id="notes-tab-daily"
             type="button"
             role="tab"
             aria-selected={activeTab === "daily"}
-            aria-controls={activeTab === "daily" ? "notes-panel-daily" : undefined}
-            tabIndex={activeTab === "daily" ? 0 : -1}
             onClick={() => setActiveTab("daily")}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowRight" || e.key === "End") {
-                e.preventDefault();
-                setActiveTab("chapters");
-                document.getElementById("notes-tab-chapters")?.focus();
-              }
-            }}
             className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
             style={{
               backgroundColor: activeTab === "daily" ? "var(--surface)" : "transparent",
@@ -177,20 +167,10 @@ export function NotesView({
           </button>
 
           <button
-            id="notes-tab-chapters"
             type="button"
             role="tab"
             aria-selected={activeTab === "chapters"}
-            aria-controls={activeTab === "chapters" ? "notes-panel-chapters" : undefined}
-            tabIndex={activeTab === "chapters" ? 0 : -1}
             onClick={() => setActiveTab("chapters")}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowLeft" || e.key === "Home") {
-                e.preventDefault();
-                setActiveTab("daily");
-                document.getElementById("notes-tab-daily")?.focus();
-              }
-            }}
             className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
             style={{
               backgroundColor: activeTab === "chapters" ? "var(--surface)" : "transparent",
@@ -272,8 +252,6 @@ export function NotesView({
                 title="Filter by archive date"
                 value={dateFilter}
                 onChange={(e) => setDateFilter(e.target.value)}
-                onFocus={() => setDateFocused(true)}
-                onBlur={() => setDateFocused(false)}
                 onClick={(e) => {
                   try {
                     e.currentTarget.showPicker?.();
@@ -281,9 +259,9 @@ export function NotesView({
                     // Ignore browsers that disallow programmatic showPicker
                   }
                 }}
-                className={`field-input ${dateFilter || dateFocused ? "" : "field-input-date-empty"}`}
+                className={`field-input ${dateFilter ? "" : "field-input-date-empty"}`}
               />
-              {!dateFilter && !dateFocused && (
+              {!dateFilter && (
                 <span
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[15px]"
@@ -324,11 +302,6 @@ export function NotesView({
         )}
       </search>
 
-      <div
-        id={activeTab === "daily" ? "notes-panel-daily" : "notes-panel-chapters"}
-        role="tabpanel"
-        aria-labelledby={activeTab === "daily" ? "notes-tab-daily" : "notes-tab-chapters"}
-      >
       {activeTab === "daily" ? (
         groupedDaily.length === 0 ? (
           <div className="surface-card px-6 py-12 text-center">
@@ -344,7 +317,7 @@ export function NotesView({
                 <div className="flex items-center gap-2">
                   <Calendar className="h-4 w-4" style={{ color: "var(--accent)" }} />
                   <h2 className="text-sm font-semibold tracking-tight">
-                    {formatDayHeading(date, today)}
+                    {formatDayHeading(date)}
                   </h2>
                   <span className="font-mono text-xs" style={{ color: "var(--fg-muted)" }}>
                     {date === today ? formatShortDate(date) : date.slice(0, 4)}
@@ -426,9 +399,7 @@ export function NotesView({
           {filteredChapters.map((note) => {
             const isCompleted = note.chapter_status === "completed";
             const primaryPdf = (note.documents ?? []).find(
-              (d) =>
-                !isImageMimeType(d.mime_type) &&
-                Boolean(d.public_url && isSafeHttpUrl(d.public_url))
+              (d) => !isImageMimeType(d.mime_type) && d.public_url
             );
 
             return (
@@ -489,22 +460,16 @@ export function NotesView({
                     )}
                   </div>
 
-                  {(() => {
-                    const downloadHref = primaryPdf?.public_url
-                      ? buildDownloadUrl(primaryPdf.public_url, primaryPdf.file_name)
-                      : null;
-                    if (!primaryPdf || !downloadHref) return null;
-                    return (
-                      <a
-                        href={downloadHref}
-                        download={primaryPdf.file_name}
-                        className="btn-primary shrink-0 self-start text-xs"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        Download PDF ({formatFileSize(primaryPdf.size_bytes)})
-                      </a>
-                    );
-                  })()}
+                  {primaryPdf?.public_url && (
+                    <a
+                      href={buildDownloadUrl(primaryPdf.public_url, primaryPdf.file_name)}
+                      download={primaryPdf.file_name}
+                      className="btn-primary shrink-0 self-start text-xs"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download PDF ({formatFileSize(primaryPdf.size_bytes)})
+                    </a>
+                  )}
                 </div>
 
                 {note.content_markdown && (
@@ -527,7 +492,6 @@ export function NotesView({
           })}
         </div>
       )}
-      </div>
     </div>
   );
 }

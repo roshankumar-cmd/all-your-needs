@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminSitePage() {
   await requireMainAdmin();
 
-  const [settings, team, messagesResult] = await Promise.all([
+  const [settings, team, messages] = await Promise.all([
     getSiteSettings(),
     getAllTeamMembers(),
     getContactMessages(),
@@ -21,9 +21,7 @@ export default async function AdminSitePage() {
     <SiteManager
       initialSettings={settings}
       initialTeam={team}
-      initialMessages={messagesResult.messages}
-      totalMessageCount={messagesResult.totalCount}
-      totalUnreadCount={messagesResult.unreadCount}
+      initialMessages={messages}
     />
   );
 }

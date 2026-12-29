@@ -1,14 +1,4 @@
 import { Globe } from "lucide-react";
-import { isSafeHttpUrl } from "@/lib/validators/content";
-
-function isSafeSocialHref(link: SocialLinkEntry): boolean {
-  if (link.kind === "email") {
-    return /^mailto:[^\s\x00-\x1f\x7f@?&#,;]+@[^\s\x00-\x1f\x7f@?&#,;]+\.[^\s\x00-\x1f\x7f@?&#,;]+$/i.test(
-      link.href.trim()
-    );
-  }
-  return isSafeHttpUrl(link.href);
-}
 
 export function GmailLogo({ className = "h-4.5 w-4.5" }: { className?: string }) {
   return (
@@ -93,12 +83,11 @@ export function SocialIconLinks({
   links: SocialLinkEntry[];
   className?: string;
 }) {
-  const safeLinks = links.filter(isSafeSocialHref);
-  if (safeLinks.length === 0) return null;
+  if (links.length === 0) return null;
 
   return (
     <div className={`flex flex-wrap items-center gap-2 ${className}`}>
-      {safeLinks.map((link) => {
+      {links.map((link) => {
         const external = link.kind !== "email";
         return (
           <a

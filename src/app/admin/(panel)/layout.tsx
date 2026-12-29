@@ -1,14 +1,8 @@
-import type { Metadata } from "next";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { canAdminSeeEntitySection, getAdminBadgeCounts, requireAdmin } from "@/lib/auth";
 import type { ContentEntityType } from "@/types/database";
 
 export const dynamic = "force-dynamic";
-
-export const metadata: Metadata = {
-  title: "Admin Panel — All Your Needs",
-  robots: { index: false, follow: false },
-};
 
 const ALL_CONTENT_ENTITY_TYPES: ContentEntityType[] = [
   "daily_updates",

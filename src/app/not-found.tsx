@@ -3,7 +3,7 @@ import { ArrowLeft, Compass } from "lucide-react";
 
 export default function NotFound() {
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-16">
+    <div className="flex min-h-screen items-center justify-center px-4 py-16">
       <div className="surface-card page-enter max-w-md p-8 text-center">
         <span
           className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl"
@@ -31,6 +31,6 @@ export default function NotFound() {
           </Link>
         </div>
       </div>
-    </main>
+    </div>
   );
 }

@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, Circle, Clock, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { UpdateNote } from "@/components/ui/update-note";
-import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
 import { SYLLABUS_STATUS_LABELS } from "@/lib/constants";
 import type { Subject, SyllabusStatus, SyllabusTopic } from "@/types/database";
 
@@ -19,37 +18,7 @@ export function SyllabusView({
   const [subjectId, setSubjectId] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [manualToggle, setManualToggle] = useState<Record<string, boolean>>({});
-  const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
-  const cleanupRef = useRef<(() => void) | null>(null);
-
-  const handleFocusTarget = useCallback(
-    (targetId: string) => {
-      const target = topics.find((t) => t.id === targetId);
-      if (!target) return;
-
-      cleanupRef.current?.();
-      const unitKey = `${target.subject_id}::${target.unit_number}::${target.unit_title.trim().toLowerCase()}`;
-      setStatusTab("all");
-      setSubjectId("all");
-      setSearchQuery("");
-      setManualToggle((prev) => ({ ...prev, [unitKey]: true }));
-      setHighlightedId(target.id);
-
-      const cancelScroll = scrollToFocusedElement(`syllabus-${target.id}`);
-      const clearTimer = window.setTimeout(() => {
-        setHighlightedId((prev) => (prev === target.id ? null : prev));
-      }, 2600);
-
-      cleanupRef.current = () => {
-        cancelScroll();
-        window.clearTimeout(clearTimer);
-      };
-    },
-    [topics]
-  );
-
-  useEffect(() => () => cleanupRef.current?.(), []);
 
   const handleSelectSubjectTile = (id: string) => {
     const next = subjectId === id ? "all" : id;
@@ -91,13 +60,12 @@ export function SyllabusView({
   }, [topics, subjects]);
 
   const statsByUnit = useMemo(() => {
-    const map = new Map<string, { total: number; completed: number; ongoing: number }>();
+    const map = new Map<string, { total: number; completed: number }>();
     for (const t of topics) {
-      const key = `${t.subject_id}::${t.unit_number}::${t.unit_title.trim().toLowerCase()}`;
-      const entry = map.get(key) ?? { total: 0, completed: 0, ongoing: 0 };
+      const key = `${t.subject_id}::${t.unit_number}::${t.unit_title}`;
+      const entry = map.get(key) ?? { total: 0, completed: 0 };
       entry.total += 1;
       if (t.status === "completed") entry.completed += 1;
-      if (t.status === "ongoing") entry.ongoing += 1;
       map.set(key, entry);
     }
     return map;
@@ -111,32 +79,8 @@ export function SyllabusView({
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const forceAllOpen = normalizedQuery.length > 0;
 
-  const visibleSubjectGroups = useMemo(() => {
-    return filteredSubjects
-      .map((subject) => {
-        const list = topics
-          .filter(
-            (t) =>
-              t.subject_id === subject.id &&
-              (statusTab === "all" || t.status === statusTab) &&
-              (!normalizedQuery ||
-                `${t.topic_title} ${t.unit_title} ${t.notes ?? ""}`
-                  .toLowerCase()
-                  .includes(normalizedQuery))
-          )
-          .sort(
-            (a, b) =>
-              a.unit_number - b.unit_number ||
-              a.sort_order - b.sort_order
-          );
-        return { subject, list };
-      })
-      .filter((group) => group.list.length > 0);
-  }, [filteredSubjects, topics, statusTab, normalizedQuery]);
-
   return (
     <div className="space-y-6">
-      <DeepLinkFocus param="item" onTarget={handleFocusTarget} />
       {/* Progress overview strip */}
       {subjects.length > 0 && (
         <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -265,28 +209,25 @@ export function SyllabusView({
         <div className="surface-card px-6 py-12 text-center">
           <p className="text-sm font-medium">No syllabus topics posted yet.</p>
         </div>
-      ) : visibleSubjectGroups.length === 0 ? (
-        <div className="surface-card px-6 py-12 text-center">
-          <p className="text-sm font-medium">No syllabus topics match your current filters.</p>
-          <p className="mt-1 text-xs" style={{ color: "var(--fg-muted)" }}>
-            Try clearing your search or switching back to All Topics.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setStatusTab("all");
-              setSubjectId("all");
-              setSearchQuery("");
-              setManualToggle({});
-            }}
-            className="btn-secondary mt-3 text-xs"
-          >
-            Reset filters
-          </button>
-        </div>
       ) : (
         <div key={`${statusTab}-${subjectId}`} className="page-enter space-y-5">
-          {visibleSubjectGroups.map(({ subject, list }) => {
+          {filteredSubjects.map((subject) => {
+            const list = topics
+              .filter(
+                (t) =>
+                  t.subject_id === subject.id &&
+                  (statusTab === "all" || t.status === statusTab) &&
+                  (!normalizedQuery ||
+                    `${t.topic_title} ${t.unit_title} ${t.notes ?? ""}`
+                      .toLowerCase()
+                      .includes(normalizedQuery))
+              )
+              .sort(
+                (a, b) =>
+                  a.unit_number - b.unit_number ||
+                  a.sort_order - b.sort_order
+              );
+            if (list.length === 0) return null;
 
             const subjStats = statsBySubject.get(subject.id) ?? {
               total: 0,
@@ -301,10 +242,10 @@ export function SyllabusView({
 
             const units = new Map<string, { num: number; title: string; items: SyllabusTopic[] }>();
             for (const item of list) {
-              const key = `${subject.id}::${item.unit_number}::${item.unit_title.trim().toLowerCase()}`;
+              const key = `${subject.id}::${item.unit_number}::${item.unit_title}`;
               const existing = units.get(key);
               if (existing) existing.items.push(item);
-              else units.set(key, { num: item.unit_number, title: item.unit_title.trim(), items: [item] });
+              else units.set(key, { num: item.unit_number, title: item.unit_title, items: [item] });
             }
             const unitEntries = Array.from(units.entries());
 
@@ -379,13 +320,13 @@ export function SyllabusView({
                             >
                               Unit {unit.num}
                             </span>
-                            <span className="break-words [overflow-wrap:anywhere] text-sm font-semibold">
+                            <span className="text-sm font-semibold">
                               {unit.title}
                             </span>
                             {isUnitCompleted ? (
                               <Badge tone="success">Completed</Badge>
                             ) : (
-                              (fullUnitStats ? fullUnitStats.ongoing : ongoingCount) > 0 && (
+                              ongoingCount > 0 && (
                                 <Badge tone="warn">Ongoing</Badge>
                               )
                             )}
@@ -396,8 +337,7 @@ export function SyllabusView({
                               className="font-mono text-[11px]"
                               style={{ color: "var(--fg-muted)" }}
                             >
-                              {fullUnitStats ? fullUnitStats.completed : doneCount}/
-                              {fullUnitStats ? fullUnitStats.total : unit.items.length}
+                              {doneCount}/{unit.items.length}
                             </span>
                             <ChevronDown
                               className="h-4 w-4 transition-transform duration-200"
@@ -414,19 +354,10 @@ export function SyllabusView({
                             {unit.items.map((topic) => (
                               <li
                                 key={topic.id}
-                                id={`syllabus-${topic.id}`}
-                                className="flex scroll-mt-24 flex-wrap items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-shadow duration-500"
-                                style={
-                                  highlightedId === topic.id
-                                    ? {
-                                        borderColor: "var(--accent)",
-                                        boxShadow:
-                                          "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
-                                      }
-                                    : { borderColor: "var(--border)" }
-                                }
+                                className="flex flex-wrap items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5"
+                                style={{ borderColor: "var(--border)" }}
                               >
-                                <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                                <div className="flex min-w-0 items-start gap-2.5">
                                   {topic.status === "completed" ? (
                                     <CheckCircle2
                                       className="mt-0.5 h-4 w-4 shrink-0"
@@ -443,13 +374,13 @@ export function SyllabusView({
                                       style={{ color: "var(--fg-muted)" }}
                                     />
                                   )}
-                                  <div className="min-w-0 flex-1">
-                                    <p className="break-words [overflow-wrap:anywhere] text-sm font-medium">
+                                  <div>
+                                    <p className="text-sm font-medium">
                                       {topic.topic_title}
                                     </p>
                                     {topic.notes && (
                                       <p
-                                        className="mt-0.5 break-words [overflow-wrap:anywhere] text-xs"
+                                        className="mt-0.5 text-xs"
                                         style={{ color: "var(--fg-muted)" }}
                                       >
                                         {topic.notes}

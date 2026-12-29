@@ -1,4 +1,3 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Mail } from "lucide-react";
 import {
@@ -8,18 +7,9 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { SocialIconLinks, type SocialLinkEntry } from "@/components/ui/social-icons";
 import { getPublicTeamMembers, getSiteSettings } from "@/lib/queries/site";
-import { buildPublicPageMetadata } from "@/lib/seo";
-import { isSafeHttpUrl } from "@/lib/validators/content";
 import type { TeamMember } from "@/types/database";
 
 export const revalidate = 300;
-
-export const metadata: Metadata = buildPublicPageMetadata({
-  title: "About — All Your Needs",
-  description:
-    "Learn about All Your Needs, the academic hub built for UCET students, and meet the contributors behind it.",
-  path: "/about",
-});
 
 function getInitials(name: string): string {
   return name
@@ -35,13 +25,13 @@ function MemberSocialLinks({ member }: { member: TeamMember }) {
     member.email
       ? { kind: "email", label: `Email ${member.full_name}`, href: `mailto:${member.email}` }
       : null,
-    member.github_url && isSafeHttpUrl(member.github_url)
+    member.github_url
       ? { kind: "github", label: `${member.full_name} on GitHub`, href: member.github_url }
       : null,
-    member.linkedin_url && isSafeHttpUrl(member.linkedin_url)
+    member.linkedin_url
       ? { kind: "linkedin", label: `${member.full_name} on LinkedIn`, href: member.linkedin_url }
       : null,
-    member.instagram_url && isSafeHttpUrl(member.instagram_url)
+    member.instagram_url
       ? { kind: "instagram", label: `${member.full_name} on Instagram`, href: member.instagram_url }
       : null,
   ].filter(Boolean) as SocialLinkEntry[];
@@ -56,7 +46,7 @@ function MemberAvatar({
   member: TeamMember;
   sizeClass: string;
 }) {
-  if (member.photo_url && isSafeHttpUrl(member.photo_url)) {
+  if (member.photo_url) {
     return (
       /* eslint-disable-next-line @next/next/no-img-element */
       <img

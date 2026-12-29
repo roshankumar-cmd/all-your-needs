@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, FileText, Loader2, Pencil, Send, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Send, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { DraftEditModal } from "@/components/admin/draft-edit-modal";
 import {
@@ -23,39 +23,26 @@ import type {
 
 export function SubmissionsList({
   edits,
-  totalApprovedCount,
-  totalRejectedCount,
   role,
   userId,
   branches,
   semesters,
   sessions,
   subjects,
-  allowedScope,
 }: {
   edits: PendingEdit[];
-  totalApprovedCount?: number;
-  totalRejectedCount?: number;
   role: AdminRole;
   userId: string;
   branches: Branch[];
   semesters: Semester[];
   sessions: AcademicSession[];
   subjects: Subject[];
-  allowedScope?: {
-    branchIds: string[] | null;
-    semesterIds: string[] | null;
-    subjectIds: string[] | null;
-  };
 }) {
   const router = useRouter();
-  const [busyById, setBusyById] = useState<Record<string, boolean>>({});
-  const inFlightRef = useRef<Set<string>>(new Set());
-  const clearingRef = useRef(false);
-  const [clearingMode, setClearingMode] = useState<"approved" | "rejected" | "all_reviewed" | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [clearingMode, setClearingMode] = useState<"approved" | "all_reviewed" | null>(null);
   const [editing, setEditing] = useState<PendingEdit | null>(null);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
-  const anyBusy = Object.keys(busyById).length > 0;
 
   if (edits.length === 0) {
     return (
@@ -68,20 +55,15 @@ export function SubmissionsList({
     );
   }
 
-  const approvedCount =
-    totalApprovedCount ?? edits.filter((e) => e.status === "approved").length;
-  const rejectedCount =
-    totalRejectedCount ?? edits.filter((e) => e.status === "rejected").length;
+  const approvedCount = edits.filter((e) => e.status === "approved").length;
+  const rejectedCount = edits.filter((e) => e.status === "rejected").length;
   const reviewedCount = approvedCount + rejectedCount;
 
-  const handleBulkClear = async (mode: "approved" | "rejected" | "all_reviewed") => {
-    if (clearingRef.current || inFlightRef.current.size > 0) return;
+  const handleBulkClear = async (mode: "approved" | "all_reviewed") => {
     const label =
       mode === "approved"
         ? `${approvedCount} approved submission${approvedCount === 1 ? "" : "s"}`
-        : mode === "rejected"
-          ? `${rejectedCount} rejected submission${rejectedCount === 1 ? "" : "s"}`
-          : `${reviewedCount} reviewed (approved & rejected) submission${reviewedCount === 1 ? "" : "s"}`;
+        : `${reviewedCount} reviewed (approved & rejected) submission${reviewedCount === 1 ? "" : "s"}`;
     if (
       !confirm(
         `Remove ${label} from your history? Live published posts on the website will NOT be affected.`
@@ -90,17 +72,13 @@ export function SubmissionsList({
       return;
     }
 
-    clearingRef.current = true;
     setClearingMode(mode);
     setFeedback(null);
     try {
       const res = await clearReviewedSubmissionsAction(mode);
       setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
       router.refresh();
-    } catch {
-      setFeedback({ tone: "danger", text: "Network error while clearing submissions. Please try again." });
     } finally {
-      clearingRef.current = false;
       setClearingMode(null);
     }
   };
@@ -109,7 +87,7 @@ export function SubmissionsList({
     <div className="space-y-4">
       {feedback && (
         <div
-          role={feedback.tone === "danger" ? "alert" : "status"}
+          role="status"
           className="rounded-lg border px-4 py-2.5 text-sm font-medium"
           style={{
             backgroundColor:
@@ -140,7 +118,7 @@ export function SubmissionsList({
             {approvedCount > 0 && (
               <button
                 type="button"
-                disabled={clearingMode !== null || anyBusy}
+                disabled={clearingMode !== null || busyId !== null}
                 onClick={() => void handleBulkClear("approved")}
                 className="btn-secondary px-2.5 py-1 text-xs"
               >
@@ -152,25 +130,10 @@ export function SubmissionsList({
                 Clear Approved ({approvedCount})
               </button>
             )}
-            {rejectedCount > 0 && (
-              <button
-                type="button"
-                disabled={clearingMode !== null || anyBusy}
-                onClick={() => void handleBulkClear("rejected")}
-                className="btn-secondary px-2.5 py-1 text-xs"
-              >
-                {clearingMode === "rejected" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="h-3.5 w-3.5" />
-                )}
-                Clear Rejected ({rejectedCount})
-              </button>
-            )}
             {rejectedCount > 0 && approvedCount > 0 && (
               <button
                 type="button"
-                disabled={clearingMode !== null || anyBusy}
+                disabled={clearingMode !== null || busyId !== null}
                 onClick={() => void handleBulkClear("all_reviewed")}
                 className="btn-danger px-2.5 py-1 text-xs"
               >
@@ -186,14 +149,14 @@ export function SubmissionsList({
         </div>
       )}
 
-      <div className="surface-card divide-y divide-[var(--border)]" style={{ borderColor: "var(--border)" }}>
+      <div className="surface-card divide-y" style={{ borderColor: "var(--border)" }}>
         {edits.map((edit) => {
           const tone =
             edit.status === "approved"
               ? "success"
               : edit.status === "rejected"
                 ? "danger"
-                : edit.status === "pending" || edit.status === "processing"
+                : edit.status === "pending"
                   ? "warn"
                   : "neutral";
           const canEdit =
@@ -223,11 +186,8 @@ export function SubmissionsList({
                   {canEdit && (
                     <button
                       type="button"
-                      disabled={Boolean(busyById[edit.id]) || clearingMode !== null}
-                      onClick={() => {
-                        setFeedback(null);
-                        setEditing(edit);
-                      }}
+                      disabled={busyId === edit.id || clearingMode !== null}
+                      onClick={() => setEditing(edit)}
                       className="btn-secondary px-2.5 py-1 text-xs"
                     >
                       <Pencil className="h-3.5 w-3.5" />
@@ -237,30 +197,21 @@ export function SubmissionsList({
                   {(edit.status === "draft" || edit.status === "rejected") && (
                     <button
                       type="button"
-                      disabled={Boolean(busyById[edit.id]) || clearingMode !== null}
+                      disabled={busyId === edit.id || clearingMode !== null}
                       onClick={async () => {
-                        if (inFlightRef.current.has(edit.id) || clearingRef.current) return;
-                        inFlightRef.current.add(edit.id);
-                        setBusyById((prev) => ({ ...prev, [edit.id]: true }));
+                        setBusyId(edit.id);
                         setFeedback(null);
                         try {
                           const res = await submitDraftAction(edit.id);
                           setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
                           router.refresh();
-                        } catch {
-                          setFeedback({ tone: "danger", text: "Network error while submitting. Please try again." });
                         } finally {
-                          inFlightRef.current.delete(edit.id);
-                          setBusyById((prev) => {
-                            const next = { ...prev };
-                            delete next[edit.id];
-                            return next;
-                          });
+                          setBusyId(null);
                         }
                       }}
                       className="btn-primary px-2.5 py-1 text-xs"
                     >
-                      {busyById[edit.id] ? (
+                      {busyId === edit.id ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <Send className="h-3.5 w-3.5" />
@@ -271,39 +222,21 @@ export function SubmissionsList({
                   {canDelete && (
                     <button
                       type="button"
-                      disabled={Boolean(busyById[edit.id]) || clearingMode !== null}
+                      disabled={busyId === edit.id || clearingMode !== null}
                       onClick={async () => {
-                        if (inFlightRef.current.has(edit.id) || clearingRef.current) return;
-                        if (
-                          !window.confirm(
-                            edit.status === "draft"
-                              ? "Delete this draft permanently?"
-                              : "Remove this entry from your submission history? Live published posts will not be affected."
-                          )
-                        ) {
-                          return;
-                        }
-                        inFlightRef.current.add(edit.id);
-                        setBusyById((prev) => ({ ...prev, [edit.id]: true }));
+                        setBusyId(edit.id);
                         setFeedback(null);
                         try {
                           const res = await deleteDraftAction(edit.id);
                           setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
                           router.refresh();
-                        } catch {
-                          setFeedback({ tone: "danger", text: "Network error while deleting. Please try again." });
                         } finally {
-                          inFlightRef.current.delete(edit.id);
-                          setBusyById((prev) => {
-                            const next = { ...prev };
-                            delete next[edit.id];
-                            return next;
-                          });
+                          setBusyId(null);
                         }
                       }}
                       className="btn-danger px-2.5 py-1 text-xs"
                     >
-                      {busyById[edit.id] ? (
+                      {busyId === edit.id ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <Trash2 className="h-3.5 w-3.5" />
@@ -318,37 +251,6 @@ export function SubmissionsList({
                 {edit.summary_note ||
                   String(edit.payload?.title ?? edit.payload?.topic_title ?? edit.payload?.question_text ?? "Update")}
               </p>
-
-              {Array.isArray(edit.pending_files) && edit.pending_files.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {edit.pending_files.map((file) => {
-                    const canPreview =
-                      file.bucket === "pending-docs" && edit.status !== "approved";
-                    return canPreview ? (
-                      <a
-                        key={file.storage_path}
-                        href={`/api/admin/pending-pdf?path=${encodeURIComponent(file.storage_path)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors hover:bg-[var(--surface-muted)]"
-                        style={{ borderColor: "var(--border)", color: "var(--accent)" }}
-                      >
-                        <Eye className="h-3 w-3 shrink-0" />
-                        <span className="max-w-[200px] truncate">{file.file_name}</span>
-                      </a>
-                    ) : (
-                      <span
-                        key={file.storage_path}
-                        className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px]"
-                        style={{ borderColor: "var(--border)", color: "var(--fg-muted)" }}
-                      >
-                        <FileText className="h-3 w-3 shrink-0" />
-                        <span className="max-w-[200px] truncate">{file.file_name}</span>
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
 
               {edit.review_note && (
                 <p
@@ -376,7 +278,6 @@ export function SubmissionsList({
         semesters={semesters}
         sessions={sessions}
         subjects={subjects}
-        allowedScope={allowedScope}
         onClose={() => setEditing(null)}
         onSaved={(message) => setFeedback({ tone: "success", text: message })}
       />

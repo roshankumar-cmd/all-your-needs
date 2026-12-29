@@ -1,13 +1,8 @@
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { ContentManager } from "@/components/admin/content-manager";
 import { SyllabusManager } from "@/components/admin/syllabus-manager";
-import {
-  canAdminManageBranches,
-  canAdminSeeEntitySection,
-  getAdminAllowedScopeIds,
-  requireAdmin,
-} from "@/lib/auth";
+import { canAdminSeeEntitySection, requireAdmin } from "@/lib/auth";
 import { ENTITY_LABELS } from "@/lib/constants";
 import { getCachedReferenceData } from "@/lib/queries/student";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -33,22 +28,16 @@ export default async function AdminContentPage({
   searchParams,
 }: {
   params: Promise<{ type: string }>;
-  searchParams: Promise<{ page?: string; tab?: string }>;
+  searchParams: Promise<{ page?: string }>;
 }) {
   const [{ type }, resolvedSearch] = await Promise.all([params, searchParams]);
   if (!ALLOWED_TYPES.has(type as ContentEntityType)) {
     notFound();
   }
   const entityType = type as ContentEntityType;
-  const notesTab: "daily" | "chapters" =
-    entityType === "class_notes" && resolvedSearch.tab === "chapters" ? "chapters" : "daily";
 
   const rawPage = Number(resolvedSearch.page ?? "1");
-  const maxSafePage = Math.floor(Number.MAX_SAFE_INTEGER / PAGE_SIZE);
-  const currentPage =
-    Number.isFinite(rawPage) && rawPage >= 1
-      ? Math.min(Math.floor(rawPage), maxSafePage)
-      : 1;
+  const currentPage = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
   const rangeFrom = (currentPage - 1) * PAGE_SIZE;
   const rangeTo = rangeFrom + PAGE_SIZE - 1;
 
@@ -76,78 +65,16 @@ export default async function AdminContentPage({
 
   let items: unknown[] | null = null;
   let totalCount = 0;
-  let classNoteTabCounts: { daily: number; chapters: number } | undefined;
 
   if (entityType === "syllabus_topics") {
     const res = await supabase
       .from(entityType)
-      .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)", {
-        count: "exact",
-      })
+      .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)")
       .order("unit_number", { ascending: true })
       .limit(500);
-    if (res.error) {
-      console.error("[AdminContentPage:syllabus_topics]", res.error);
-      throw new Error("Failed to load syllabus topics.");
-    }
     items = res.data;
-    totalCount = res.count ?? res.data?.length ?? 0;
-  } else if (entityType === "class_notes") {
-    const [dailyCountRes, chapterCountRes] = await Promise.all([
-      supabase
-        .from("class_notes")
-        .select("id", { count: "exact", head: true })
-        .eq("is_chapter_complete", false),
-      supabase
-        .from("class_notes")
-        .select("id", { count: "exact", head: true })
-        .eq("is_chapter_complete", true),
-    ]);
-    if (dailyCountRes.error || chapterCountRes.error) {
-      console.error("[AdminContentPage:class_notes:count]", dailyCountRes.error ?? chapterCountRes.error);
-      throw new Error("Failed to load class notes.");
-    }
-    classNoteTabCounts = {
-      daily: dailyCountRes.count ?? 0,
-      chapters: chapterCountRes.count ?? 0,
-    };
-    totalCount = notesTab === "chapters" ? classNoteTabCounts.chapters : classNoteTabCounts.daily;
-    const preTotalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-    if (currentPage > preTotalPages) {
-      redirect(`/admin/content/${entityType}?page=${preTotalPages}&tab=${notesTab}`);
-    }
-    const res = await supabase
-      .from("class_notes")
-      .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)", {
-        count: "exact",
-      })
-      .eq("is_chapter_complete", notesTab === "chapters")
-      .order("sort_order", { ascending: true, nullsFirst: true })
-      .order("created_at", { ascending: false })
-      .range(rangeFrom, rangeTo);
-    if (res.error) {
-      if (res.error.code === "PGRST103") {
-        const safeTotalPages = Math.max(1, currentPage - 1);
-        redirect(`/admin/content/${entityType}?page=${safeTotalPages}&tab=${notesTab}`);
-      }
-      console.error("[AdminContentPage:class_notes]", res.error);
-      throw new Error("Failed to load class notes.");
-    }
-    items = res.data;
-    totalCount = res.count ?? res.data?.length ?? totalCount;
+    totalCount = res.data?.length ?? 0;
   } else {
-    const countRes = await supabase
-      .from(entityType)
-      .select("id", { count: "exact", head: true });
-    if (countRes.error) {
-      console.error(`[AdminContentPage:${entityType}:count]`, countRes.error);
-      throw new Error(`Failed to load ${entityType.replace("_", " ")}.`);
-    }
-    totalCount = countRes.count ?? 0;
-    const preTotalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-    if (currentPage > preTotalPages) {
-      redirect(`/admin/content/${entityType}?page=${preTotalPages}`);
-    }
     const res = await supabase
       .from(entityType)
       .select(
@@ -159,21 +86,13 @@ export default async function AdminContentPage({
       .order("sort_order", { ascending: true, nullsFirst: true })
       .order("created_at", { ascending: false })
       .range(rangeFrom, rangeTo);
-    if (res.error) {
-      if (res.error.code === "PGRST103") {
-        const safeTotalPages = Math.max(1, currentPage - 1);
-        redirect(`/admin/content/${entityType}?page=${safeTotalPages}`);
-      }
-      console.error(`[AdminContentPage:${entityType}]`, res.error);
-      throw new Error(`Failed to load ${entityType.replace("_", " ")}.`);
-    }
     items = res.data;
-    totalCount = res.count ?? res.data?.length ?? totalCount;
+    totalCount = res.count ?? res.data?.length ?? 0;
   }
 
   let hydratedItems = (items ?? []) as any[];
   if (entityType !== "syllabus_topics" && hydratedItems.length > 0) {
-    const { data: docs, error: docsError } = await supabase
+    const { data: docs } = await supabase
       .from("documents")
       .select("*")
       .eq("entity_type", entityType)
@@ -181,10 +100,6 @@ export default async function AdminContentPage({
         "entity_id",
         hydratedItems.map((i) => i.id)
       );
-    if (docsError) {
-      console.error("[AdminContentPage:documents]", docsError);
-      throw new Error("Failed to load document attachments.");
-    }
     const grouped = new Map<string, DocumentAttachment[]>();
     for (const doc of (docs ?? []) as DocumentAttachment[]) {
       const list = grouped.get(doc.entity_id) ?? [];
@@ -197,80 +112,28 @@ export default async function AdminContentPage({
     }));
   }
 
-  const allowedScope = getAdminAllowedScopeIds(admin, entityType);
-  hydratedItems = hydratedItems.map((item) => {
-    const itemBranchIds: string[] | null =
-      Array.isArray(item.branch_ids) && item.branch_ids.length > 0
-        ? item.branch_ids
-        : item.branch_id
-          ? [item.branch_id]
-          : null;
-    return {
-      ...item,
-      _canManage: canAdminManageBranches(
-        admin,
-        entityType,
-        itemBranchIds,
-        item.semester_id ?? null,
-        item.subject_id ?? null
-      ),
-    };
-  });
-
   if (entityType === "syllabus_topics") {
     return (
-      <div className="space-y-4">
-        {totalCount > hydratedItems.length && (
-          <div
-            role="status"
-            className="rounded-lg border px-4 py-2.5 text-xs font-medium"
-            style={{
-              backgroundColor: "var(--status-warn-bg)",
-              borderColor: "color-mix(in srgb, var(--status-warn) 30%, transparent)",
-              color: "var(--status-warn)",
-            }}
-          >
-            Showing the first {hydratedItems.length} of {totalCount} syllabus topics.
-          </div>
-        )}
-        <SyllabusManager
-          role={admin.profile.role}
-          items={hydratedItems}
-          branches={refData.branches}
-          semesters={refData.semesters}
-          sessions={refData.sessions}
-          subjects={refData.subjects}
-          allowedScope={allowedScope}
-        />
-      </div>
+      <SyllabusManager
+        role={admin.profile.role}
+        items={hydratedItems}
+        branches={refData.branches}
+        semesters={refData.semesters}
+        sessions={refData.sessions}
+        subjects={refData.subjects}
+      />
     );
   }
 
   let unitSuggestionsBySubject: Record<string, string[]> | undefined;
   let unitTitleByKey: Record<string, string> | undefined;
-  let syllabusSuggestionsTruncated: { shown: number; total: number } | null = null;
 
   if (entityType === "class_notes" || entityType === "daily_updates") {
-    const {
-      data: syllabusRows,
-      count: syllabusTotalCount,
-      error: syllabusError,
-    } = await supabase
+    const { data: syllabusRows } = await supabase
       .from("syllabus_topics")
-      .select("subject_id, unit_number, unit_title", { count: "exact" })
+      .select("subject_id, unit_number, unit_title")
       .order("unit_number", { ascending: true })
-      .order("id", { ascending: true })
       .limit(1000);
-    if (syllabusError) {
-      console.error("[AdminContentPage:unitSuggestions]", syllabusError);
-      throw new Error("Failed to load syllabus unit suggestions.");
-    }
-    if ((syllabusTotalCount ?? 0) > (syllabusRows?.length ?? 0)) {
-      syllabusSuggestionsTruncated = {
-        shown: syllabusRows?.length ?? 0,
-        total: syllabusTotalCount ?? 0,
-      };
-    }
 
     const suggestionsMap = new Map<string, Map<string, string>>();
     const titleMap: Record<string, string> = {};
@@ -311,36 +174,15 @@ export default async function AdminContentPage({
   }
 
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-  const tabQuery = entityType === "class_notes" ? `&tab=${notesTab}` : "";
-  if (currentPage > totalPages) {
-    redirect(`/admin/content/${entityType}?page=${totalPages}${tabQuery}`);
-  }
 
   return (
     <div className="space-y-4">
-      {syllabusSuggestionsTruncated && (
-        <div
-          role="status"
-          className="rounded-lg border px-4 py-2.5 text-xs font-medium"
-          style={{
-            backgroundColor: "var(--status-warn-bg)",
-            borderColor: "color-mix(in srgb, var(--status-warn) 30%, transparent)",
-            color: "var(--status-warn)",
-          }}
-        >
-          Unit name autocomplete is loaded from the first {syllabusSuggestionsTruncated.shown} of{" "}
-          {syllabusSuggestionsTruncated.total} syllabus topics.
-        </div>
-      )}
       <ContentManager
         entityType={entityType}
         role={admin.profile.role}
         userId={admin.userId}
         items={hydratedItems}
         reorderOffset={rangeFrom}
-        allowedScope={allowedScope}
-        initialNotesTab={notesTab}
-        classNoteTabCounts={classNoteTabCounts}
         branches={refData.branches}
         semesters={refData.semesters}
         sessions={refData.sessions}
@@ -363,7 +205,7 @@ export default async function AdminContentPage({
           <div className="flex items-center gap-2">
             {currentPage > 1 ? (
               <Link
-                href={`/admin/content/${entityType}?page=${currentPage - 1}${tabQuery}`}
+                href={`/admin/content/${entityType}?page=${currentPage - 1}`}
                 className="rounded-lg border px-3 py-1.5 text-xs font-medium"
                 style={{ borderColor: "var(--border)" }}
               >
@@ -379,7 +221,7 @@ export default async function AdminContentPage({
             )}
             {currentPage < totalPages ? (
               <Link
-                href={`/admin/content/${entityType}?page=${currentPage + 1}${tabQuery}`}
+                href={`/admin/content/${entityType}?page=${currentPage + 1}`}
                 className="rounded-lg border px-3 py-1.5 text-xs font-medium"
                 style={{ borderColor: "var(--border)" }}
               >

@@ -1,13 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { LocalCheck } from "@/components/ui/local-check";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
-import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
-import { useIstClock } from "@/lib/use-ist-clock";
-import { formatDayHeading, formatShortDate } from "@/lib/utils";
+import { formatDayHeading, formatShortDate, getTodayISO, getTomorrowISO } from "@/lib/utils";
 import type { DailyUpdate, Subject } from "@/types/database";
 
 type TabKey = "tomorrow" | "upcoming" | "past";
@@ -15,56 +13,57 @@ type TabKey = "tomorrow" | "upcoming" | "past";
 export function HomeworkView({
   updates,
   subjects,
-  renderedAt,
 }: {
   updates: DailyUpdate[];
   subjects: Subject[];
-  renderedAt?: string;
+  basePath?: string;
 }) {
   const [tab, setTab] = useState<TabKey>("tomorrow");
   const [subjectId, setSubjectId] = useState("all");
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
-  const { today, tomorrow } = useIstClock(renderedAt);
+  const today = getTodayISO();
+  const tomorrow = getTomorrowISO();
 
   const withHomework = useMemo(
     () => updates.filter((u) => Boolean(u.homework_text && u.homework_text.trim())),
     [updates]
   );
 
-  const cleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const targetId = params.get("hw");
+    if (!targetId) return;
 
-  const handleFocusTarget = useCallback(
-    (targetId: string) => {
-      const target = withHomework.find((u) => u.id === targetId);
-      if (!target) return;
+    const target = withHomework.find((u) => u.id === targetId);
+    if (!target) return;
 
-      cleanupRef.current?.();
+    const due = target.homework_due_date ?? target.update_date;
+    if (due === today || due === tomorrow || target.update_date === today) {
+      setTab("tomorrow");
+    } else if (due >= today) {
+      setTab("upcoming");
+    } else {
+      setTab("past");
+    }
+    setSubjectId("all");
+    setHighlightedId(target.id);
 
-      const due = target.homework_due_date ?? target.update_date;
-      if (due === today || due === tomorrow || target.update_date === today) {
-        setTab("tomorrow");
-      } else if (due >= today) {
-        setTab("upcoming");
-      } else {
-        setTab("past");
+    const scrollTimer = window.setTimeout(() => {
+      const el = document.getElementById(`hw-${target.id}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
       }
-      setSubjectId("all");
-      setHighlightedId(target.id);
+    }, 80);
 
-      const cancelScroll = scrollToFocusedElement(`hw-${target.id}`);
-      const clearTimer = window.setTimeout(() => {
-        setHighlightedId((prev) => (prev === target.id ? null : prev));
-      }, 2600);
+    const clearTimer = window.setTimeout(() => {
+      setHighlightedId((prev) => (prev === target.id ? null : prev));
+    }, 2600);
 
-      cleanupRef.current = () => {
-        cancelScroll();
-        window.clearTimeout(clearTimer);
-      };
-    },
-    [withHomework, today, tomorrow]
-  );
-
-  useEffect(() => () => cleanupRef.current?.(), []);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [withHomework, today, tomorrow]);
 
   const filtered = useMemo(() => {
     return withHomework.filter((u) => {
@@ -78,10 +77,9 @@ export function HomeworkView({
 
   return (
     <div className="space-y-5">
-      <DeepLinkFocus param="hw" onTarget={handleFocusTarget} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
-          className="inline-flex max-w-full flex-wrap rounded-lg border p-1"
+          className="inline-flex rounded-lg border p-1"
           style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
         >
           {(
@@ -167,8 +165,8 @@ export function HomeworkView({
                     )}
                     <Badge tone={due === tomorrow ? "warn" : due === today ? "danger" : "neutral"}>
                       {due === today || due === tomorrow
-                        ? `Due ${formatDayHeading(due, today)} (${formatShortDate(due)})`
-                        : `Due ${formatDayHeading(due, today)}, ${due.slice(0, 4)}`}
+                        ? `Due ${formatDayHeading(due)} (${formatShortDate(due)})`
+                        : `Due ${formatDayHeading(due)}, ${due.slice(0, 4)}`}
                     </Badge>
                   </div>
                 </div>

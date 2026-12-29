@@ -1,56 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
+import { useMemo, useState } from "react";
 import { ExternalLink, Megaphone, Pin, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
 import { ANNOUNCEMENT_PRIORITY_LABELS } from "@/lib/constants";
-import { useIstClock } from "@/lib/use-ist-clock";
-import { formatShortDate } from "@/lib/utils";
-import { isSafeHttpUrl } from "@/lib/validators/content";
+import { formatShortDate, getTodayISO } from "@/lib/utils";
 import type { Announcement, AnnouncementPriority } from "@/types/database";
 
 export function AnnouncementsView({
   announcements,
-  renderedAt,
 }: {
   announcements: Announcement[];
-  renderedAt?: string;
 }) {
   const [priorityFilter, setPriorityFilter] = useState<"all" | AnnouncementPriority>("all");
   const [query, setQuery] = useState("");
-  const [highlightedId, setHighlightedId] = useState<string | null>(null);
-  const cleanupRef = useRef<(() => void) | null>(null);
-  const { today } = useIstClock(renderedAt);
-
-  const handleFocusTarget = useCallback(
-    (targetId: string) => {
-      const target = announcements.find(
-        (an) => an.id === targetId && (!an.expires_on || an.expires_on >= today)
-      );
-      if (!target) return;
-
-      cleanupRef.current?.();
-      setPriorityFilter("all");
-      setQuery("");
-      setHighlightedId(target.id);
-
-      const cancelScroll = scrollToFocusedElement(`announcement-${target.id}`);
-      const clearTimer = window.setTimeout(() => {
-        setHighlightedId((prev) => (prev === target.id ? null : prev));
-      }, 2600);
-
-      cleanupRef.current = () => {
-        cancelScroll();
-        window.clearTimeout(clearTimer);
-      };
-    },
-    [announcements, today]
-  );
-
-  useEffect(() => () => cleanupRef.current?.(), []);
+  const today = getTodayISO();
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -70,7 +36,6 @@ export function AnnouncementsView({
 
   return (
     <div className="space-y-5">
-      <DeepLinkFocus param="item" onTarget={handleFocusTarget} />
       <search className="surface-card grid gap-3 p-4 sm:grid-cols-2">
         <div className="relative">
           <label htmlFor="ann-search" className="visually-hidden">
@@ -142,24 +107,15 @@ export function AnnouncementsView({
             return (
               <article
                 key={item.id}
-                id={`announcement-${item.id}`}
-                className="surface-card min-w-0 scroll-mt-24 overflow-hidden p-5 transition-shadow duration-500 sm:p-6"
-                style={
-                  highlightedId === item.id
-                    ? {
-                        borderColor: "var(--accent)",
-                        boxShadow:
-                          "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
-                      }
-                    : {
-                        borderColor:
-                          item.priority === "urgent"
-                            ? "color-mix(in srgb, var(--status-danger) 40%, var(--border))"
-                            : item.is_pinned
-                              ? "var(--accent-border)"
-                              : "var(--border)",
-                      }
-                }
+                className="surface-card min-w-0 overflow-hidden p-5 sm:p-6"
+                style={{
+                  borderColor:
+                    item.priority === "urgent"
+                      ? "color-mix(in srgb, var(--status-danger) 40%, var(--border))"
+                      : item.is_pinned
+                        ? "var(--accent-border)"
+                        : "var(--border)",
+                }}
               >
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge tone={priorityTone}>
@@ -194,7 +150,7 @@ export function AnnouncementsView({
 
                 <AttachmentList documents={item.documents} />
 
-                {item.action_url && isSafeHttpUrl(item.action_url) && (
+                {item.action_url && (
                   <div className="mt-4 border-t pt-3.5" style={{ borderColor: "var(--border)" }}>
                     <a
                       href={item.action_url}

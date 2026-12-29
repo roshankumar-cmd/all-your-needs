@@ -50,9 +50,8 @@ create policy "site_settings_main_admin_update"
   using ((select private.is_main_admin()))
   with check ((select private.is_main_admin()));
 
-drop policy if exists "site_settings_main_delete" on public.site_settings;
 drop policy if exists "site_settings_main_admin_delete" on public.site_settings;
-create policy "site_settings_main_admin_delete"
+create policy "site_settings_main_delete"
   on public.site_settings for delete
   to authenticated
   using ((select private.is_main_admin()));

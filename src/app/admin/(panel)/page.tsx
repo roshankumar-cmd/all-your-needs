@@ -14,45 +14,34 @@ export default async function AdminDashboardPage() {
   const supabase = await createServerSupabaseClient();
   const isMain = admin.profile.role === "main_admin";
 
-  const [notesRes, assignRes, qRes, examRes, pendingRes, recentLogsRes] = await Promise.all([
+  const [
+    { count: notesCount },
+    { count: assignCount },
+    { count: qCount },
+    { count: examCount },
+    pendingCount,
+    { data: recentLogs },
+  ] = await Promise.all([
     supabase.from("class_notes").select("id", { count: "exact", head: true }),
     supabase.from("assignments").select("id", { count: "exact", head: true }),
     supabase.from("important_questions").select("id", { count: "exact", head: true }),
     supabase.from("exams").select("id", { count: "exact", head: true }),
     isMain
-      ? getPendingApprovalsCount().then((count) => ({ count, error: null }))
+      ? getPendingApprovalsCount()
       : supabase
           .from("pending_edits")
           .select("id", { count: "exact", head: true })
           .eq("status", "pending")
-          .eq("submitted_by", admin.userId),
+          .eq("submitted_by", admin.userId)
+          .then((res) => res.count ?? 0),
     isMain
       ? supabase
           .from("audit_logs")
           .select("*")
           .order("created_at", { ascending: false })
           .limit(8)
-      : Promise.resolve({ data: [], error: null }),
+      : Promise.resolve({ data: [] }),
   ]);
-
-  const dashboardError =
-    notesRes.error ??
-    assignRes.error ??
-    qRes.error ??
-    examRes.error ??
-    pendingRes.error ??
-    recentLogsRes.error;
-  if (dashboardError) {
-    console.error("[AdminDashboardPage]", dashboardError);
-    throw new Error("Failed to load admin dashboard statistics.");
-  }
-
-  const notesCount = notesRes.count;
-  const assignCount = assignRes.count;
-  const qCount = qRes.count;
-  const examCount = examRes.count;
-  const pendingCount = pendingRes.count ?? 0;
-  const recentLogs = recentLogsRes.data;
 
   const allSections: ContentEntityType[] = [
     "daily_updates",
@@ -190,7 +179,7 @@ export default async function AdminDashboardPage() {
       {isMain && recentLogs && recentLogs.length > 0 && (
         <section className="surface-card p-5">
           <h2 className="text-sm font-semibold">Recent Activity Log</h2>
-          <ul className="mt-3 divide-y divide-[var(--border)] text-xs" style={{ borderColor: "var(--border)" }}>
+          <ul className="mt-3 divide-y text-xs" style={{ borderColor: "var(--border)" }}>
             {recentLogs.map((log: any) => (
               <li key={log.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <div>

@@ -12,34 +12,10 @@ export default async function AdminStructurePage() {
     getCachedReferenceData(),
   ]);
 
-  const allOfferings: Array<{
-    id: string;
-    subject_id: string;
-    branch_id: string;
-    semester_id: string;
-    session_id: string;
-    professor_name?: string | null;
-    branch?: { short_label: string } | null;
-  }> = [];
-  const PAGE_SIZE = 1000;
-  let from = 0;
-
-  while (true) {
-    const { data: page, error: offeringsErr } = await supabase
-      .from("subject_offerings")
-      .select("*, branch:branches(short_label)")
-      .order("id", { ascending: true })
-      .range(from, from + PAGE_SIZE - 1);
-
-    if (offeringsErr) {
-      if (offeringsErr.code === "PGRST103" && from > 0) break;
-      throw new Error(`Could not load subject offerings: ${offeringsErr.message}`);
-    }
-    if (!page || page.length === 0) break;
-    allOfferings.push(...page);
-    if (page.length < PAGE_SIZE) break;
-    from += PAGE_SIZE;
-  }
+  const { data: offerings } = await supabase
+    .from("subject_offerings")
+    .select("*, branch:branches(short_label)")
+    .limit(500);
 
   return (
     <div className="space-y-6">
@@ -54,7 +30,7 @@ export default async function AdminStructurePage() {
         semesters={refData.semesters}
         sessions={refData.sessions}
         subjects={refData.subjects}
-        offerings={allOfferings}
+        offerings={offerings ?? []}
       />
     </div>
   );

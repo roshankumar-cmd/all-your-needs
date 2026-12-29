@@ -8,12 +8,13 @@ import { createClient } from "@/lib/supabase/client";
 export function LoginForm({ isConfigured }: { isConfigured: boolean }) {
   const searchParams = useSearchParams();
   const rawNext = searchParams.get("next") || "";
-  const isSafeAdminPath =
-    (rawNext === "/admin" || rawNext.startsWith("/admin/")) &&
+  const nextPath =
+    rawNext.startsWith("/admin") &&
     !rawNext.startsWith("//") &&
     !rawNext.includes("\\") &&
-    !rawNext.startsWith("/admin/login");
-  const nextPath = isSafeAdminPath ? rawNext : "/admin";
+    rawNext !== "/admin/login"
+      ? rawNext
+      : "/admin";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

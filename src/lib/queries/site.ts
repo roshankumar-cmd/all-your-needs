@@ -71,13 +71,12 @@ function resolveTeamPhotoUrl(
 const fetchSiteSettingsCached = unstable_cache(
   async (): Promise<SiteSettings> => {
     const supabase = createPublicSupabaseClient();
-    const { data, error } = await supabase
+    const { data } = await supabase
       .from("site_settings")
       .select("*")
       .eq("id", "default")
       .maybeSingle();
 
-    if (error) throw new Error(`Failed to fetch site settings: ${error.message}`);
     if (!data) return DEFAULT_SITE_SETTINGS;
     const raw = data as Partial<SiteSettings>;
     const settings: SiteSettings = {
@@ -109,13 +108,12 @@ export const getSiteSettings = cache(async (): Promise<SiteSettings> => {
 const fetchSupportEnabledCached = unstable_cache(
   async (): Promise<boolean> => {
     const supabase = createPublicSupabaseClient();
-    const { data, error } = await supabase
+    const { data } = await supabase
       .from("site_settings")
       .select("support_enabled")
       .eq("id", "default")
       .maybeSingle();
 
-    if (error) throw new Error(`Failed to fetch support flag: ${error.message}`);
     if (!data || typeof data.support_enabled !== "boolean") return true;
     return data.support_enabled;
   },
@@ -131,7 +129,7 @@ export const getSupportEnabled = cache(async (): Promise<boolean> => {
 const fetchPublicTeamMembersCached = unstable_cache(
   async (): Promise<TeamMember[]> => {
     const supabase = createPublicSupabaseClient();
-    const { data, error } = await supabase
+    const { data } = await supabase
       .from("team_members")
       .select("*")
       .eq("is_visible", true)
@@ -139,7 +137,6 @@ const fetchPublicTeamMembersCached = unstable_cache(
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: true });
 
-    if (error) throw new Error(`Failed to fetch team members: ${error.message}`);
     if (!data || data.length === 0) return [];
 
     const base = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -161,17 +158,12 @@ export async function getAllTeamMembers(): Promise<TeamMember[]> {
   if (!isSupabaseConfigured()) return DEFAULT_TEAM_MEMBERS;
 
   const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase
+  const { data } = await supabase
     .from("team_members")
     .select("*")
     .order("is_creator", { ascending: false })
     .order("sort_order", { ascending: true })
     .order("created_at", { ascending: true });
-
-  if (error) {
-    console.error("[getAllTeamMembers]", error);
-    throw new Error("Failed to load team members.");
-  }
 
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL
     ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/public-docs`
@@ -180,41 +172,16 @@ export async function getAllTeamMembers(): Promise<TeamMember[]> {
   return ((data ?? []) as TeamMember[]).map((m) => resolveTeamPhotoUrl(m, base));
 }
 
-export interface ContactMessagesResult {
-  messages: ContactMessage[];
-  totalCount: number;
-  unreadCount: number;
-}
-
-export async function getContactMessages(): Promise<ContactMessagesResult> {
-  if (!isSupabaseConfigured()) {
-    return { messages: [], totalCount: 0, unreadCount: 0 };
-  }
+export async function getContactMessages(): Promise<ContactMessage[]> {
+  if (!isSupabaseConfigured()) return [];
 
   const supabase = await createServerSupabaseClient();
-  const [listRes, unreadRes] = await Promise.all([
-    supabase
-      .from("contact_messages")
-      .select("*", { count: "exact" })
-      .order("is_read", { ascending: true })
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(200),
-    supabase
-      .from("contact_messages")
-      .select("id", { count: "exact", head: true })
-      .eq("is_read", false),
-  ]);
+  const { data } = await supabase
+    .from("contact_messages")
+    .select("*")
+    .order("is_read", { ascending: true })
+    .order("created_at", { ascending: false })
+    .limit(200);
 
-  if (listRes.error || unreadRes.error) {
-    console.error("[getContactMessages]", listRes.error ?? unreadRes.error);
-    throw new Error("Failed to load contact messages.");
-  }
-
-  const messages = (listRes.data ?? []) as ContactMessage[];
-  return {
-    messages,
-    totalCount: listRes.count ?? messages.length,
-    unreadCount: unreadRes.count ?? messages.filter((m) => !m.is_read).length,
-  };
+  return (data ?? []) as ContactMessage[];
 }

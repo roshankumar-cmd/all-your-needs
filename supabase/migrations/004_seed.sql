@@ -29,12 +29,8 @@ on conflict (number) do update set
   label = excluded.label;
 
 insert into public.academic_sessions (label, starts_on, ends_on, is_current)
-select
-  '2026-27',
-  '2026-08-01',
-  '2027-06-30',
-  not exists (
-    select 1 from public.academic_sessions where is_current = true and label <> '2026-27'
-  )
-on conflict (label) do nothing;
+values
+  ('2026-27', '2026-08-01', '2027-06-30', true)
+on conflict (label) do update set
+  is_current = excluded.is_current;
 

@@ -35,7 +35,6 @@ function NavigationProgressInner() {
   const activeRef = useRef(false);
   const stalledRef = useRef(false);
   const currentUrlRef = useRef("");
-  const pendingHrefRef = useRef<string | null>(null);
 
   const clearNavTimers = () => {
     if (popDelayRef.current !== null) {
@@ -72,7 +71,6 @@ function NavigationProgressInner() {
     if (!activeRef.current && !stalledRef.current) return;
     activeRef.current = false;
     stalledRef.current = false;
-    pendingHrefRef.current = null;
     clearNavTimers();
     setShowPill(false);
     setNavPhase("idle");
@@ -137,10 +135,7 @@ function NavigationProgressInner() {
 
   // Navigation event listeners
   useEffect(() => {
-    const onNavStart = () => {
-      pendingHrefRef.current = null;
-      begin();
-    };
+    const onNavStart = () => begin();
 
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0) return;
@@ -150,13 +145,7 @@ function NavigationProgressInner() {
       const anchor = target?.closest("a");
       if (!anchor) return;
       if (anchor.target && anchor.target !== "_self") return;
-      if (
-        anchor.hasAttribute("download") ||
-        anchor.hasAttribute("data-no-progress") ||
-        Boolean(anchor.closest("[data-no-progress]"))
-      ) {
-        return;
-      }
+      if (anchor.hasAttribute("download")) return;
 
       const rawHref = anchor.getAttribute("href");
       if (!rawHref) return;
@@ -172,23 +161,16 @@ function NavigationProgressInner() {
       try {
         const dest = new URL(anchor.href, window.location.href);
         if (dest.origin !== window.location.origin) return;
-        const normalizedSearch = new URLSearchParams(dest.search).toString();
-        const destKey = `${dest.pathname}${normalizedSearch ? `?${normalizedSearch}` : ""}`;
+        const destKey = `${dest.pathname}${dest.search}`;
         if (destKey === currentUrlRef.current) return;
-        pendingHrefRef.current = dest.href;
         begin();
       } catch {
         // Ignore malformed URLs
       }
     };
 
-    const getWindowRouteKey = () => {
-      const normalized = new URLSearchParams(window.location.search).toString();
-      return `${window.location.pathname}${normalized ? `?${normalized}` : ""}`;
-    };
-
     const onPopState = () => {
-      const nextKey = getWindowRouteKey();
+      const nextKey = `${window.location.pathname}${window.location.search}`;
       // If Next.js already updated the route (or only hash/state changed), don't start a stuck loader
       if (nextKey === currentUrlRef.current) {
         finish();
@@ -200,33 +182,26 @@ function NavigationProgressInner() {
       }
       popDelayRef.current = window.setTimeout(() => {
         popDelayRef.current = null;
-        const latestKey = getWindowRouteKey();
+        const latestKey = `${window.location.pathname}${window.location.search}`;
         if (latestKey !== currentUrlRef.current) {
-          pendingHrefRef.current = window.location.href;
           begin();
         }
       }, 120);
     };
 
     const onPageShow = () => finish();
-    const onPageHide = () => finish();
-    const onHashChange = () => finish();
 
     window.addEventListener("ayn:nav-start", onNavStart);
-    document.addEventListener("click", onClick);
+    document.addEventListener("click", onClick, true);
     window.addEventListener("popstate", onPopState);
     window.addEventListener("pageshow", onPageShow);
-    window.addEventListener("pagehide", onPageHide);
-    window.addEventListener("hashchange", onHashChange);
 
     return () => {
       clearNavTimers();
       window.removeEventListener("ayn:nav-start", onNavStart);
-      document.removeEventListener("click", onClick);
+      document.removeEventListener("click", onClick, true);
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener("pageshow", onPageShow);
-      window.removeEventListener("pagehide", onPageHide);
-      window.removeEventListener("hashchange", onHashChange);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -366,13 +341,7 @@ function NavigationProgressInner() {
                   <span style={{ color: "var(--status-warn)" }}>Taking too long</span>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (pendingHrefRef.current) {
-                        window.location.assign(pendingHrefRef.current);
-                      } else {
-                        window.location.reload();
-                      }
-                    }}
+                    onClick={() => window.location.reload()}
                     className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition-colors hover:bg-[var(--surface-muted)]"
                     style={{ color: "var(--accent)" }}
                   >

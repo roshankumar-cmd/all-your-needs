@@ -1,24 +1,9 @@
 import { notFound } from "next/navigation";
 import { HomeworkView } from "@/components/student/homework-view";
 import { getDailyUpdates, getStudentContext } from "@/lib/queries/student";
-import { buildStudentSectionMetadata } from "@/lib/seo";
+import { buildStudentHref } from "@/lib/utils";
 
 export const revalidate = 300;
-
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ branch: string; sem: string }>;
-}) {
-  const { branch, sem } = await params;
-  return buildStudentSectionMetadata({
-    branch,
-    sem,
-    sectionTitle: "Homework",
-    sectionDescription: "Tomorrow's homework, upcoming tasks, and past class homework archive.",
-    sectionSlug: "homework",
-  });
-}
 
 export default async function HomeworkPage({
   params,
@@ -30,7 +15,6 @@ export default async function HomeworkPage({
   if (!ctx) notFound();
 
   const updates = await getDailyUpdates(ctx);
-  const renderedAt = new Date().toISOString();
 
   return (
     <div className="space-y-6">
@@ -43,7 +27,7 @@ export default async function HomeworkPage({
       <HomeworkView
         updates={updates}
         subjects={ctx.subjects}
-        renderedAt={renderedAt}
+        basePath={buildStudentHref(ctx.branch.code, ctx.semester.number)}
       />
     </div>
   );

@@ -4,9 +4,13 @@ import { useState } from "react";
 import { Download, ExternalLink, Eye, FileText, Image as ImageIcon } from "lucide-react";
 import { ModalDialog } from "@/components/ui/dialog";
 import { isImageMimeType } from "@/lib/constants";
-import { buildDownloadUrl, formatFileSize } from "@/lib/utils";
-import { isSafeHttpUrl } from "@/lib/validators/content";
+import { formatFileSize } from "@/lib/utils";
 import type { DocumentAttachment } from "@/types/database";
+
+function buildDownloadUrl(publicUrl: string, fileName: string): string {
+  const separator = publicUrl.includes("?") ? "&" : "?";
+  return `${publicUrl}${separator}download=${encodeURIComponent(fileName)}`;
+}
 
 export function AttachmentList({
   documents,
@@ -14,21 +18,15 @@ export function AttachmentList({
   documents: DocumentAttachment[] | undefined;
 }) {
   const [activeDoc, setActiveDoc] = useState<DocumentAttachment | null>(null);
-  const [previewOpen, setPreviewOpen] = useState(false);
 
   if (!documents || documents.length === 0) return null;
 
   const openPreview = (doc: DocumentAttachment) => {
     setActiveDoc(doc);
-    setPreviewOpen(true);
   };
 
-  const images = documents.filter(
-    (d) => isImageMimeType(d.mime_type) && Boolean(d.public_url && isSafeHttpUrl(d.public_url))
-  );
-  const files = documents.filter(
-    (d) => !isImageMimeType(d.mime_type) && Boolean(d.public_url && isSafeHttpUrl(d.public_url))
-  );
+  const images = documents.filter((d) => isImageMimeType(d.mime_type) && d.public_url);
+  const files = documents.filter((d) => !isImageMimeType(d.mime_type) && d.public_url);
   const activeIsImage = isImageMimeType(activeDoc?.mime_type);
   const activePdfSrc =
     activeDoc?.public_url && !activeIsImage
@@ -44,7 +42,7 @@ export function AttachmentList({
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {images.map((img) => {
             const imgUrl = img.public_url!;
-            const imgDownloadUrl = buildDownloadUrl(imgUrl, img.file_name) ?? imgUrl;
+            const imgDownloadUrl = buildDownloadUrl(imgUrl, img.file_name);
             return (
               <div
                 key={img.id}
@@ -87,20 +85,20 @@ export function AttachmentList({
                       rel="noopener noreferrer"
                       aria-label={`Open ${img.file_name} in new tab`}
                       title="Open in new tab"
-                      className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 transition-colors hover:bg-[var(--surface)]"
+                      className="rounded p-1 transition-colors hover:bg-[var(--surface)]"
                       style={{ color: "var(--fg-muted)" }}
                     >
-                      <ExternalLink className="h-3.5 w-3.5" />
+                      <ExternalLink className="h-3 w-3" />
                     </a>
                     <a
                       href={imgDownloadUrl}
                       download={img.file_name}
                       aria-label={`Download ${img.file_name}`}
                       title="Download image"
-                      className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1.5 transition-colors hover:bg-[var(--surface)]"
+                      className="rounded p-1 transition-colors hover:bg-[var(--surface)]"
                       style={{ color: "var(--accent)" }}
                     >
-                      <Download className="h-3.5 w-3.5" />
+                      <Download className="h-3 w-3" />
                     </a>
                   </div>
                 </div>
@@ -115,7 +113,7 @@ export function AttachmentList({
         <div className="flex min-w-0 flex-wrap gap-2">
           {files.map((doc) => {
             const url = doc.public_url!;
-            const downloadUrl = buildDownloadUrl(url, doc.file_name) ?? url;
+            const downloadUrl = buildDownloadUrl(url, doc.file_name);
             return (
               <div
                 key={doc.id}
@@ -135,10 +133,10 @@ export function AttachmentList({
                 <button
                   type="button"
                   onClick={() => openPreview(doc)}
-                  className="inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded px-2 py-1 font-medium transition-colors hover:bg-[var(--surface)]"
+                  className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium transition-colors hover:bg-[var(--surface)]"
                   style={{ color: "var(--accent)" }}
                 >
-                  <Eye className="h-3.5 w-3.5" />
+                  <Eye className="h-3 w-3" />
                   View
                 </button>
                 <a
@@ -147,20 +145,20 @@ export function AttachmentList({
                   rel="noopener noreferrer"
                   aria-label={`Open ${doc.file_name} in new tab`}
                   title="Open in new tab"
-                  className="inline-flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded p-1.5 transition-colors hover:bg-[var(--surface)]"
+                  className="shrink-0 rounded p-1 transition-colors hover:bg-[var(--surface)]"
                   style={{ color: "var(--fg-muted)" }}
                 >
-                  <ExternalLink className="h-3.5 w-3.5" />
+                  <ExternalLink className="h-3 w-3" />
                 </a>
                 <a
                   href={downloadUrl}
                   download={doc.file_name}
                   aria-label={`Download ${doc.file_name}`}
                   title="Download PDF"
-                  className="inline-flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded p-1.5 transition-colors hover:bg-[var(--surface)]"
+                  className="shrink-0 rounded p-1 transition-colors hover:bg-[var(--surface)]"
                   style={{ color: "var(--accent)" }}
                 >
-                  <Download className="h-3.5 w-3.5" />
+                  <Download className="h-3 w-3" />
                 </a>
               </div>
             );
@@ -169,8 +167,8 @@ export function AttachmentList({
       )}
 
       <ModalDialog
-        open={previewOpen && Boolean(activeDoc)}
-        onClose={() => setPreviewOpen(false)}
+        open={Boolean(activeDoc)}
+        onClose={() => setActiveDoc(null)}
         title={activeDoc?.file_name ?? "Attachment Preview"}
         description={activeDoc ? formatFileSize(activeDoc.size_bytes) : undefined}
         maxWidthClass="max-w-4xl"
@@ -188,7 +186,7 @@ export function AttachmentList({
                 Open in new tab
               </a>
               <a
-                href={buildDownloadUrl(activeDoc.public_url, activeDoc.file_name) ?? activeDoc.public_url}
+                href={buildDownloadUrl(activeDoc.public_url, activeDoc.file_name)}
                 download={activeDoc.file_name}
                 className="btn-primary text-xs"
               >
