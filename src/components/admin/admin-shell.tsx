@@ -397,12 +397,6 @@ export function AdminShell({
         headerIcon={brandMark}
         footer={profileFooter(true)}
       >
-        <p
-          className="mb-1.5 px-3 font-mono text-[10px] font-medium tracking-wider uppercase"
-          style={{ color: "var(--fg-muted)" }}
-        >
-          Manage
-        </p>
         {renderNavLinks(closeDrawer, true)}
       </NavDrawer>
     </div>
