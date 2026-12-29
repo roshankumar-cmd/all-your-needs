@@ -53,102 +53,132 @@ export function AdminShell({
   const isMain = profile.role === "main_admin";
   const allowedSet = new Set<ContentEntityType>(allowedEntityTypes);
 
-  const navItems = [
-    { label: "Dashboard", href: "/admin", icon: LayoutDashboard, show: true },
+  type NavItemDef = {
+    label: string;
+    href: string;
+    icon: typeof LayoutDashboard;
+    show: boolean;
+    badge?: number;
+  };
+
+  const navGroups: { title: string; items: NavItemDef[] }[] = [
     {
-      label: "Pending Approvals",
-      href: "/admin/approvals",
-      icon: CheckSquare,
-      show: isMain,
-      badge: pendingCount > 0 ? pendingCount : undefined,
+      title: "Overview",
+      items: [
+        { label: "Dashboard", href: "/admin", icon: LayoutDashboard, show: true },
+        {
+          label: "Pending Approvals",
+          href: "/admin/approvals",
+          icon: CheckSquare,
+          show: isMain,
+          badge: pendingCount > 0 ? pendingCount : undefined,
+        },
+        {
+          label: "My Submissions",
+          href: "/admin/my-submissions",
+          icon: Send,
+          show: true,
+        },
+      ],
     },
     {
-      label: "My Submissions",
-      href: "/admin/my-submissions",
-      icon: Send,
-      show: true,
+      title: "Academic Content",
+      items: [
+        {
+          label: "Daily Overview & HW",
+          href: "/admin/content/daily_updates",
+          icon: NotebookPen,
+          show: allowedSet.has("daily_updates"),
+        },
+        {
+          label: "Class Notes",
+          href: "/admin/content/class_notes",
+          icon: FileText,
+          show: allowedSet.has("class_notes"),
+        },
+        {
+          label: "Assignments",
+          href: "/admin/content/assignments",
+          icon: ClipboardList,
+          show: allowedSet.has("assignments"),
+        },
+        {
+          label: "Syllabus",
+          href: "/admin/content/syllabus_topics",
+          icon: BookOpen,
+          show: allowedSet.has("syllabus_topics"),
+        },
+        {
+          label: "Important Questions",
+          href: "/admin/content/important_questions",
+          icon: HelpCircle,
+          show: allowedSet.has("important_questions"),
+        },
+        {
+          label: "Examinations",
+          href: "/admin/content/exams",
+          icon: CalendarDays,
+          show: allowedSet.has("exams"),
+        },
+        {
+          label: "Opportunities",
+          href: "/admin/content/opportunities",
+          icon: Trophy,
+          show: allowedSet.has("opportunities"),
+        },
+        {
+          label: "Announcements",
+          href: "/admin/content/announcements",
+          icon: Megaphone,
+          show: allowedSet.has("announcements"),
+        },
+      ],
     },
     {
-      label: "Daily Overview & HW",
-      href: "/admin/content/daily_updates",
-      icon: NotebookPen,
-      show: allowedSet.has("daily_updates"),
+      title: "System & Recovery",
+      items: [
+        {
+          label: "Branches & Subjects",
+          href: "/admin/structure",
+          icon: FolderKanban,
+          show: isMain,
+        },
+        {
+          label: "Team & Permissions",
+          href: "/admin/team",
+          icon: Users,
+          show: isMain,
+        },
+        {
+          label: "Site & Support",
+          href: "/admin/site",
+          icon: Info,
+          show: isMain,
+          badge: unreadMessagesCount > 0 ? unreadMessagesCount : undefined,
+        },
+        {
+          label: "Recently Deleted",
+          href: "/admin/trash",
+          icon: Trash2,
+          show: isMain,
+          badge: deletedCount > 0 ? deletedCount : undefined,
+        },
+        {
+          label: "Storage Hygiene",
+          href: "/admin/storage",
+          icon: HardDrive,
+          show: isMain,
+        },
+      ],
     },
-    {
-      label: "Class Notes",
-      href: "/admin/content/class_notes",
-      icon: FileText,
-      show: allowedSet.has("class_notes"),
-    },
-    {
-      label: "Assignments",
-      href: "/admin/content/assignments",
-      icon: ClipboardList,
-      show: allowedSet.has("assignments"),
-    },
-    {
-      label: "Syllabus",
-      href: "/admin/content/syllabus_topics",
-      icon: BookOpen,
-      show: allowedSet.has("syllabus_topics"),
-    },
-    {
-      label: "Important Questions",
-      href: "/admin/content/important_questions",
-      icon: HelpCircle,
-      show: allowedSet.has("important_questions"),
-    },
-    {
-      label: "Examinations",
-      href: "/admin/content/exams",
-      icon: CalendarDays,
-      show: allowedSet.has("exams"),
-    },
-    {
-      label: "Opportunities",
-      href: "/admin/content/opportunities",
-      icon: Trophy,
-      show: allowedSet.has("opportunities"),
-    },
-    {
-      label: "Announcements",
-      href: "/admin/content/announcements",
-      icon: Megaphone,
-      show: allowedSet.has("announcements"),
-    },
-    {
-      label: "Branches & Subjects",
-      href: "/admin/structure",
-      icon: FolderKanban,
-      show: isMain,
-    },
-    {
-      label: "Team & Permissions",
-      href: "/admin/team",
-      icon: Users,
-      show: isMain,
-    },
-    {
-      label: "Site & Support",
-      href: "/admin/site",
-      icon: Info,
-      show: isMain,
-      badge: unreadMessagesCount > 0 ? unreadMessagesCount : undefined,
-    },
-    {
-      label: "Recently Deleted",
-      href: "/admin/trash",
-      icon: Trash2,
-      show: isMain,
-      badge: deletedCount > 0 ? deletedCount : undefined,
-    },
-    {
-      label: "Storage Hygiene",
-      href: "/admin/storage",
-      icon: HardDrive,
-      show: isMain,
-    },
-  ].filter((item) => item.show);
+  ]
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => item.show),
+    }))
+    .filter((group) => group.items.length > 0);
+
+  const navItems = navGroups.flatMap((g) => g.items);
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -171,47 +201,63 @@ export function AdminShell({
   const brandMark = <BrandLogo size={28} />;
 
   const renderNavLinks = (onNavigate?: () => void, roomy = false) => (
-    <div className="space-y-0.5">
-      {navItems.map((item) => {
-        const Icon = item.icon;
-        const active =
-          item.href === "/admin"
-            ? pathname === "/admin"
-            : pathname.startsWith(item.href);
-
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            onClick={onNavigate}
-            aria-current={active ? "page" : undefined}
-            className={`relative flex items-center justify-between gap-2 whitespace-nowrap rounded-lg px-3 font-medium transition-colors hover:bg-[var(--surface-muted)] ${
-              roomy ? "py-2.5 text-sm" : "py-2 text-sm"
-            }`}
-            style={{
-              backgroundColor: active ? "var(--accent-soft)" : undefined,
-              color: active ? "var(--accent)" : "var(--fg-muted)",
-            }}
+    <div className="space-y-4">
+      {navGroups.map((group, groupIdx) => (
+        <div
+          key={group.title}
+          className={groupIdx > 0 ? "border-t pt-3.5" : undefined}
+          style={groupIdx > 0 ? { borderColor: "var(--border)" } : undefined}
+        >
+          <p
+            className="mb-1.5 px-3 font-mono text-[10px] font-medium tracking-wider uppercase"
+            style={{ color: "var(--fg-muted)" }}
           >
-            {active && (
-              <span
-                aria-hidden="true"
-                className="nav-active-bar absolute top-2 bottom-2 left-0 w-0.5 rounded-full"
-                style={{ backgroundColor: "var(--accent)" }}
-              />
-            )}
-            <span className="flex items-center gap-2.5">
-              <Icon className="h-4 w-4 shrink-0" />
-              <span>{item.label}</span>
-            </span>
-            {item.badge !== undefined && (
-              <Badge tone="warn" className="font-mono">
-                {item.badge}
-              </Badge>
-            )}
-          </Link>
-        );
-      })}
+            {group.title}
+          </p>
+          <div className="space-y-0.5">
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const active =
+                item.href === "/admin"
+                  ? pathname === "/admin"
+                  : pathname.startsWith(item.href);
+
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={onNavigate}
+                  aria-current={active ? "page" : undefined}
+                  className={`relative flex items-center justify-between gap-2 whitespace-nowrap rounded-lg px-3 font-medium transition-colors hover:bg-[var(--surface-muted)] ${
+                    roomy ? "py-2.5 text-sm" : "py-2 text-sm"
+                  }`}
+                  style={{
+                    backgroundColor: active ? "var(--accent-soft)" : undefined,
+                    color: active ? "var(--accent)" : "var(--fg-muted)",
+                  }}
+                >
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="nav-active-bar absolute top-2 bottom-2 left-0 w-0.5 rounded-full"
+                      style={{ backgroundColor: "var(--accent)" }}
+                    />
+                  )}
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </span>
+                  {item.badge !== undefined && (
+                    <Badge tone="warn" className="font-mono">
+                      {item.badge}
+                    </Badge>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   );
 
