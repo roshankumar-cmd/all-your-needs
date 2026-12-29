@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
@@ -14,8 +13,14 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function AdminLoginPage() {
+export default async function AdminLoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string | string[] }>;
+}) {
   const configured = isSupabaseConfigured();
+  const params = await searchParams;
+  const rawNext = Array.isArray(params.next) ? params.next[0] : params.next;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -32,7 +37,7 @@ export default function AdminLoginPage() {
       </header>
 
       <main className="flex flex-1 items-center justify-center px-4 py-12">
-        <div className="surface-card page-enter w-full max-w-md p-6 sm:p-8">
+        <div className="surface-card w-full max-w-md p-6 sm:p-8">
           <BrandLogo size={44} />
           <h1 className="mt-4 text-xl font-semibold tracking-tight">Admin Sign In</h1>
           <p className="mt-1 text-sm" style={{ color: "var(--fg-muted)" }}>
@@ -40,9 +45,7 @@ export default function AdminLoginPage() {
           </p>
 
           <div className="mt-6">
-            <Suspense fallback={null}>
-              <LoginForm isConfigured={configured} />
-            </Suspense>
+            <LoginForm isConfigured={configured} nextParam={rawNext} />
           </div>
 
           <p

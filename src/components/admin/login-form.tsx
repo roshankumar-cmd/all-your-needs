@@ -1,13 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { useSearchParams } from "next/navigation";
 import { Eye, EyeOff, Loader2, Lock } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
-export function LoginForm({ isConfigured }: { isConfigured: boolean }) {
-  const searchParams = useSearchParams();
-  const rawNext = searchParams.get("next") || "";
+export function LoginForm({
+  isConfigured,
+  nextParam,
+}: {
+  isConfigured: boolean;
+  nextParam?: string;
+}) {
+  const rawNext = nextParam || "";
   const isSafeAdminPath =
     (rawNext === "/admin" || rawNext.startsWith("/admin/")) &&
     !rawNext.startsWith("//") &&

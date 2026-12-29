@@ -179,11 +179,6 @@ h1 {
   font-weight: 600;
 }
 
-/* Cross-document smooth fade where supported */
-@view-transition {
-  navigation: auto;
-}
-
 /* --------------------------------------------------------------------------
  * Archival Editorial Ambient Backdrop (applied across entire site)
  * -------------------------------------------------------------------------- */
@@ -672,6 +667,8 @@ main article.surface-card:nth-child(3) { animation-delay: 80ms; }
 main article.surface-card:nth-child(4) { animation-delay: 120ms; }
 main article.surface-card:nth-child(5) { animation-delay: 160ms; }
 main article.surface-card:nth-child(n+6) { animation-delay: 190ms; }
+/* Prevent nested cards from double-animating inside a .page-enter container */
+main .page-enter article.surface-card { animation: none; }
 
 /* Animated status & error banners */
 [role="status"],

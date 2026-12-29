@@ -29,7 +29,7 @@ export default async function SupportPage() {
       <PublicSiteHeader supportEnabled={settings.support_enabled} />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
-        <div className="page-enter">
+        <div>
           <div className="mx-auto max-w-lg text-center">
             <p
               className="font-mono text-xs font-medium tracking-wider uppercase"
