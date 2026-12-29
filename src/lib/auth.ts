@@ -64,15 +64,16 @@ export const getCurrentAdmin = cache(async (): Promise<AuthenticatedAdmin | null
 export interface AdminBadgeCounts {
   pendingApprovals: number;
   unreadContacts: number;
+  deletedItems: number;
 }
 
 const fetchCachedAdminBadgeCounts = unstable_cache(
   async (): Promise<AdminBadgeCounts> => {
     if (!isSupabaseConfigured() || !isServiceRoleConfigured()) {
-      return { pendingApprovals: 0, unreadContacts: 0 };
+      return { pendingApprovals: 0, unreadContacts: 0, deletedItems: 0 };
     }
     const adminClient = createAdminSupabaseClient();
-    const [pendingRes, unreadRes] = await Promise.all([
+    const [pendingRes, unreadRes, deletedRes] = await Promise.all([
       adminClient
         .from("pending_edits")
         .select("id", { count: "exact", head: true })
@@ -81,10 +82,14 @@ const fetchCachedAdminBadgeCounts = unstable_cache(
         .from("contact_messages")
         .select("id", { count: "exact", head: true })
         .eq("is_read", false),
+      adminClient
+        .from("deleted_items")
+        .select("id", { count: "exact", head: true }),
     ]);
     return {
       pendingApprovals: pendingRes.count ?? 0,
       unreadContacts: unreadRes.count ?? 0,
+      deletedItems: deletedRes.error ? 0 : (deletedRes.count ?? 0),
     };
   },
   ["admin-badge-counts"],
@@ -96,7 +101,7 @@ export const getAdminBadgeCounts = cache(async (): Promise<AdminBadgeCounts> => 
     return fetchCachedAdminBadgeCounts();
   }
   const supabase = await createServerSupabaseClient();
-  const [pendingRes, unreadRes] = await Promise.all([
+  const [pendingRes, unreadRes, deletedRes] = await Promise.all([
     supabase
       .from("pending_edits")
       .select("id", { count: "exact", head: true })
@@ -105,10 +110,14 @@ export const getAdminBadgeCounts = cache(async (): Promise<AdminBadgeCounts> => 
       .from("contact_messages")
       .select("id", { count: "exact", head: true })
       .eq("is_read", false),
+    supabase
+      .from("deleted_items")
+      .select("id", { count: "exact", head: true }),
   ]);
   return {
     pendingApprovals: pendingRes.count ?? 0,
     unreadContacts: unreadRes.count ?? 0,
+    deletedItems: deletedRes.error ? 0 : (deletedRes.count ?? 0),
   };
 });
 

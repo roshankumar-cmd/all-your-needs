@@ -20,6 +20,7 @@ import {
   Menu,
   NotebookPen,
   Send,
+  Trash2,
   Trophy,
   Users,
 } from "lucide-react";
@@ -35,12 +36,14 @@ export function AdminShell({
   allowedEntityTypes,
   pendingCount,
   unreadMessagesCount = 0,
+  deletedCount = 0,
   children,
 }: {
   profile: AdminProfile;
   allowedEntityTypes: ContentEntityType[];
   pendingCount: number;
   unreadMessagesCount?: number;
+  deletedCount?: number;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -131,6 +134,13 @@ export function AdminShell({
       icon: Info,
       show: isMain,
       badge: unreadMessagesCount > 0 ? unreadMessagesCount : undefined,
+    },
+    {
+      label: "Recently Deleted",
+      href: "/admin/trash",
+      icon: Trash2,
+      show: isMain,
+      badge: deletedCount > 0 ? deletedCount : undefined,
     },
     {
       label: "Storage Hygiene",

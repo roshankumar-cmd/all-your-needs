@@ -411,3 +411,25 @@ export interface ContactMessage {
   created_at: string;
 }
 
+export type DeletedItemKind = "content" | "document";
+
+export interface DeletedItem {
+  id: string;
+  item_kind: DeletedItemKind;
+  entity_type: ContentEntityType;
+  original_id: string;
+  title: string;
+  subtitle: string | null;
+  session_id: string | null;
+  semester_id: string | null;
+  branch_id: string | null;
+  branch_ids: string[] | null;
+  subject_id: string | null;
+  record_data: Record<string, unknown>;
+  documents_data: DocumentAttachment[];
+  deleted_by: string | null;
+  deleted_by_email: string | null;
+  deleted_at: string;
+}
+
+

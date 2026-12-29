@@ -23,11 +23,13 @@ export default async function AdminPanelLayout({
   const admin = await requireAdmin();
   let pendingCount = 0;
   let unreadMessagesCount = 0;
+  let deletedCount = 0;
 
   if (admin.profile.role === "main_admin") {
     const counts = await getAdminBadgeCounts();
     pendingCount = counts.pendingApprovals;
     unreadMessagesCount = counts.unreadContacts;
+    deletedCount = counts.deletedItems;
   }
 
   const allowedEntityTypes = ALL_CONTENT_ENTITY_TYPES.filter((type) =>
@@ -40,6 +42,7 @@ export default async function AdminPanelLayout({
       allowedEntityTypes={allowedEntityTypes}
       pendingCount={pendingCount}
       unreadMessagesCount={unreadMessagesCount}
+      deletedCount={deletedCount}
     >
       {children}
     </AdminShell>

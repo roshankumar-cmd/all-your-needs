@@ -24,7 +24,7 @@ import {
   pendingFileMetaSchema,
   syllabusTopicSchema,
 } from "@/lib/validators/content";
-import type { ContentEntityType, PendingFileMeta } from "@/types/database";
+import type { ContentEntityType, DocumentAttachment, PendingFileMeta } from "@/types/database";
 
 const VALID_ENTITY_TYPES: ContentEntityType[] = [
   "daily_updates",
@@ -275,6 +275,269 @@ async function removeLiveDocuments(
           .eq("entity_id", scope.entityId);
       }
       await delQuery;
+    }
+  }
+}
+
+function isMissingTableError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = (err as { code?: string }).code;
+  return code === "42P01" || code === "PGRST205";
+}
+
+function buildDeletedItemTitle(
+  entityType: ContentEntityType,
+  record: Record<string, unknown>,
+  fallbackLabel?: string
+): string {
+  const pick = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const direct =
+    pick(fallbackLabel) ??
+    pick(record.title) ??
+    pick(record.topic_title) ??
+    pick(record.question_text) ??
+    pick(record.unit_name) ??
+    pick(record.class_overview) ??
+    pick(record.homework_text);
+  if (direct) return direct.slice(0, 200);
+  if (entityType === "daily_updates" && pick(record.update_date)) {
+    return `Class update (${pick(record.update_date)})`;
+  }
+  return "Deleted item";
+}
+
+function buildDeletedItemSubtitle(
+  entityType: ContentEntityType,
+  record: Record<string, unknown>,
+  docsCount: number
+): string | null {
+  const parts: string[] = [];
+  const pick = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  if (entityType === "daily_updates" && pick(record.update_date)) {
+    parts.push(`Date: ${pick(record.update_date)}`);
+  } else if (entityType === "class_notes" && pick(record.topic_date)) {
+    parts.push(`Topic date: ${pick(record.topic_date)}`);
+  } else if (entityType === "exams" && pick(record.exam_date)) {
+    parts.push(`Exam date: ${pick(record.exam_date)}`);
+  } else if (entityType === "announcements" && pick(record.announcement_date)) {
+    parts.push(`Date: ${pick(record.announcement_date)}`);
+  } else if (entityType === "syllabus_topics" && pick(record.unit_title)) {
+    parts.push(`Unit ${String(record.unit_number ?? "")} · ${pick(record.unit_title)}`);
+  }
+  if (docsCount > 0) {
+    parts.push(`${docsCount} attached file${docsCount === 1 ? "" : "s"}`);
+  }
+  return parts.length > 0 ? parts.join(" · ").slice(0, 240) : null;
+}
+
+async function archiveContentToTrash(params: {
+  entityType: ContentEntityType;
+  liveRecord: Record<string, unknown>;
+  fallbackLabel?: string;
+  actorId: string;
+  actorEmail: string;
+}): Promise<{ archived: boolean }> {
+  const targetId = String(params.liveRecord.id ?? "");
+  const client = isServiceRoleConfigured()
+    ? createAdminSupabaseClient()
+    : await createServerSupabaseClient();
+
+  const { data: docsData } = await client
+    .from("documents")
+    .select("*")
+    .eq("entity_type", params.entityType)
+    .eq("entity_id", targetId)
+    .order("created_at", { ascending: true });
+
+  const docs = (docsData ?? []) as DocumentAttachment[];
+  const branchIds = normalizeScopeBranchIds({
+    branch_id: (params.liveRecord.branch_id as string | null | undefined) ?? null,
+    branch_ids: (params.liveRecord.branch_ids as string[] | null | undefined) ?? null,
+  });
+
+  const { error: insertErr } = await client.from("deleted_items").insert({
+    item_kind: "content",
+    entity_type: params.entityType,
+    original_id: targetId,
+    title: buildDeletedItemTitle(params.entityType, params.liveRecord, params.fallbackLabel),
+    subtitle: buildDeletedItemSubtitle(params.entityType, params.liveRecord, docs.length),
+    session_id: (params.liveRecord.session_id as string | null) ?? null,
+    semester_id: (params.liveRecord.semester_id as string | null) ?? null,
+    branch_id: (params.liveRecord.branch_id as string | null) ?? null,
+    branch_ids: branchIds,
+    subject_id: (params.liveRecord.subject_id as string | null) ?? null,
+    record_data: params.liveRecord,
+    documents_data: docs,
+    deleted_by: params.actorId,
+    deleted_by_email: params.actorEmail,
+  });
+
+  if (insertErr) {
+    if (isMissingTableError(insertErr)) {
+      if (docs.length > 0 && isServiceRoleConfigured()) {
+        await removeLiveDocuments(
+          docs.map((d) => d.id),
+          { entityType: params.entityType, entityId: targetId }
+        );
+      }
+      const { error: delErr } = await client.from(params.entityType).delete().eq("id", targetId);
+      if (delErr) throw new Error("Could not delete item.");
+      return { archived: false };
+    }
+    console.error("[archiveContentToTrash:insert]", insertErr);
+    throw new Error("Could not move item to Recently Deleted.");
+  }
+
+  // Delete live documents rows only (keep Storage objects intact until permanent delete)
+  if (docs.length > 0) {
+    const docIds = docs.map((d) => d.id);
+    for (let i = 0; i < docIds.length; i += 200) {
+      await client
+        .from("documents")
+        .delete()
+        .in("id", docIds.slice(i, i + 200))
+        .eq("entity_type", params.entityType)
+        .eq("entity_id", targetId);
+    }
+  }
+
+  const { error: delErr } = await client.from(params.entityType).delete().eq("id", targetId);
+  if (delErr) {
+    console.error("[archiveContentToTrash:delete]", delErr);
+    throw new Error("Could not delete target item.");
+  }
+
+  return { archived: true };
+}
+
+async function archiveDocumentsToTrash(params: {
+  entityType: ContentEntityType;
+  entityId: string;
+  documentIds: string[];
+  parentTitle?: string | null;
+  actorId: string;
+  actorEmail: string;
+}): Promise<void> {
+  const validIds = Array.from(new Set(params.documentIds.filter(isValidUuid)));
+  if (!validIds.length) return;
+
+  const client = isServiceRoleConfigured()
+    ? createAdminSupabaseClient()
+    : await createServerSupabaseClient();
+
+  const { data: docsData } = await client
+    .from("documents")
+    .select("*")
+    .in("id", validIds)
+    .eq("entity_type", params.entityType)
+    .eq("entity_id", params.entityId);
+
+  const docs = (docsData ?? []) as DocumentAttachment[];
+  if (!docs.length) return;
+
+  const rowsToInsert = docs.map((doc) => ({
+    item_kind: "document" as const,
+    entity_type: params.entityType,
+    original_id: doc.id,
+    title: doc.file_name || "Attachment",
+    subtitle: params.parentTitle
+      ? `Removed attachment from ${params.parentTitle}`.slice(0, 240)
+      : "Removed file attachment",
+    record_data: {
+      parent_entity_id: params.entityId,
+      parent_title: params.parentTitle ?? null,
+    },
+    documents_data: [doc],
+    deleted_by: params.actorId,
+    deleted_by_email: params.actorEmail,
+  }));
+
+  const { error: insertErr } = await client.from("deleted_items").insert(rowsToInsert);
+  if (insertErr) {
+    if (isMissingTableError(insertErr)) {
+      if (isServiceRoleConfigured()) {
+        await removeLiveDocuments(validIds, {
+          entityType: params.entityType,
+          entityId: params.entityId,
+        });
+      }
+      return;
+    }
+    console.error("[archiveDocumentsToTrash:insert]", insertErr);
+    return;
+  }
+
+  for (let i = 0; i < docs.length; i += 200) {
+    await client
+      .from("documents")
+      .delete()
+      .in(
+        "id",
+        docs.slice(i, i + 200).map((d) => d.id)
+      )
+      .eq("entity_type", params.entityType)
+      .eq("entity_id", params.entityId);
+  }
+}
+
+async function removeStorageFilesIfUnreferenced(
+  adminClient: ReturnType<typeof createAdminSupabaseClient>,
+  docs: DocumentAttachment[],
+  excludingTrashIds: string[]
+): Promise<void> {
+  if (!docs.length) return;
+
+  const candidates = docs.filter(
+    (d) =>
+      (d.bucket === "public-docs" || d.bucket === "pending-docs") &&
+      typeof d.storage_path === "string" &&
+      isSafeStoragePath(d.storage_path)
+  );
+  if (!candidates.length) return;
+
+  const candidatePaths = Array.from(new Set(candidates.map((d) => d.storage_path)));
+  const stillReferenced = new Set<string>();
+
+  for (let i = 0; i < candidatePaths.length; i += 200) {
+    const { data: liveRefs } = await adminClient
+      .from("documents")
+      .select("storage_path")
+      .in("storage_path", candidatePaths.slice(i, i + 200));
+    for (const r of liveRefs ?? []) {
+      if (typeof r.storage_path === "string") stillReferenced.add(r.storage_path);
+    }
+  }
+
+  const excludeSet = new Set(excludingTrashIds);
+  const remainingTrash = await fetchAllRows<{ id: string; documents_data: unknown }>((from, to) =>
+    adminClient
+      .from("deleted_items")
+      .select("id, documents_data")
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
+  for (const row of remainingTrash) {
+    if (excludeSet.has(row.id)) continue;
+    const rowDocs = Array.isArray(row.documents_data)
+      ? (row.documents_data as DocumentAttachment[])
+      : [];
+    for (const d of rowDocs) {
+      if (typeof d.storage_path === "string") stillReferenced.add(d.storage_path);
+    }
+  }
+
+  const byBucket = new Map<"public-docs" | "pending-docs", string[]>();
+  for (const doc of candidates) {
+    if (stillReferenced.has(doc.storage_path)) continue;
+    const bucket = doc.bucket as "public-docs" | "pending-docs";
+    const list = byBucket.get(bucket) ?? [];
+    if (!list.includes(doc.storage_path)) list.push(doc.storage_path);
+    byBucket.set(bucket, list);
+  }
+
+  for (const [bucket, paths] of byBucket.entries()) {
+    for (let i = 0; i < paths.length; i += 100) {
+      await adminClient.storage.from(bucket).remove(paths.slice(i, i + 100));
     }
   }
 }
@@ -587,11 +850,16 @@ export async function saveContentAction(input: {
         liveId = data.id;
       }
 
-      if (removedIds.length > 0 && liveId && isServiceRoleConfigured()) {
-        await removeLiveDocuments(removedIds, {
+      if (removedIds.length > 0 && liveId) {
+        await archiveDocumentsToTrash({
           entityType: input.entityType,
           entityId: liveId,
+          documentIds: removedIds,
+          parentTitle: buildDeletedItemTitle(input.entityType, parsed as Record<string, unknown>),
+          actorId: admin.userId,
+          actorEmail: admin.email,
         });
+        revalidatePath("/admin/trash");
       }
 
       if (validFiles.length > 0 && liveId) {
@@ -755,13 +1023,10 @@ export async function deleteOrRequestDeleteAction(input: {
 
   const supabase = await createServerSupabaseClient();
 
-  // Fetch actual live row so Sub-Admin cannot spoof scope fields
-  const selectCols = SUBJECT_SCOPED_ENTITIES.has(input.entityType)
-    ? "id, session_id, semester_id, branch_id, branch_ids, subject_id"
-    : "id, session_id, semester_id, branch_id, branch_ids";
+  // Fetch full live row so Sub-Admin cannot spoof scope fields and Main Admin can archive to Recently Deleted
   const { data: liveRow, error: fetchErr } = await supabase
     .from(input.entityType)
-    .select(selectCols)
+    .select("*")
     .eq("id", input.targetId)
     .maybeSingle();
 
@@ -769,7 +1034,7 @@ export async function deleteOrRequestDeleteAction(input: {
     return { ok: false, message: "Item not found or already deleted." };
   }
 
-  const liveRecord = liveRow as unknown as {
+  const liveRecord = liveRow as unknown as Record<string, unknown> & {
     id: string;
     session_id: string;
     semester_id: string | null;
@@ -794,39 +1059,40 @@ export async function deleteOrRequestDeleteAction(input: {
   const safeLabel = input.label.trim().slice(0, 200) || "Item";
 
   if (admin.profile.role === "main_admin") {
-    const { data: docs } = await supabase
-      .from("documents")
-      .select("id")
-      .eq("entity_type", input.entityType)
-      .eq("entity_id", input.targetId);
+    try {
+      const { archived } = await archiveContentToTrash({
+        entityType: input.entityType,
+        liveRecord,
+        fallbackLabel: safeLabel,
+        actorId: admin.userId,
+        actorEmail: admin.email,
+      });
 
-    if (docs && docs.length > 0 && isServiceRoleConfigured()) {
-      await removeLiveDocuments(
-        docs.map((d) => d.id),
-        { entityType: input.entityType, entityId: input.targetId }
-      );
+      await writeAuditLog({
+        actor_id: admin.userId,
+        actor_email: admin.email,
+        action: archived ? "move_to_trash" : "delete",
+        entity_type: input.entityType,
+        entity_id: input.targetId,
+        metadata: { label: safeLabel },
+      });
+
+      revalidateContentEntity(input.entityType);
+      revalidatePath("/admin/trash");
+      return {
+        ok: true,
+        message: archived
+          ? "Moved to Recently Deleted. You can recover it anytime from the Recently Deleted tab."
+          : "Deleted from live portal.",
+      };
+    } catch (err: unknown) {
+      unstable_rethrow(err);
+      console.error("[deleteOrRequestDeleteAction:delete]", err);
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : "Could not delete item.",
+      };
     }
-
-    const { error } = await supabase
-      .from(input.entityType)
-      .delete()
-      .eq("id", input.targetId);
-    if (error) {
-      console.error("[deleteOrRequestDeleteAction:delete]", error);
-      return { ok: false, message: "Could not delete item." };
-    }
-
-    await writeAuditLog({
-      actor_id: admin.userId,
-      actor_email: admin.email,
-      action: "delete",
-      entity_type: input.entityType,
-      entity_id: input.targetId,
-      metadata: { label: safeLabel },
-    });
-
-    revalidateContentEntity(input.entityType);
-    return { ok: true, message: "Deleted from live portal." };
   }
 
   // Sub-admin submits a delete request for approval using verified live scope
@@ -908,21 +1174,24 @@ export async function approvePendingEditAction(
     }
 
     if (edit.action === "delete" && liveId) {
-      const { data: docs } = await adminClient
-        .from("documents")
-        .select("id")
-        .eq("entity_type", entityType)
-        .eq("entity_id", liveId);
-      if (docs && docs.length > 0) {
-        await removeLiveDocuments(
-          docs.map((d) => d.id),
-          { entityType, entityId: liveId }
-        );
-      }
-      const { error } = await adminClient.from(entityType).delete().eq("id", liveId);
-      if (error) {
-        console.error("[approvePendingEditAction:delete]", error);
-        throw new Error("Could not delete target item.");
+      const { data: targetRow } = await adminClient
+        .from(entityType)
+        .select("*")
+        .eq("id", liveId)
+        .maybeSingle();
+      if (targetRow) {
+        const deleteLabel =
+          typeof (edit.payload as Record<string, unknown> | null)?._delete_label === "string"
+            ? String((edit.payload as Record<string, unknown>)._delete_label)
+            : undefined;
+        await archiveContentToTrash({
+          entityType,
+          liveRecord: targetRow as Record<string, unknown>,
+          fallbackLabel: deleteLabel,
+          actorId: admin.userId,
+          actorEmail: admin.email,
+        });
+        revalidatePath("/admin/trash");
       }
     } else if (edit.action === "update" && liveId) {
       const parsed = validatePayloadByType(entityType, edit.payload as Record<string, unknown>);
@@ -981,7 +1250,18 @@ export async function approvePendingEditAction(
         ? (edit.removed_document_ids as string[])
         : [];
       if (removedIds.length > 0) {
-        await removeLiveDocuments(removedIds, { entityType, entityId: liveId });
+        await archiveDocumentsToTrash({
+          entityType,
+          entityId: liveId,
+          documentIds: removedIds,
+          parentTitle: buildDeletedItemTitle(
+            entityType,
+            (edit.payload as Record<string, unknown>) ?? {}
+          ),
+          actorId: admin.userId,
+          actorEmail: admin.email,
+        });
+        revalidatePath("/admin/trash");
       }
 
       const files = Array.isArray(edit.pending_files)
@@ -2794,7 +3074,7 @@ async function listAllBucketFiles(
 async function computeActiveStorageSets(
   adminClient: ReturnType<typeof createAdminSupabaseClient>
 ) {
-  const [liveDocs, allEdits, teamRows, siteRows] = await Promise.all([
+  const [liveDocs, allEdits, teamRows, siteRows, trashedRows] = await Promise.all([
     fetchAllRows<{
       id: string;
       entity_type: string;
@@ -2829,6 +3109,13 @@ async function computeActiveStorageSets(
         .order("id", { ascending: true })
         .range(from, to)
     ),
+    fetchAllRows<{ documents_data: unknown }>((from, to) =>
+      adminClient
+        .from("deleted_items")
+        .select("documents_data")
+        .order("id", { ascending: true })
+        .range(from, to)
+    ),
   ]);
 
   const { activeDocs, orphanedDocs } = await splitActiveAndOrphanDocuments(
@@ -2842,10 +3129,24 @@ async function computeActiveStorageSets(
       .map((d) => d.storage_path)
   );
 
+  const trashedPublicPaths: string[] = [];
+  const trashedPendingPaths: string[] = [];
+  for (const row of trashedRows) {
+    const docs = Array.isArray(row.documents_data)
+      ? (row.documents_data as DocumentAttachment[])
+      : [];
+    for (const d of docs) {
+      if (typeof d.storage_path !== "string" || !d.storage_path) continue;
+      if (d.bucket === "public-docs") trashedPublicPaths.push(d.storage_path);
+      else if (d.bucket === "pending-docs") trashedPendingPaths.push(d.storage_path);
+    }
+  }
+
   const activePublicPaths = new Set([
     ...activeDocs
       .filter((d) => d.bucket === "public-docs")
       .map((d) => d.storage_path),
+    ...trashedPublicPaths,
     ...teamRows
       .map((t) => t.photo_path)
       .filter((p): p is string => Boolean(p)),
@@ -2854,7 +3155,7 @@ async function computeActiveStorageSets(
       .filter((p): p is string => Boolean(p)),
   ]);
 
-  const activePendingPaths = new Set<string>();
+  const activePendingPaths = new Set<string>(trashedPendingPaths);
   const finishedPendingPaths = new Set<string>();
 
   for (const edit of allEdits) {
@@ -3021,5 +3322,260 @@ export async function cleanupOrphanStorageAction(
     ok: true,
     message: `Removed ${removedCount} stale file(s) from Supabase Storage.`,
     removedCount,
+  };
+}
+
+export async function restoreDeletedItemAction(
+  deletedItemId: string
+): Promise<{ ok: boolean; message: string }> {
+  const admin = await requireMainAdmin();
+  if (!isValidUuid(deletedItemId)) {
+    return { ok: false, message: "Invalid item identifier." };
+  }
+
+  const client = isServiceRoleConfigured()
+    ? createAdminSupabaseClient()
+    : await createServerSupabaseClient();
+
+  const { data: trashRow, error: fetchErr } = await client
+    .from("deleted_items")
+    .select("*")
+    .eq("id", deletedItemId)
+    .maybeSingle();
+
+  if (fetchErr || !trashRow) {
+    return { ok: false, message: "Deleted item not found or already recovered." };
+  }
+
+  const entityType = trashRow.entity_type as ContentEntityType;
+  if (!VALID_ENTITY_TYPES.includes(entityType)) {
+    return { ok: false, message: "Unsupported item type." };
+  }
+
+  const docs = Array.isArray(trashRow.documents_data)
+    ? (trashRow.documents_data as DocumentAttachment[])
+    : [];
+
+  if (trashRow.item_kind === "document") {
+    const doc = docs[0];
+    if (!doc) {
+      return { ok: false, message: "Attachment metadata is missing and cannot be restored." };
+    }
+    const parentId =
+      doc.entity_id ||
+      String((trashRow.record_data as Record<string, unknown> | null)?.parent_entity_id ?? "");
+    if (!isValidUuid(parentId)) {
+      return { ok: false, message: "Parent item reference is invalid." };
+    }
+    const { data: parentRow } = await client
+      .from(entityType)
+      .select("id")
+      .eq("id", parentId)
+      .maybeSingle();
+    if (!parentRow) {
+      return {
+        ok: false,
+        message:
+          "The parent entry for this attachment is also deleted. Restore the parent entry first.",
+      };
+    }
+
+    const { error: docRestoreErr } = await client.from("documents").upsert(
+      {
+        id: doc.id,
+        entity_type: entityType,
+        entity_id: parentId,
+        bucket: doc.bucket,
+        storage_path: doc.storage_path,
+        file_name: doc.file_name,
+        mime_type: doc.mime_type,
+        size_bytes: doc.size_bytes,
+        uploaded_by:
+          (doc as unknown as { uploaded_by?: string | null }).uploaded_by ?? admin.userId,
+        created_at: doc.created_at,
+      },
+      { onConflict: "id" }
+    );
+    if (docRestoreErr) {
+      console.error("[restoreDeletedItemAction:doc]", docRestoreErr);
+      return { ok: false, message: "Could not recover attachment." };
+    }
+
+    await client.from("deleted_items").delete().eq("id", deletedItemId);
+
+    await writeAuditLog({
+      actor_id: admin.userId,
+      actor_email: admin.email,
+      action: "restore",
+      entity_type: entityType,
+      entity_id: parentId,
+      metadata: { restored_document_id: doc.id, file_name: doc.file_name },
+    });
+
+    revalidateContentEntity(entityType);
+    revalidatePath("/admin/trash");
+    return { ok: true, message: `Recovered "${doc.file_name}" back to its entry.` };
+  }
+
+  // Restore full content row + any attached documents
+  const record = (trashRow.record_data ?? {}) as Record<string, unknown>;
+  if (!record.id) {
+    return { ok: false, message: "Saved record snapshot is incomplete." };
+  }
+
+  const { error: restoreErr } = await client.from(entityType).insert(record);
+  if (restoreErr) {
+    console.error("[restoreDeletedItemAction:content]", restoreErr);
+    return {
+      ok: false,
+      message:
+        "Could not recover this item. Its branch, semester, subject, or session may have been deleted, or the item already exists.",
+    };
+  }
+
+  if (docs.length > 0) {
+    const docRows = docs.map((doc) => ({
+      id: doc.id,
+      entity_type: entityType,
+      entity_id: String(record.id),
+      bucket: doc.bucket,
+      storage_path: doc.storage_path,
+      file_name: doc.file_name,
+      mime_type: doc.mime_type,
+      size_bytes: doc.size_bytes,
+      uploaded_by:
+        (doc as unknown as { uploaded_by?: string | null }).uploaded_by ?? admin.userId,
+      created_at: doc.created_at,
+    }));
+    const { error: docsErr } = await client
+      .from("documents")
+      .upsert(docRows, { onConflict: "id" });
+    if (docsErr) {
+      console.error("[restoreDeletedItemAction:docs]", docsErr);
+    }
+  }
+
+  await client.from("deleted_items").delete().eq("id", deletedItemId);
+
+  await writeAuditLog({
+    actor_id: admin.userId,
+    actor_email: admin.email,
+    action: "restore",
+    entity_type: entityType,
+    entity_id: String(record.id),
+    metadata: { title: trashRow.title, restored_files: docs.length },
+  });
+
+  revalidateContentEntity(entityType);
+  revalidatePath("/admin/trash");
+  return { ok: true, message: `Recovered "${trashRow.title}" to the live portal.` };
+}
+
+export async function permanentlyDeleteItemAction(
+  deletedItemId: string
+): Promise<{ ok: boolean; message: string }> {
+  const admin = await requireMainAdmin();
+  if (!isValidUuid(deletedItemId)) {
+    return { ok: false, message: "Invalid item identifier." };
+  }
+
+  const client = isServiceRoleConfigured()
+    ? createAdminSupabaseClient()
+    : await createServerSupabaseClient();
+
+  const { data: trashRow, error: fetchErr } = await client
+    .from("deleted_items")
+    .select("*")
+    .eq("id", deletedItemId)
+    .maybeSingle();
+
+  if (fetchErr || !trashRow) {
+    return { ok: false, message: "Item not found or already permanently deleted." };
+  }
+
+  const docs = Array.isArray(trashRow.documents_data)
+    ? (trashRow.documents_data as DocumentAttachment[])
+    : [];
+
+  if (docs.length > 0 && isServiceRoleConfigured()) {
+    await removeStorageFilesIfUnreferenced(createAdminSupabaseClient(), docs, [deletedItemId]);
+  }
+
+  const { error: delErr } = await client.from("deleted_items").delete().eq("id", deletedItemId);
+  if (delErr) {
+    console.error("[permanentlyDeleteItemAction]", delErr);
+    return { ok: false, message: "Could not permanently delete item." };
+  }
+
+  await writeAuditLog({
+    actor_id: admin.userId,
+    actor_email: admin.email,
+    action: "permanent_delete",
+    entity_type: String(trashRow.entity_type),
+    entity_id: String(trashRow.original_id),
+    metadata: { title: trashRow.title, removed_files: docs.length },
+  });
+
+  revalidateTag("admin-badges");
+  revalidatePath("/admin/trash");
+  revalidatePath("/admin", "layout");
+  return { ok: true, message: `Permanently deleted "${trashRow.title}".` };
+}
+
+export async function emptyTrashAction(): Promise<{ ok: boolean; message: string }> {
+  const admin = await requireMainAdmin();
+  const client = isServiceRoleConfigured()
+    ? createAdminSupabaseClient()
+    : await createServerSupabaseClient();
+
+  const rows = await fetchAllRows<{ id: string; documents_data: unknown }>((from, to) =>
+    client
+      .from("deleted_items")
+      .select("id, documents_data")
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
+
+  if (!rows.length) {
+    return { ok: true, message: "Recently Deleted is already empty." };
+  }
+
+  const allIds = rows.map((r) => r.id);
+  const allDocs: DocumentAttachment[] = [];
+  for (const r of rows) {
+    if (Array.isArray(r.documents_data)) {
+      allDocs.push(...(r.documents_data as DocumentAttachment[]));
+    }
+  }
+
+  if (allDocs.length > 0 && isServiceRoleConfigured()) {
+    await removeStorageFilesIfUnreferenced(createAdminSupabaseClient(), allDocs, allIds);
+  }
+
+  for (let i = 0; i < allIds.length; i += 200) {
+    const { error: delErr } = await client
+      .from("deleted_items")
+      .delete()
+      .in("id", allIds.slice(i, i + 200));
+    if (delErr) {
+      console.error("[emptyTrashAction]", delErr);
+      return { ok: false, message: "Could not clear all items from Recently Deleted." };
+    }
+  }
+
+  await writeAuditLog({
+    actor_id: admin.userId,
+    actor_email: admin.email,
+    action: "empty_trash",
+    entity_type: "deleted_items",
+    metadata: { removed_items: allIds.length, removed_files: allDocs.length },
+  });
+
+  revalidateTag("admin-badges");
+  revalidatePath("/admin/trash");
+  revalidatePath("/admin", "layout");
+  return {
+    ok: true,
+    message: `Permanently deleted ${allIds.length} item${allIds.length === 1 ? "" : "s"} from Recently Deleted.`,
   };
 }
