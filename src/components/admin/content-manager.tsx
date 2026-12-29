@@ -59,8 +59,6 @@ function getItemTitle(type: ContentEntityType, item: any): string {
       return item.title;
     case "assignments":
       return item.title;
-    case "syllabus_topics":
-      return `Unit ${item.unit_number}: ${item.topic_title}`;
     case "important_questions":
       return item.question_text;
     case "exams":
@@ -69,6 +67,8 @@ function getItemTitle(type: ContentEntityType, item: any): string {
       return item.title;
     case "announcements":
       return item.title;
+    default:
+      return item.title ?? "";
   }
 }
 
@@ -182,10 +182,12 @@ export function ContentManager({
   const dailyTabCount = classNoteTabCounts?.daily ?? orderedItems.filter((e) => !e.is_chapter_complete).length;
   const chapterTabCount = classNoteTabCounts?.chapters ?? orderedItems.filter((e) => Boolean(e.is_chapter_complete)).length;
 
-  const canReorder =
-    isMain && entityType !== "syllabus_topics" && !isSwitchingTab && visibleItems.length > 1;
+  const canReorder = isMain && !isSwitchingTab && visibleItems.length > 1;
+  const reorderingRef = useRef(false);
 
   const commitReorder = async (nextItems: any[]) => {
+    if (reorderingRef.current) return;
+    reorderingRef.current = true;
     const previousItems = orderedItems;
     setOrderedItems(nextItems);
     setReordering(true);
@@ -207,6 +209,7 @@ export function ContentManager({
       setOrderedItems(previousItems);
       setFeedback({ tone: "danger", text: "Could not save the new order." });
     } finally {
+      reorderingRef.current = false;
       setReordering(false);
     }
   };
@@ -216,7 +219,7 @@ export function ContentManager({
   };
 
   const moveItemByIds = (sourceId: string, targetId: string) => {
-    if (reordering || sourceId === targetId) return;
+    if (reorderingRef.current || reordering || sourceId === targetId) return;
     const fromIdx = visibleItems.findIndex((entry) => entry.id === sourceId);
     const toIdx = visibleItems.findIndex((entry) => entry.id === targetId);
     if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
@@ -227,7 +230,7 @@ export function ContentManager({
   };
 
   const moveItemByDelta = (index: number, delta: -1 | 1) => {
-    if (reordering) return;
+    if (reorderingRef.current || reordering) return;
     const targetIdx = index + delta;
     if (targetIdx < 0 || targetIdx >= visibleItems.length) return;
     const next = [...visibleItems];
@@ -278,8 +281,6 @@ export function ContentManager({
       announcement_date: getTodayISO(),
       unit_number: entityType === "class_notes" ? null : 1,
       unit_name: "",
-      status: "ongoing",
-      sort_order: 0,
       exam_type: "mid_sem",
       opportunity_type: "hackathon",
       mode: "Online",
@@ -546,7 +547,7 @@ export function ContentManager({
 
       {feedback && (
         <div
-          role="status"
+          role={feedback.tone === "danger" ? "alert" : "status"}
           className="rounded-lg border px-4 py-2.5 text-sm font-medium"
           style={{
             backgroundColor:
@@ -822,7 +823,12 @@ export function ContentManager({
       {/* Create / Edit Modal */}
       <ModalDialog
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        preventClose={saving || uploadingFiles}
+        onClose={() => {
+          if (saving || uploadingFiles) return;
+          setModalOpen(false);
+          setFeedback(null);
+        }}
         title={`${editingItem ? (isMain ? "Edit" : "Propose Edit —") : "New"} ${
           entityType === "class_notes"
             ? formState.is_chapter_complete
@@ -1024,7 +1030,8 @@ export function ContentManager({
                   onFocus={() => setUnitSuggestOpen(true)}
                   onBlur={() => setUnitSuggestOpen(false)}
                   onKeyDown={(e) => {
-                    if (e.key === "Escape" && unitSuggestOpen) {
+                    if (e.key === "Escape" && unitSuggestOpen && activeUnitSuggestions.length > 0) {
+                      e.preventDefault();
                       e.stopPropagation();
                       setUnitSuggestOpen(false);
                     }
@@ -1178,7 +1185,8 @@ export function ContentManager({
                     onFocus={() => setUnitSuggestOpen(true)}
                     onBlur={() => setUnitSuggestOpen(false)}
                     onKeyDown={(e) => {
-                      if (e.key === "Escape" && unitSuggestOpen) {
+                      if (e.key === "Escape" && unitSuggestOpen && activeUnitSuggestions.length > 0) {
+                        e.preventDefault();
                         e.stopPropagation();
                         setUnitSuggestOpen(false);
                       }
@@ -1924,7 +1932,11 @@ export function ContentManager({
           >
             <button
               type="button"
-              onClick={() => setModalOpen(false)}
+              disabled={saving || uploadingFiles}
+              onClick={() => {
+                if (saving || uploadingFiles) return;
+                setModalOpen(false);
+              }}
               className="btn-secondary"
             >
               Cancel

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Eye, FileText, Image as ImageIcon, Loader2, Trash2, UploadCloud } from "lucide-react";
 import {
   ALLOWED_ATTACHMENT_MIME_TYPES,
@@ -155,8 +155,19 @@ export function PdfUploader({
   // doesn't immediately destroy storage before the user clicks Save.
   const sessionPathsRef = useRef<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
+  const uploadGenRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      uploadGenRef.current += 1;
+    };
+  }, []);
 
   const setUploadingState = (next: boolean) => {
+    if (!mountedRef.current) return;
     setUploading(next);
     onUploadingChange?.(next);
   };
@@ -164,6 +175,9 @@ export function PdfUploader({
   const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
     if (!fileList || fileList.length === 0) return;
+
+    const gen = ++uploadGenRef.current;
+    const isStale = () => !mountedRef.current || uploadGenRef.current !== gen;
 
     setError(null);
     setUploadingState(true);
@@ -173,6 +187,7 @@ export function PdfUploader({
 
     try {
       for (const rawFile of Array.from(fileList)) {
+        if (isStale()) return;
         if (!ALLOWED_SET.has(rawFile.type)) {
           errors.push(
             `"${rawFile.name}" skipped — only PDF, JPG, PNG, WebP, and GIF files are allowed.`
@@ -190,6 +205,7 @@ export function PdfUploader({
           continue;
         }
         const validSignature = await verifyMagicBytes(rawFile);
+        if (isStale()) return;
         if (!validSignature) {
           errors.push(
             `"${rawFile.name}" skipped — file contents do not match its declared format.`
@@ -198,6 +214,7 @@ export function PdfUploader({
         }
 
         const file = await compressImageIfNeeded(rawFile);
+        if (isStale()) return;
         if (file.size > MAX_PDF_BYTES) {
           errors.push(`"${file.name}" exceeds the 20 MB limit.`);
           continue;
@@ -217,6 +234,13 @@ export function PdfUploader({
             upsert: false,
           });
 
+        if (isStale()) {
+          if (!uploadErr) {
+            void supabase.storage.from(bucket).remove([path]).catch(() => {});
+          }
+          return;
+        }
+
         if (uploadErr) {
           errors.push(`Upload failed for "${file.name}": ${uploadErr.message}`);
           continue;
@@ -231,15 +255,22 @@ export function PdfUploader({
           size_bytes: file.size,
         });
       }
+      if (isStale()) return;
       if (errors.length > 0) {
         setError(errors.join(" "));
       }
       onChange(nextFiles);
     } catch {
-      setError("Network error while uploading files. Please try again.");
+      if (!isStale()) {
+        setError("Network error while uploading files. Please try again.");
+      }
     } finally {
-      setUploadingState(false);
-      e.target.value = "";
+      if (!isStale()) {
+        setUploadingState(false);
+      }
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
     }
   };
 

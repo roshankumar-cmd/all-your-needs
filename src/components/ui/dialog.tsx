@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 interface ModalDialogProps {
   open: boolean;
   onClose: () => void;
+  preventClose?: boolean;
   title: string;
   description?: string;
   maxWidthClass?: string;
@@ -67,6 +68,7 @@ async function closeTopLayer(dialog: HTMLDialogElement) {
 export function ModalDialog({
   open,
   onClose,
+  preventClose = false,
   title,
   description,
   maxWidthClass = "max-w-2xl",
@@ -75,11 +77,16 @@ export function ModalDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const pressedOutsideRef = useRef(false);
   const onCloseRef = useRef(onClose);
+  const preventCloseRef = useRef(preventClose);
   const programmaticCloseRef = useRef(false);
 
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+
+  useEffect(() => {
+    preventCloseRef.current = preventClose;
+  }, [preventClose]);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -111,6 +118,10 @@ export function ModalDialog({
     };
 
     const handleCancel = (e: Event) => {
+      if (preventCloseRef.current) {
+        e.preventDefault();
+        return;
+      }
       if (!supportsTopLayerExit()) {
         e.preventDefault();
         void closeTopLayer(dialog);
@@ -129,11 +140,12 @@ export function ModalDialog({
     };
 
     const handlePointerDown = (e: PointerEvent) => {
-      pressedOutsideRef.current = isOutside(e);
+      pressedOutsideRef.current = !preventCloseRef.current && isOutside(e);
     };
 
     const handlePointerUp = (e: PointerEvent) => {
       if (
+        !preventCloseRef.current &&
         pressedOutsideRef.current &&
         isOutside(e) &&
         !("closedBy" in HTMLDialogElement.prototype)
@@ -143,35 +155,41 @@ export function ModalDialog({
       pressedOutsideRef.current = false;
     };
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented && dialog.open) {
-        e.preventDefault();
-        e.stopPropagation();
-        void closeTopLayer(dialog);
-      }
-    };
-
     dialog.addEventListener("close", handleClose);
     dialog.addEventListener("cancel", handleCancel);
     dialog.addEventListener("pointerdown", handlePointerDown);
     dialog.addEventListener("pointerup", handlePointerUp);
-    dialog.addEventListener("keydown", handleKeyDown);
     return () => {
       dialog.removeEventListener("close", handleClose);
       dialog.removeEventListener("cancel", handleCancel);
       dialog.removeEventListener("pointerdown", handlePointerDown);
       dialog.removeEventListener("pointerup", handlePointerUp);
-      dialog.removeEventListener("keydown", handleKeyDown);
     };
   }, []);
 
   const titleId = useId();
+  const descriptionId = useId();
 
   return (
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      {...({ closedby: "any" } as any)}
+      aria-describedby={description ? descriptionId : undefined}
+      {...({ closedby: preventClose ? "none" : "any" } as any)}
+      onKeyDown={(e) => {
+        if (
+          e.key === "Escape" &&
+          !e.nativeEvent.isComposing &&
+          !e.defaultPrevented &&
+          ref.current?.open
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!preventCloseRef.current) {
+            void closeTopLayer(ref.current);
+          }
+        }
+      }}
       className={cn("w-[calc(100vw-2rem)] max-h-[88dvh] overflow-clip", maxWidthClass)}
     >
       <div className="flex max-h-[88dvh] flex-col overflow-clip">
@@ -184,16 +202,17 @@ export function ModalDialog({
               {title}
             </h2>
             {description && (
-              <p className="mt-0.5 text-sm" style={{ color: "var(--fg-muted)" }}>
+              <p id={descriptionId} className="mt-0.5 text-sm" style={{ color: "var(--fg-muted)" }}>
                 {description}
               </p>
             )}
           </div>
           <button
             type="button"
-            onClick={() => ref.current && void closeTopLayer(ref.current)}
+            disabled={preventClose}
+            onClick={() => !preventClose && ref.current && void closeTopLayer(ref.current)}
             aria-label="Close dialog"
-            className="shrink-0 rounded-lg p-1.5 transition-colors hover:bg-[var(--surface-muted)]"
+            className="shrink-0 rounded-lg p-1.5 transition-colors hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-40"
             style={{ color: "var(--fg-muted)" }}
           >
             <X className="h-4 w-4" />

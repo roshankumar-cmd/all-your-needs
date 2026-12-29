@@ -171,7 +171,7 @@ export function StructureManager({
     <div className="space-y-8">
       {feedback && (
         <div
-          role="status"
+          role={feedback.tone === "danger" ? "alert" : "status"}
           className="rounded-lg border px-4 py-2.5 text-sm font-medium"
           style={{
             backgroundColor:
@@ -404,9 +404,10 @@ export function StructureManager({
                     ))}
                     <button
                       type="button"
+                      disabled={busy}
                       aria-label={`Edit ${subject.name}`}
                       onClick={() => startEdit(subject)}
-                      className="rounded p-1 transition-colors hover:bg-[var(--surface-muted)]"
+                      className="rounded p-1 transition-colors hover:bg-[var(--surface-muted)] disabled:opacity-40"
                       style={{ color: "var(--fg-muted)" }}
                     >
                       <Pencil className="h-3.5 w-3.5" />
@@ -416,6 +417,7 @@ export function StructureManager({
                       disabled={busy}
                       aria-label={`Delete ${subject.name}`}
                       onClick={async () => {
+                        if (busyRef.current) return;
                         if (
                           !window.confirm(
                             `Delete "${subject.name}"${subject.code ? ` (${subject.code})` : ""} and all its linked notes, homework, assignments, syllabus, questions, and exams?`
@@ -423,15 +425,20 @@ export function StructureManager({
                         ) {
                           return;
                         }
+                        busyRef.current = true;
                         setBusy(true);
                         setFeedback(null);
                         try {
                           const res = await deleteSubjectAction(subject.id, subject.name);
                           setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+                          if (res.ok && editingId === subject.id) {
+                            resetForm();
+                          }
                           router.refresh();
                         } catch {
                           setFeedback({ tone: "danger", text: "Network error while deleting subject. Please try again." });
                         } finally {
+                          busyRef.current = false;
                           setBusy(false);
                         }
                       }}
@@ -497,6 +504,8 @@ export function StructureManager({
                         type="button"
                         disabled={busy}
                         onClick={async () => {
+                          if (busyRef.current) return;
+                          busyRef.current = true;
                           setBusy(true);
                           setFeedback(null);
                           try {
@@ -506,6 +515,7 @@ export function StructureManager({
                           } catch {
                             setFeedback({ tone: "danger", text: "Network error while switching session. Please try again." });
                           } finally {
+                            busyRef.current = false;
                             setBusy(false);
                           }
                         }}
@@ -524,6 +534,7 @@ export function StructureManager({
                           : `Delete session ${sess.label}`
                       }
                       onClick={async () => {
+                        if (busyRef.current) return;
                         if (
                           !window.confirm(
                             `Delete academic session "${sess.label}" and any content linked to it?`
@@ -531,15 +542,23 @@ export function StructureManager({
                         ) {
                           return;
                         }
+                        busyRef.current = true;
                         setBusy(true);
                         setFeedback(null);
                         try {
                           const res = await deleteSessionAction(sess.id, sess.label);
                           setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+                          if (res.ok && sessionId === sess.id) {
+                            const fallback =
+                              sessions.find((s) => s.id !== sess.id && s.is_current) ??
+                              sessions.find((s) => s.id !== sess.id);
+                            setSessionId(fallback?.id ?? "");
+                          }
                           router.refresh();
                         } catch {
                           setFeedback({ tone: "danger", text: "Network error while deleting session. Please try again." });
                         } finally {
+                          busyRef.current = false;
                           setBusy(false);
                         }
                       }}

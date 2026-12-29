@@ -256,15 +256,21 @@ export function SyllabusManager({
     return allBranchIds;
   };
 
+  const selectableSubjectIds = new Set(selectableSubjects.map((s) => s.id));
+  const isSubjectManageable = (subjectId: string) => selectableSubjectIds.has(subjectId);
+
   const openCreateModal = (preset?: {
     subject_id?: string;
     unit_number?: number;
     unit_title?: string;
     semester_id?: string;
   }) => {
+    const preferredSubjId =
+      preset?.subject_id ?? (selectedSubjectId !== "all" ? selectedSubjectId : "");
     const subjId =
-      preset?.subject_id ??
-      (selectedSubjectId !== "all" ? selectedSubjectId : selectableSubjects[0]?.id ?? "");
+      preferredSubjId && selectableSubjectIds.has(preferredSubjId)
+        ? preferredSubjId
+        : selectableSubjects[0]?.id ?? "";
     const existingForSubj = items.filter((i) => i.subject_id === subjId);
     const maxUnit = existingForSubj.reduce((m, i) => Math.max(m, i.unit_number), 0);
 
@@ -324,6 +330,12 @@ export function SyllabusManager({
         : selectedBranchId !== "all" && selectableBranchIds.includes(selectedBranchId)
           ? [selectedBranchId]
           : selectableBranchIds;
+    const preferredSubjId =
+      preset?.subject_id ?? (selectedSubjectId !== "all" ? selectedSubjectId : "");
+    const resolvedSubjectId =
+      preferredSubjId && selectableSubjectIds.has(preferredSubjId)
+        ? preferredSubjId
+        : selectableSubjects[0]?.id ?? "";
     setFeedback(null);
     setBulkState({
       session_id: preset?.session_id ?? currentSession?.id ?? "",
@@ -331,9 +343,7 @@ export function SyllabusManager({
         preset?.semester_id ??
         (selectedSemesterId !== "all" ? selectedSemesterId : defaultSem?.id ?? ""),
       branch_ids: resolvedBranches,
-      subject_id:
-        preset?.subject_id ??
-        (selectedSubjectId !== "all" ? selectedSubjectId : selectableSubjects[0]?.id ?? ""),
+      subject_id: resolvedSubjectId,
       unit_number: preset?.unit_number ?? 1,
       unit_title: preset?.unit_title ?? "",
       status: "upcoming",
@@ -409,6 +419,7 @@ export function SyllabusManager({
   ) => {
     e.preventDefault();
     if (inlineSavingRef.current || !inlineTitle.trim()) return;
+    const submittedUnitKey = inlineUnitKey;
     inlineSavingRef.current = true;
     setInlineSaving(true);
     setFeedback(null);
@@ -438,8 +449,13 @@ export function SyllabusManager({
       });
       setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
       if (res.ok) {
-        setInlineTitle("");
-        setInlineNotes("");
+        setInlineUnitKey((current) => {
+          if (current === submittedUnitKey) {
+            setInlineTitle("");
+            setInlineNotes("");
+          }
+          return current;
+        });
         router.refresh();
       }
     } catch {
@@ -579,7 +595,7 @@ export function SyllabusManager({
 
       {feedback && (
         <div
-          role="status"
+          role={feedback.tone === "danger" ? "alert" : "status"}
           className="rounded-lg border px-4 py-2.5 text-sm font-medium"
           style={{
             backgroundColor:
@@ -833,6 +849,8 @@ export function SyllabusManager({
                   <div className="flex shrink-0 flex-wrap gap-2">
                     <button
                       type="button"
+                      disabled={!isSubjectManageable(subject.id)}
+                      title={!isSubjectManageable(subject.id) ? "Outside your assigned scope" : undefined}
                       onClick={() => openBulkModal({ subject_id: subject.id })}
                       className="btn-secondary px-2.5 py-1.5 text-xs"
                     >
@@ -841,6 +859,8 @@ export function SyllabusManager({
                     </button>
                     <button
                       type="button"
+                      disabled={!isSubjectManageable(subject.id)}
+                      title={!isSubjectManageable(subject.id) ? "Outside your assigned scope" : undefined}
                       onClick={() => openCreateModal({ subject_id: subject.id })}
                       className="btn-primary px-2.5 py-1.5 text-xs"
                     >
@@ -889,7 +909,10 @@ export function SyllabusManager({
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
+                                disabled={!isSubjectManageable(subject.id) || inlineSaving}
+                                title={!isSubjectManageable(subject.id) ? "Outside your assigned scope" : undefined}
                                 onClick={() => {
+                                  if (inlineSavingRef.current) return;
                                   setInlineUnitKey(isInlineOpen ? null : unit.key);
                                   setInlineTitle("");
                                   setInlineNotes("");
@@ -911,6 +934,8 @@ export function SyllabusManager({
                               </button>
                               <button
                                 type="button"
+                                disabled={!isSubjectManageable(subject.id)}
+                                title={!isSubjectManageable(subject.id) ? "Outside your assigned scope" : undefined}
                                 onClick={() =>
                                   openBulkModal({
                                     subject_id: subject.id,
@@ -1151,7 +1176,12 @@ export function SyllabusManager({
       {/* Full Create / Edit Modal */}
       <ModalDialog
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        preventClose={saving}
+        onClose={() => {
+          if (saving) return;
+          setModalOpen(false);
+          setFeedback(null);
+        }}
         title={
           editingItem
             ? isMain
@@ -1423,7 +1453,12 @@ export function SyllabusManager({
       {/* Bulk Add Modal */}
       <ModalDialog
         open={bulkOpen}
-        onClose={() => setBulkOpen(false)}
+        preventClose={bulkSaving}
+        onClose={() => {
+          if (bulkSaving) return;
+          setBulkOpen(false);
+          setFeedback(null);
+        }}
         title="Bulk Add Syllabus Topics"
         description="Paste one topic per line — bullet points and numbers are removed automatically."
         maxWidthClass="max-w-xl"
@@ -1450,12 +1485,13 @@ export function SyllabusManager({
               <select
                 id="b-subject"
                 required
-                value={bulkState.subject_id}
+                value={selectableSubjectIds.has(bulkState.subject_id) ? bulkState.subject_id : ""}
                 onChange={(e) =>
                   setBulkState((p) => ({ ...p, subject_id: e.target.value }))
                 }
                 className="field-input"
               >
+                <option value="">Select subject</option>
                 {selectableSubjects.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.short_name}

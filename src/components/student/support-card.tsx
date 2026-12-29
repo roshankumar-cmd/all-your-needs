@@ -47,9 +47,11 @@ export function SupportCard({
         textarea.style.opacity = "0";
         document.body.appendChild(textarea);
         textarea.select();
-        document.execCommand("copy");
+        const copiedOk = document.execCommand("copy");
         document.body.removeChild(textarea);
-        markCopied();
+        if (copiedOk) {
+          markCopied();
+        }
       } catch {
         // Ignore clipboard errors
       }
@@ -98,69 +100,71 @@ export function SupportCard({
         </div>
       )}
 
-      <div
-        className={`space-y-3 ${safeQrUrl ? "mt-6 border-t pt-6" : ""}`}
-        style={{ borderColor: "var(--border)" }}
-      >
-        {accountName && (
-          <div
-            className="flex items-center justify-between gap-3 rounded-lg border px-4 py-3"
-            style={{
-              backgroundColor: "var(--surface-muted)",
-              borderColor: "var(--border)",
-            }}
-          >
-            <div className="min-w-0">
-              <p
-                className="font-mono text-[10px] font-medium tracking-wider uppercase"
-                style={{ color: "var(--fg-muted)" }}
-              >
-                Account Name
-              </p>
-              <p className="mt-0.5 truncate text-sm font-semibold">{accountName}</p>
-            </div>
-            <User className="h-4 w-4 shrink-0" style={{ color: "var(--fg-muted)" }} />
-          </div>
-        )}
-
-        {upiId && (
-          <div
-            className="flex items-center justify-between gap-3 rounded-lg border px-4 py-3"
-            style={{
-              backgroundColor: "var(--surface-muted)",
-              borderColor: "var(--border)",
-            }}
-          >
-            <div className="min-w-0">
-              <p
-                className="font-mono text-[10px] font-medium tracking-wider uppercase"
-                style={{ color: "var(--fg-muted)" }}
-              >
-                UPI ID
-              </p>
-              <p className="mt-0.5 break-all font-mono text-sm font-medium">{upiId}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
-              aria-label="Copy UPI ID"
-              className="btn-secondary shrink-0 px-3 py-1.5 text-xs"
+      {(accountName || upiId) && (
+        <div
+          className={`space-y-3 ${safeQrUrl ? "mt-6 border-t pt-6" : ""}`}
+          style={{ borderColor: "var(--border)" }}
+        >
+          {accountName && (
+            <div
+              className="flex items-center justify-between gap-3 rounded-lg border px-4 py-3"
+              style={{
+                backgroundColor: "var(--surface-muted)",
+                borderColor: "var(--border)",
+              }}
             >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5" style={{ color: "var(--status-success)" }} />
-                  <span>Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>Copy</span>
-                </>
-              )}
-            </button>
-          </div>
-        )}
-      </div>
+              <div className="min-w-0">
+                <p
+                  className="font-mono text-[10px] font-medium tracking-wider uppercase"
+                  style={{ color: "var(--fg-muted)" }}
+                >
+                  Account Name
+                </p>
+                <p className="mt-0.5 truncate text-sm font-semibold">{accountName}</p>
+              </div>
+              <User className="h-4 w-4 shrink-0" style={{ color: "var(--fg-muted)" }} />
+            </div>
+          )}
+
+          {upiId && (
+            <div
+              className="flex items-center justify-between gap-3 rounded-lg border px-4 py-3"
+              style={{
+                backgroundColor: "var(--surface-muted)",
+                borderColor: "var(--border)",
+              }}
+            >
+              <div className="min-w-0">
+                <p
+                  className="font-mono text-[10px] font-medium tracking-wider uppercase"
+                  style={{ color: "var(--fg-muted)" }}
+                >
+                  UPI ID
+                </p>
+                <p className="mt-0.5 break-all font-mono text-sm font-medium">{upiId}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopy()}
+                aria-label={copied ? "UPI ID copied" : "Copy UPI ID"}
+                className="btn-secondary shrink-0 px-3 py-1.5 text-xs"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" style={{ color: "var(--status-success)" }} />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

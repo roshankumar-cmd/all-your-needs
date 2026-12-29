@@ -32,14 +32,22 @@ export function ThemeToggle() {
       if (meta) meta.content = stored ?? "light dark";
       setResolved(stored ?? (mq.matches ? "dark" : "light"));
     };
+    const handleThemeEvent = (e: Event) => {
+      const detail = (e as CustomEvent<ResolvedScheme | undefined>).detail;
+      if (detail === "light" || detail === "dark") {
+        setResolved(detail);
+      } else {
+        sync();
+      }
+    };
     sync();
     mq.addEventListener("change", sync);
     window.addEventListener("storage", sync);
-    window.addEventListener(THEME_SYNC_EVENT, sync);
+    window.addEventListener(THEME_SYNC_EVENT, handleThemeEvent);
     return () => {
       mq.removeEventListener("change", sync);
       window.removeEventListener("storage", sync);
-      window.removeEventListener(THEME_SYNC_EVENT, sync);
+      window.removeEventListener(THEME_SYNC_EVENT, handleThemeEvent);
     };
   }, []);
 
@@ -65,7 +73,7 @@ export function ThemeToggle() {
       root.removeAttribute("data-theme-switching");
     });
     setResolved(target);
-    window.dispatchEvent(new Event(THEME_SYNC_EVENT));
+    window.dispatchEvent(new CustomEvent<ResolvedScheme>(THEME_SYNC_EVENT, { detail: target }));
   };
 
   const isDark = resolved === "dark";
@@ -76,7 +84,7 @@ export function ThemeToggle() {
       role="switch"
       aria-checked={isDark}
       onClick={toggle}
-      aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+      aria-label="Dark theme"
       title={isDark ? "Switch to light theme" : "Switch to dark theme"}
       className="relative inline-flex h-9 w-[66px] shrink-0 cursor-pointer items-center rounded-full border p-[3px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
       style={{

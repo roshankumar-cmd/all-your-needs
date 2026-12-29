@@ -26,13 +26,19 @@ export const metadata: Metadata = buildPublicPageMetadata({
 export default async function ContactPage() {
   const settings = await getSiteSettings();
   const safeTelHref =
-    settings.contact_phone && /^\+?[0-9\s().-]{7,25}$/.test(settings.contact_phone.trim())
+    settings.contact_phone &&
+    /^\+?(?=(?:[^\d]*\d){7,15})[0-9\s().-]{7,25}$/.test(settings.contact_phone.trim())
       ? `tel:${settings.contact_phone.replace(/[^\d+]/g, "")}`
+      : null;
+  const safeEmail =
+    settings.contact_email &&
+    /^[^\s@?&#,;]+@[^\s@?&#,;]+\.[^\s@?&#,;]+$/.test(settings.contact_email.trim())
+      ? settings.contact_email.trim()
       : null;
 
   const socialLinks: SocialLinkEntry[] = [
-    settings.contact_email
-      ? { kind: "email", label: "Send email via Gmail / Mail", href: `mailto:${settings.contact_email}` }
+    safeEmail
+      ? { kind: "email", label: "Send email via Gmail / Mail", href: `mailto:${safeEmail}` }
       : null,
     settings.github_url && isSafeHttpUrl(settings.github_url)
       ? { kind: "github", label: "GitHub", href: settings.github_url }
@@ -77,18 +83,30 @@ export default async function ContactPage() {
                 <div className="space-y-3 text-sm">
                   {settings.contact_email && (
                     <div className="flex items-start gap-3">
-                      <a
-                        href={`mailto:${settings.contact_email}`}
-                        aria-label="Send email"
-                        title="Send email"
-                        className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-colors hover:bg-[var(--surface-muted)]"
-                        style={{
-                          backgroundColor: "var(--surface)",
-                          borderColor: "var(--border)",
-                        }}
-                      >
-                        <GmailLogo className="h-4.5 w-4.5" />
-                      </a>
+                      {safeEmail ? (
+                        <a
+                          href={`mailto:${safeEmail}`}
+                          aria-label="Send email"
+                          title="Send email"
+                          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-colors hover:bg-[var(--surface-muted)]"
+                          style={{
+                            backgroundColor: "var(--surface)",
+                            borderColor: "var(--border)",
+                          }}
+                        >
+                          <GmailLogo className="h-4.5 w-4.5" />
+                        </a>
+                      ) : (
+                        <span
+                          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border"
+                          style={{
+                            backgroundColor: "var(--surface)",
+                            borderColor: "var(--border)",
+                          }}
+                        >
+                          <GmailLogo className="h-4.5 w-4.5" />
+                        </span>
+                      )}
                       <div className="min-w-0">
                         <p
                           className="font-mono text-[10px] tracking-wider uppercase"
@@ -96,12 +114,16 @@ export default async function ContactPage() {
                         >
                           Email
                         </p>
-                        <a
-                          href={`mailto:${settings.contact_email}`}
-                          className="break-all font-medium underline-offset-4 hover:underline"
-                        >
-                          {settings.contact_email}
-                        </a>
+                        {safeEmail ? (
+                          <a
+                            href={`mailto:${safeEmail}`}
+                            className="break-all font-medium underline-offset-4 hover:underline"
+                          >
+                            {safeEmail}
+                          </a>
+                        ) : (
+                          <span className="break-all font-medium">{settings.contact_email}</span>
+                        )}
                       </div>
                     </div>
                   )}

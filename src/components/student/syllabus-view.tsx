@@ -395,7 +395,8 @@ export function SyllabusView({
                               className="font-mono text-[11px]"
                               style={{ color: "var(--fg-muted)" }}
                             >
-                              {doneCount}/{unit.items.length}
+                              {fullUnitStats ? fullUnitStats.completed : doneCount}/
+                              {fullUnitStats ? fullUnitStats.total : unit.items.length}
                             </span>
                             <ChevronDown
                               className="h-4 w-4 transition-transform duration-200"

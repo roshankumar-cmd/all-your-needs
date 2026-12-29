@@ -6,8 +6,6 @@ import { getSiteUrl } from "@/lib/seo";
 export const revalidate = 300;
 
 const SITE_URL = getSiteUrl();
-const FALLBACK_BRANCHES = ["cse", "it", "ece", "mech"];
-const FALLBACK_SEMESTERS = [1];
 
 const SECTION_PATHS = [
   "",
@@ -27,21 +25,18 @@ async function getActiveSitemapTargets(): Promise<{
   supportEnabled: boolean;
 }> {
   try {
-    const [{ branches: branchRows, semesters: semRows, isPreviewMode }, supportEnabled] =
+    const [{ session, branches: branchRows, semesters: semRows, isPreviewMode }, supportEnabled] =
       await Promise.all([getDirectoryOverview(), getSupportEnabled()]);
 
-    if (isPreviewMode) {
+    if (isPreviewMode || !session || !session.is_current) {
       return {
-        branches: FALLBACK_BRANCHES,
-        semesters: FALLBACK_SEMESTERS,
-        supportEnabled: false,
+        branches: [],
+        semesters: [],
+        supportEnabled,
       };
     }
 
-    const branches =
-      branchRows.length > 0
-        ? branchRows.map((b) => String(b.code).toLowerCase())
-        : FALLBACK_BRANCHES;
+    const branches = branchRows.map((b) => String(b.code).toLowerCase());
     const activeSems = semRows
       .filter((s) => s.is_active)
       .map((s) => Number(s.number))
@@ -49,13 +44,13 @@ async function getActiveSitemapTargets(): Promise<{
 
     return {
       branches,
-      semesters: activeSems.length > 0 ? activeSems : FALLBACK_SEMESTERS,
+      semesters: activeSems,
       supportEnabled,
     };
   } catch {
     return {
-      branches: FALLBACK_BRANCHES,
-      semesters: FALLBACK_SEMESTERS,
+      branches: [],
+      semesters: [],
       supportEnabled: false,
     };
   }

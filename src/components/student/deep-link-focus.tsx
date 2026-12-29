@@ -60,7 +60,9 @@ function DeepLinkFocusInner({
 }) {
   const searchParams = useSearchParams();
   const onTargetRef = useRef(onTarget);
-  onTargetRef.current = onTarget;
+  useEffect(() => {
+    onTargetRef.current = onTarget;
+  }, [onTarget]);
   const lastHandledRef = useRef<{ id: string; at: number } | null>(null);
 
   const dispatchOnce = (id: string) => {

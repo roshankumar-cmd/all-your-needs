@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { LoginForm } from "@/components/admin/login-form";
@@ -7,6 +8,11 @@ import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Admin Sign In",
+  robots: { index: false, follow: false },
+};
 
 export default function AdminLoginPage() {
   const configured = isSupabaseConfigured();

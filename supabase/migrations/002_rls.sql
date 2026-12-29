@@ -148,10 +148,17 @@ begin
     execute format('grant insert, update, delete on table public.%I to authenticated', tbl);
 
     execute format('drop policy if exists "%s_public_read" on public.%I', tbl, tbl);
-    execute format(
-      'create policy "%s_public_read" on public.%I for select to anon, authenticated using (true)',
-      tbl, tbl
-    );
+    if tbl = 'documents' then
+      execute format(
+        'create policy "%s_public_read" on public.%I for select to anon, authenticated using (bucket = ''public-docs'')',
+        tbl, tbl
+      );
+    else
+      execute format(
+        'create policy "%s_public_read" on public.%I for select to anon, authenticated using (true)',
+        tbl, tbl
+      );
+    end if;
 
     execute format('drop policy if exists "%s_main_admin_insert" on public.%I', tbl, tbl);
     execute format(

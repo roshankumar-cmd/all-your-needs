@@ -82,10 +82,14 @@ export function SiteManager({
   initialSettings,
   initialTeam,
   initialMessages,
+  totalMessageCount,
+  totalUnreadCount,
 }: {
   initialSettings: SiteSettings;
   initialTeam: TeamMember[];
   initialMessages: ContactMessage[];
+  totalMessageCount?: number;
+  totalUnreadCount?: number;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<ActiveTab>("about");
@@ -120,36 +124,56 @@ export function SiteManager({
   );
   const [uploadingQr, setUploadingQr] = useState(false);
   const qrInputRef = useRef<HTMLInputElement>(null);
+  const uploadingQrRef = useRef(false);
+  const qrUploadGenRef = useRef(0);
 
   // Team member form state
   const [memberOpen, setMemberOpen] = useState(false);
   const [memberForm, setMemberForm] = useState<MemberFormState>(EMPTY_MEMBER);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadingPhotoRef = useRef(false);
+  const photoUploadGenRef = useRef(0);
+  const actionBusyRef = useRef(false);
+  const pendingSyncRef = useRef<"about" | "contact" | "support" | "support_toggle" | null>(null);
 
-  // Keep local form fields synchronized when server props refresh
+  // Only synchronize the specific section that was just saved so router.refresh()
+  // never wipes unsaved edits or uploaded-but-unsaved QR/photo drafts in other tabs.
   useEffect(() => {
-    setTagline(initialSettings.about_tagline);
-    setStory(initialSettings.about_story);
-    setContactEmail(initialSettings.contact_email ?? "");
-    setContactPhone(initialSettings.contact_phone ?? "");
-    setContactLocation(initialSettings.contact_location ?? "");
-    setResponseHours(initialSettings.response_hours ?? "");
-    setGithubUrl(initialSettings.github_url ?? "");
-    setLinkedinUrl(initialSettings.linkedin_url ?? "");
-    setInstagramUrl(initialSettings.instagram_url ?? "");
-    setWebsiteUrl(initialSettings.website_url ?? "");
-    setSupportEnabled(initialSettings.support_enabled ?? true);
-    setSupportAccountName(initialSettings.support_account_name ?? "");
-    setSupportUpiId(initialSettings.support_upi_id ?? "");
-    setSupportQrPath(initialSettings.support_qr_path);
-    setSupportQrUrl(initialSettings.support_qr_url);
+    const target = pendingSyncRef.current;
+    if (!target) return;
+    pendingSyncRef.current = null;
+    if (target === "about") {
+      setTagline(initialSettings.about_tagline);
+      setStory(initialSettings.about_story);
+    } else if (target === "contact") {
+      setContactEmail(initialSettings.contact_email ?? "");
+      setContactPhone(initialSettings.contact_phone ?? "");
+      setContactLocation(initialSettings.contact_location ?? "");
+      setResponseHours(initialSettings.response_hours ?? "");
+      setGithubUrl(initialSettings.github_url ?? "");
+      setLinkedinUrl(initialSettings.linkedin_url ?? "");
+      setInstagramUrl(initialSettings.instagram_url ?? "");
+      setWebsiteUrl(initialSettings.website_url ?? "");
+    } else if (target === "support") {
+      setSupportEnabled(initialSettings.support_enabled ?? true);
+      setSupportAccountName(initialSettings.support_account_name ?? "");
+      setSupportUpiId(initialSettings.support_upi_id ?? "");
+      setSupportQrPath(initialSettings.support_qr_path);
+      setSupportQrUrl(initialSettings.support_qr_url);
+    } else if (target === "support_toggle") {
+      setSupportEnabled(initialSettings.support_enabled ?? true);
+    }
   }, [initialSettings]);
 
-  const unreadCount = initialMessages.filter((m) => !m.is_read).length;
+  const unreadCount =
+    totalUnreadCount ?? initialMessages.filter((m) => !m.is_read).length;
+  const resolvedTotalMessages = totalMessageCount ?? initialMessages.length;
 
   const saveAboutSettings = (e: React.FormEvent) => {
     e.preventDefault();
+    if (actionBusyRef.current) return;
+    actionBusyRef.current = true;
     setFeedback(null);
     startTransition(async () => {
       try {
@@ -158,15 +182,22 @@ export function SiteManager({
           about_story: story,
         });
         setFeedback(res);
-        if (res.ok) router.refresh();
+        if (res.ok) {
+          pendingSyncRef.current = "about";
+          router.refresh();
+        }
       } catch {
         setFeedback({ ok: false, message: "Network error while saving About details. Please try again." });
+      } finally {
+        actionBusyRef.current = false;
       }
     });
   };
 
   const saveContactSettings = (e: React.FormEvent) => {
     e.preventDefault();
+    if (actionBusyRef.current) return;
+    actionBusyRef.current = true;
     setFeedback(null);
     startTransition(async () => {
       try {
@@ -181,15 +212,20 @@ export function SiteManager({
           website_url: websiteUrl,
         });
         setFeedback(res);
-        if (res.ok) router.refresh();
+        if (res.ok) {
+          pendingSyncRef.current = "contact";
+          router.refresh();
+        }
       } catch {
         setFeedback({ ok: false, message: "Network error while saving Contact details. Please try again." });
+      } finally {
+        actionBusyRef.current = false;
       }
     });
   };
 
   const handleQrUpload = async (rawFile: File | undefined) => {
-    if (!rawFile) return;
+    if (!rawFile || uploadingQrRef.current) return;
     setFeedback(null);
     if (!ALLOWED_PHOTO_TYPES.has(rawFile.type)) {
       setFeedback({
@@ -208,9 +244,12 @@ export function SiteManager({
       return;
     }
 
+    const gen = ++qrUploadGenRef.current;
+    uploadingQrRef.current = true;
     setUploadingQr(true);
     try {
       const validMagic = await verifyMagicBytes(rawFile);
+      if (qrUploadGenRef.current !== gen) return;
       if (!validMagic) {
         setFeedback({
           ok: false,
@@ -219,6 +258,7 @@ export function SiteManager({
         return;
       }
       const file = await compressImageIfNeeded(rawFile);
+      if (qrUploadGenRef.current !== gen) return;
       if (file.size > MAX_TEAM_PHOTO_BYTES) {
         setFeedback({
           ok: false,
@@ -242,6 +282,8 @@ export function SiteManager({
           upsert: false,
         });
 
+      if (qrUploadGenRef.current !== gen) return;
+
       if (error) {
         setFeedback({ ok: false, message: `Upload failed: ${error.message}` });
         return;
@@ -255,8 +297,11 @@ export function SiteManager({
         message: "QR image uploaded directly to storage. Click Save Support Details to publish it.",
       });
     } catch {
-      setFeedback({ ok: false, message: "Network error while uploading QR image. Please try again." });
+      if (qrUploadGenRef.current === gen) {
+        setFeedback({ ok: false, message: "Network error while uploading QR image. Please try again." });
+      }
     } finally {
+      uploadingQrRef.current = false;
       setUploadingQr(false);
       if (qrInputRef.current) qrInputRef.current.value = "";
     }
@@ -264,6 +309,8 @@ export function SiteManager({
 
   const saveSupportSettings = (e: React.FormEvent) => {
     e.preventDefault();
+    if (actionBusyRef.current || uploadingQrRef.current) return;
+    actionBusyRef.current = true;
     setFeedback(null);
     startTransition(async () => {
       try {
@@ -275,14 +322,21 @@ export function SiteManager({
           support_qr_url: supportQrUrl,
         });
         setFeedback(res);
-        if (res.ok) router.refresh();
+        if (res.ok) {
+          pendingSyncRef.current = "support";
+          router.refresh();
+        }
       } catch {
         setFeedback({ ok: false, message: "Network error while saving support details. Please try again." });
+      } finally {
+        actionBusyRef.current = false;
       }
     });
   };
 
   const toggleSupportEnabled = () => {
+    if (actionBusyRef.current || uploadingQrRef.current) return;
+    actionBusyRef.current = true;
     const next = !supportEnabled;
     setSupportEnabled(next);
     setFeedback(null);
@@ -291,15 +345,22 @@ export function SiteManager({
         const res = await toggleSupportEnabledAction(next);
         if (!res.ok) setSupportEnabled(!next);
         setFeedback(res);
-        if (res.ok) router.refresh();
+        if (res.ok) {
+          pendingSyncRef.current = "support_toggle";
+          router.refresh();
+        }
       } catch {
         setSupportEnabled(!next);
         setFeedback({ ok: false, message: "Network error while updating visibility. Please try again." });
+      } finally {
+        actionBusyRef.current = false;
       }
     });
   };
 
   const openNewMember = () => {
+    if (uploadingPhotoRef.current || actionBusyRef.current) return;
+    photoUploadGenRef.current += 1;
     setFeedback(null);
     setMemberForm({
       ...EMPTY_MEMBER,
@@ -309,6 +370,8 @@ export function SiteManager({
   };
 
   const openEditMember = (m: TeamMember) => {
+    if (uploadingPhotoRef.current || actionBusyRef.current) return;
+    photoUploadGenRef.current += 1;
     setFeedback(null);
     setMemberForm({
       id: m.id,
@@ -330,7 +393,7 @@ export function SiteManager({
   };
 
   const handlePhotoUpload = async (rawFile: File | undefined) => {
-    if (!rawFile) return;
+    if (!rawFile || uploadingPhotoRef.current) return;
     setFeedback(null);
     if (!ALLOWED_PHOTO_TYPES.has(rawFile.type)) {
       setFeedback({
@@ -349,9 +412,12 @@ export function SiteManager({
       return;
     }
 
+    const gen = ++photoUploadGenRef.current;
+    uploadingPhotoRef.current = true;
     setUploadingPhoto(true);
     try {
       const validMagic = await verifyMagicBytes(rawFile);
+      if (photoUploadGenRef.current !== gen) return;
       if (!validMagic) {
         setFeedback({
           ok: false,
@@ -360,6 +426,7 @@ export function SiteManager({
         return;
       }
       const file = await compressImageIfNeeded(rawFile);
+      if (photoUploadGenRef.current !== gen) return;
       if (file.size > MAX_TEAM_PHOTO_BYTES) {
         setFeedback({
           ok: false,
@@ -383,6 +450,8 @@ export function SiteManager({
           upsert: false,
         });
 
+      if (photoUploadGenRef.current !== gen) return;
+
       if (error) {
         setFeedback({ ok: false, message: `Upload failed: ${error.message}` });
         return;
@@ -399,8 +468,11 @@ export function SiteManager({
         message: "Photo uploaded directly to storage. Click Save Member to publish it.",
       });
     } catch {
-      setFeedback({ ok: false, message: "Network error while uploading photo. Please try again." });
+      if (photoUploadGenRef.current === gen) {
+        setFeedback({ ok: false, message: "Network error while uploading photo. Please try again." });
+      }
     } finally {
+      uploadingPhotoRef.current = false;
       setUploadingPhoto(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
@@ -408,6 +480,8 @@ export function SiteManager({
 
   const saveMember = (e: React.FormEvent) => {
     e.preventDefault();
+    if (actionBusyRef.current || uploadingPhotoRef.current) return;
+    actionBusyRef.current = true;
     setFeedback(null);
     startTransition(async () => {
       try {
@@ -419,12 +493,16 @@ export function SiteManager({
         }
       } catch {
         setFeedback({ ok: false, message: "Network error while saving team member. Please try again." });
+      } finally {
+        actionBusyRef.current = false;
       }
     });
   };
 
   const removeMember = (m: TeamMember) => {
+    if (actionBusyRef.current || uploadingPhotoRef.current) return;
     if (!confirm(`Remove "${m.full_name}" from the About page?`)) return;
+    actionBusyRef.current = true;
     setFeedback(null);
     startTransition(async () => {
       try {
@@ -433,11 +511,15 @@ export function SiteManager({
         if (res.ok) router.refresh();
       } catch {
         setFeedback({ ok: false, message: "Network error while removing team member. Please try again." });
+      } finally {
+        actionBusyRef.current = false;
       }
     });
   };
 
   const toggleRead = (m: ContactMessage) => {
+    if (actionBusyRef.current) return;
+    actionBusyRef.current = true;
     setFeedback(null);
     startTransition(async () => {
       try {
@@ -446,12 +528,16 @@ export function SiteManager({
         if (res.ok) router.refresh();
       } catch {
         setFeedback({ ok: false, message: "Network error while updating message status. Please try again." });
+      } finally {
+        actionBusyRef.current = false;
       }
     });
   };
 
   const removeMessage = (m: ContactMessage) => {
+    if (actionBusyRef.current) return;
     if (!confirm(`Delete message from "${m.sender_name}"?`)) return;
+    actionBusyRef.current = true;
     setFeedback(null);
     startTransition(async () => {
       try {
@@ -460,6 +546,8 @@ export function SiteManager({
         if (res.ok) router.refresh();
       } catch {
         setFeedback({ ok: false, message: "Network error while deleting message. Please try again." });
+      } finally {
+        actionBusyRef.current = false;
       }
     });
   };
@@ -605,7 +693,12 @@ export function SiteManager({
                   Add yourself (marked as Creator / Lead) and any other contributors with photos and bios.
                 </p>
               </div>
-              <button type="button" onClick={openNewMember} className="btn-primary shrink-0 text-xs">
+              <button
+                type="button"
+                disabled={uploadingPhoto}
+                onClick={openNewMember}
+                className="btn-primary shrink-0 text-xs"
+              >
                 <Plus className="h-3.5 w-3.5" />
                 Add Person
               </button>
@@ -626,9 +719,15 @@ export function SiteManager({
                   </h3>
                   <button
                     type="button"
-                    onClick={() => setMemberOpen(false)}
+                    disabled={isPending || uploadingPhoto}
+                    onClick={() => {
+                      if (actionBusyRef.current || uploadingPhotoRef.current) return;
+                      photoUploadGenRef.current += 1;
+                      setMemberOpen(false);
+                      setFeedback(null);
+                    }}
                     aria-label="Close form"
-                    className="rounded-md p-1 hover:bg-[var(--surface)]"
+                    className="rounded-md p-1 hover:bg-[var(--surface)] disabled:opacity-40"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -681,13 +780,16 @@ export function SiteManager({
                       {memberForm.photo_url && (
                         <button
                           type="button"
-                          onClick={() =>
+                          disabled={uploadingPhoto}
+                          onClick={() => {
+                            if (uploadingPhotoRef.current) return;
+                            photoUploadGenRef.current += 1;
                             setMemberForm((prev) => ({
                               ...prev,
                               photo_path: null,
                               photo_url: null,
-                            }))
-                          }
+                            }));
+                          }}
                           className="btn-secondary text-xs"
                           style={{ color: "var(--status-danger)" }}
                         >
@@ -881,7 +983,13 @@ export function SiteManager({
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => setMemberOpen(false)}
+                    disabled={isPending || uploadingPhoto}
+                    onClick={() => {
+                      if (actionBusyRef.current || uploadingPhotoRef.current) return;
+                      photoUploadGenRef.current += 1;
+                      setMemberOpen(false);
+                      setFeedback(null);
+                    }}
                     className="btn-secondary text-xs"
                   >
                     Cancel
@@ -947,6 +1055,7 @@ export function SiteManager({
                     <div className="flex shrink-0 items-center gap-2">
                       <button
                         type="button"
+                        disabled={uploadingPhoto}
                         onClick={() => openEditMember(m)}
                         className="btn-secondary text-xs"
                       >
@@ -955,6 +1064,7 @@ export function SiteManager({
                       </button>
                       <button
                         type="button"
+                        disabled={isPending || uploadingPhoto}
                         onClick={() => removeMember(m)}
                         className="btn-secondary text-xs"
                         style={{ color: "var(--status-danger)" }}
@@ -1208,7 +1318,10 @@ export function SiteManager({
                 {supportQrUrl && (
                   <button
                     type="button"
+                    disabled={uploadingQr}
                     onClick={() => {
+                      if (uploadingQrRef.current) return;
+                      qrUploadGenRef.current += 1;
                       setSupportQrPath(null);
                       setSupportQrUrl(null);
                     }}
@@ -1272,6 +1385,19 @@ export function SiteManager({
       {/* TAB 4: Messages Inbox */}
       {tab === "messages" && (
         <div className="space-y-3">
+          {resolvedTotalMessages > initialMessages.length && (
+            <div
+              role="status"
+              className="rounded-lg border px-4 py-2.5 text-xs font-medium"
+              style={{
+                backgroundColor: "var(--status-warn-bg)",
+                borderColor: "color-mix(in srgb, var(--status-warn) 30%, transparent)",
+                color: "var(--status-warn)",
+              }}
+            >
+              Showing the {initialMessages.length} most recent/unread of {resolvedTotalMessages} messages ({unreadCount} total unread).
+            </div>
+          )}
           {initialMessages.length === 0 ? (
             <div className="surface-card p-8 text-center">
               <Mail className="mx-auto h-6 w-6" style={{ color: "var(--fg-muted)" }} />

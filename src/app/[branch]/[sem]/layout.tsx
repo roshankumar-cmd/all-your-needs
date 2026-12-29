@@ -61,9 +61,15 @@ export default async function StudentLayout({
   };
 
   const today = getTodayISO();
+  const nowMs = Date.now();
   const activeAnnouncements = announcements.filter(
     (a) => !a.expires_on || a.expires_on >= today
   );
+  const openOpportunities = opportunities.filter((o) => {
+    if (!o.registration_deadline) return true;
+    const deadlineMs = Date.parse(o.registration_deadline);
+    return Number.isNaN(deadlineMs) || deadlineMs >= nowMs;
+  });
 
   const freshByTab: Record<string, string> = {};
   const freshEntries: [string, string | null][] = [
@@ -73,7 +79,7 @@ export default async function StudentLayout({
     ["syllabus", pickFresh(syllabus)],
     ["questions", pickFresh(questions)],
     ["exams", pickFresh(exams)],
-    ["opportunities", pickFresh(opportunities)],
+    ["opportunities", pickFresh(openOpportunities)],
     ["announcements", pickFresh(activeAnnouncements)],
   ];
   for (const [key, ts] of freshEntries) {

@@ -14,10 +14,20 @@ export default async function AdminTeamPage() {
   ]);
 
   const [profilesRes, scopesRes] = await Promise.all([
-    supabase.from("admin_profiles").select("*").order("role").order("full_name").limit(200),
+    supabase
+      .from("admin_profiles")
+      .select("*", { count: "exact" })
+      .order("role")
+      .order("full_name")
+      .order("user_id")
+      .limit(200),
     supabase
       .from("admin_scopes")
-      .select("*, branch:branches(*), semester:semesters(*), subject:subjects(*)")
+      .select("*, branch:branches(*), semester:semesters(*), subject:subjects(*)", {
+        count: "exact",
+      })
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
       .limit(500),
   ]);
 
@@ -26,8 +36,12 @@ export default async function AdminTeamPage() {
     throw new Error("Failed to load team members and permissions.");
   }
 
-  const profiles = profilesRes.data;
-  const scopes = scopesRes.data;
+  const profiles = (profilesRes.data ?? []) as AdminProfile[];
+  const scopes = (scopesRes.data ?? []) as AdminScope[];
+  const totalProfiles = profilesRes.count ?? profiles.length;
+  const totalScopes = scopesRes.count ?? scopes.length;
+  const profilesTruncated = totalProfiles > profiles.length;
+  const scopesTruncated = totalScopes > scopes.length;
 
   return (
     <div className="space-y-6">
@@ -37,9 +51,25 @@ export default async function AdminTeamPage() {
           Add sub-admins and assign whatever combination of branches, semesters, subjects, and sections you want.
         </p>
       </div>
+      {(profilesTruncated || scopesTruncated) && (
+        <div
+          role="status"
+          className="rounded-lg border px-4 py-2.5 text-xs font-medium"
+          style={{
+            backgroundColor: "var(--status-warn-bg)",
+            borderColor: "color-mix(in srgb, var(--status-warn) 30%, transparent)",
+            color: "var(--status-warn)",
+          }}
+        >
+          {profilesTruncated &&
+            `Showing the first ${profiles.length} of ${totalProfiles} admin profiles. `}
+          {scopesTruncated &&
+            `Showing the latest ${scopes.length} of ${totalScopes} scope rules.`}
+        </div>
+      )}
       <TeamManager
-        profiles={(profiles ?? []) as AdminProfile[]}
-        scopes={(scopes ?? []) as AdminScope[]}
+        profiles={profiles}
+        scopes={scopes}
         branches={refData.branches}
         semesters={refData.semesters}
         subjects={refData.subjects}

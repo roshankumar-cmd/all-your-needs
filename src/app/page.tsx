@@ -63,7 +63,7 @@ export default async function HomePage() {
           <BranchPicker
             branches={branches}
             semesters={semesters}
-            sessionLabel={session.label}
+            sessionLabel={session?.label ?? ""}
           />
         </div>
       </main>

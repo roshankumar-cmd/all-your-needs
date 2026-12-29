@@ -313,22 +313,28 @@ async function removeLiveDocuments(
   if (!validIds.length) return;
   const adminClient = createAdminSupabaseClient();
 
-  let selectQuery = adminClient
-    .from("documents")
-    .select("id, bucket, storage_path")
-    .in("id", validIds);
-  if (scope) {
-    selectQuery = selectQuery
-      .eq("entity_type", scope.entityType)
-      .eq("entity_id", scope.entityId);
-  }
-  const { data: docs, error: selectErr } = await selectQuery;
-  if (selectErr) {
-    console.error("[removeLiveDocuments:select]", selectErr);
-    throw new Error("Could not inspect documents to remove.");
+  const docs: Array<{ id: string; bucket: string; storage_path: string }> = [];
+  for (let i = 0; i < validIds.length; i += 200) {
+    let selectQuery = adminClient
+      .from("documents")
+      .select("id, bucket, storage_path")
+      .in("id", validIds.slice(i, i + 200));
+    if (scope) {
+      selectQuery = selectQuery
+        .eq("entity_type", scope.entityType)
+        .eq("entity_id", scope.entityId);
+    }
+    const { data: batchDocs, error: selectErr } = await selectQuery;
+    if (selectErr) {
+      console.error("[removeLiveDocuments:select]", selectErr);
+      throw new Error("Could not inspect documents to remove.");
+    }
+    if (batchDocs && batchDocs.length > 0) {
+      docs.push(...(batchDocs as Array<{ id: string; bucket: string; storage_path: string }>));
+    }
   }
 
-  if (docs && docs.length > 0) {
+  if (docs.length > 0) {
     const byBucket = new Map<"pending-docs" | "public-docs", string[]>();
     const verifiedDocIds: string[] = [];
 
@@ -501,21 +507,29 @@ async function executeCascadeCleanup(targets: CascadeCleanupTargets): Promise<nu
   let removedCount = 0;
 
   if (targets.docIds.length > 0) {
-    await removeLiveDocuments(targets.docIds);
-    removedCount += targets.docIds.length;
+    try {
+      await removeLiveDocuments(targets.docIds);
+      removedCount += targets.docIds.length;
+    } catch (err) {
+      console.error("[executeCascadeCleanup:liveDocs]", err);
+    }
   }
 
   if (targets.pendingPaths.length > 0) {
-    const safePaths = await filterUnreferencedPendingPaths(adminClient, targets.pendingPaths);
-    for (let i = 0; i < safePaths.length; i += 100) {
-      const { error: rmErr } = await adminClient.storage
-        .from("pending-docs")
-        .remove(safePaths.slice(i, i + 100));
-      if (rmErr) {
-        console.error("[executeCascadeCleanup:pendingDocs]", rmErr);
+    try {
+      const safePaths = await filterUnreferencedPendingPaths(adminClient, targets.pendingPaths);
+      for (let i = 0; i < safePaths.length; i += 100) {
+        const { error: rmErr } = await adminClient.storage
+          .from("pending-docs")
+          .remove(safePaths.slice(i, i + 100));
+        if (rmErr) {
+          console.error("[executeCascadeCleanup:pendingDocs]", rmErr);
+        }
       }
+      removedCount += safePaths.length;
+    } catch (err) {
+      console.error("[executeCascadeCleanup:pendingDocs]", err);
     }
-    removedCount += safePaths.length;
   }
 
   return removedCount;
@@ -680,7 +694,21 @@ export async function saveContentAction(input: {
       let liveId = input.targetId ?? null;
       let wasUpdated = false;
       let createdNewLiveRow = false;
+      let prevLiveRow: Record<string, unknown> | null = null;
       if (liveId) {
+        const { data: existingRow, error: existingErr } = await supabase
+          .from(input.entityType)
+          .select("*")
+          .eq("id", liveId)
+          .maybeSingle();
+        if (existingErr) {
+          console.error("[saveContentAction:selectBeforeUpdate]", existingErr);
+          return { ok: false, message: "Could not load existing item. Please try again." };
+        }
+        if (existingRow) {
+          prevLiveRow = existingRow as Record<string, unknown>;
+        }
+
         const { data: updated, error } = await supabase
           .from(input.entityType)
           .update({
@@ -699,6 +727,7 @@ export async function saveContentAction(input: {
           wasUpdated = true;
         } else {
           // Original live item was deleted while this draft existed; publish as a new live row.
+          prevLiveRow = null;
           liveId = null;
         }
       }
@@ -721,6 +750,37 @@ export async function saveContentAction(input: {
         createdNewLiveRow = true;
       }
 
+      const insertedDirectDocIds: string[] = [];
+      const rollbackLiveWrite = async () => {
+        if (insertedDirectDocIds.length > 0) {
+          const { error: docRbErr } = await supabase
+            .from("documents")
+            .delete()
+            .in("id", insertedDirectDocIds);
+          if (docRbErr) {
+            console.error("[saveContentAction:rollbackDirectDocs]", docRbErr);
+          }
+        }
+        if (!liveId) return;
+        if (createdNewLiveRow) {
+          const { error: rbErr } = await supabase.from(input.entityType).delete().eq("id", liveId);
+          if (rbErr) {
+            console.error("[saveContentAction:rollbackLiveRow]", rbErr);
+          }
+        } else if (wasUpdated && prevLiveRow) {
+          const restorePayload = { ...prevLiveRow };
+          delete restorePayload.id;
+          delete restorePayload.created_at;
+          const { error: rbErr } = await supabase
+            .from(input.entityType)
+            .update(restorePayload)
+            .eq("id", liveId);
+          if (rbErr) {
+            console.error("[saveContentAction:rollbackLiveUpdate]", rbErr);
+          }
+        }
+      };
+
       let promotedStagingPaths: string[] = [];
       if (validFiles.length > 0 && liveId) {
         if (isServiceRoleConfigured()) {
@@ -734,42 +794,51 @@ export async function saveContentAction(input: {
               true
             );
           } catch (promoteErr) {
-            if (createdNewLiveRow) {
-              const { error: rbErr } = await supabase.from(input.entityType).delete().eq("id", liveId);
-              if (rbErr) {
-                console.error("[saveContentAction:rollbackLiveRow]", rbErr);
-              }
-            }
+            await rollbackLiveWrite();
             throw promoteErr;
           }
         } else {
           // Direct public-docs upload fallback when already in public-docs
           for (const file of validFiles) {
             if (file.bucket === "public-docs") {
-              const { error: docErr } = await supabase.from("documents").insert({
-                entity_type: input.entityType,
-                entity_id: liveId,
-                bucket: "public-docs",
-                storage_path: file.storage_path,
-                file_name: file.file_name,
-                mime_type: file.mime_type,
-                size_bytes: file.size_bytes,
-                uploaded_by: admin.userId,
-              });
-              if (docErr) {
+              const { data: docRow, error: docErr } = await supabase
+                .from("documents")
+                .insert({
+                  entity_type: input.entityType,
+                  entity_id: liveId,
+                  bucket: "public-docs",
+                  storage_path: file.storage_path,
+                  file_name: file.file_name,
+                  mime_type: file.mime_type,
+                  size_bytes: file.size_bytes,
+                  uploaded_by: admin.userId,
+                })
+                .select("id")
+                .single();
+              if (docErr || !docRow) {
                 console.error("[saveContentAction:docInsert]", docErr);
-                return { ok: false, message: `Saved item, but failed to attach "${file.file_name}".` };
+                await rollbackLiveWrite();
+                return {
+                  ok: false,
+                  message: `Could not attach "${file.file_name}". Changes were rolled back.`,
+                };
               }
+              insertedDirectDocIds.push(docRow.id);
             }
           }
         }
       }
 
       if (removedIds.length > 0 && liveId && isServiceRoleConfigured()) {
-        await removeLiveDocuments(removedIds, {
-          entityType: input.entityType,
-          entityId: liveId,
-        });
+        try {
+          await removeLiveDocuments(removedIds, {
+            entityType: input.entityType,
+            entityId: liveId,
+          });
+        } catch (removeErr) {
+          await rollbackLiveWrite();
+          throw removeErr;
+        }
       }
 
       let draftFinalizeFailed = false;
@@ -1201,7 +1270,7 @@ export async function approvePendingEditAction(
 
       return {
         ...parsed,
-        branch_id: editBranchIds && editBranchIds.length > 0 ? editBranchIds[0] : null,
+        branch_id: editBranchIds && editBranchIds.length === 1 ? editBranchIds[0] : null,
         branch_ids: editBranchIds,
       };
     };
@@ -1310,6 +1379,10 @@ export async function approvePendingEditAction(
     }
 
     let promotedStagingPaths: string[] = [];
+    const removedIds =
+      edit.action !== "delete" && liveId && Array.isArray(edit.removed_document_ids)
+        ? (edit.removed_document_ids as string[])
+        : [];
     if (edit.action !== "delete" && liveId) {
       const files = Array.isArray(edit.pending_files)
         ? (edit.pending_files as PendingFileMeta[])
@@ -1324,13 +1397,6 @@ export async function approvePendingEditAction(
           true,
           promotedDocIds
         );
-      }
-
-      const removedIds = Array.isArray(edit.removed_document_ids)
-        ? (edit.removed_document_ids as string[])
-        : [];
-      if (removedIds.length > 0) {
-        await removeLiveDocuments(removedIds, { entityType, entityId: liveId });
       }
     }
 
@@ -1359,7 +1425,7 @@ export async function approvePendingEditAction(
 
     if (finalErr) {
       console.error("[approvePendingEditAction:finalize]", finalErr);
-      if (edit.action === "create" && createdLiveId) {
+      if (createdLiveId) {
         throw new Error(
           "Could not finalize approval status; rolled back the new live record so you can safely retry."
         );
@@ -1370,6 +1436,15 @@ export async function approvePendingEditAction(
         message:
           "Content was published, but updating the approval queue status failed. Please refresh and verify before retrying.",
       };
+    }
+
+    // Defer live document removals until after finalize succeeds so failed approvals never destroy attachments
+    if (removedIds.length > 0 && liveId) {
+      try {
+        await removeLiveDocuments(removedIds, { entityType, entityId: liveId });
+      } catch (rmDocErr) {
+        console.error("[approvePendingEditAction:removeLiveDocuments]", rmDocErr);
+      }
     }
 
     // Clean up promoted pending-docs sources only after live documents and finalize succeed (H4)
@@ -1404,21 +1479,33 @@ export async function approvePendingEditAction(
   } catch (err: unknown) {
     unstable_rethrow(err);
     // Roll back any newly inserted live row so a retry cannot create duplicates
+    let rollbackFailed = false;
     if (createdLiveId && resolvedEntityType) {
       try {
-        const { data: partialDocs } = await adminClient
+        const { data: partialDocs, error: partialDocsErr } = await adminClient
           .from("documents")
           .select("id")
           .eq("entity_type", resolvedEntityType)
           .eq("entity_id", createdLiveId);
-        if (partialDocs && partialDocs.length > 0) {
+        if (partialDocsErr) {
+          rollbackFailed = true;
+          console.error("[approvePendingEditAction:rollbackDocsSelect]", partialDocsErr);
+        } else if (partialDocs && partialDocs.length > 0) {
           await removeLiveDocuments(
             partialDocs.map((d) => d.id),
             { entityType: resolvedEntityType, entityId: createdLiveId }
           );
         }
-        await adminClient.from(resolvedEntityType).delete().eq("id", createdLiveId);
+        const { error: delLiveErr } = await adminClient
+          .from(resolvedEntityType)
+          .delete()
+          .eq("id", createdLiveId);
+        if (delLiveErr) {
+          rollbackFailed = true;
+          console.error("[approvePendingEditAction:rollbackDeleteLive]", delLiveErr);
+        }
       } catch (rollbackErr) {
+        rollbackFailed = true;
         console.error("[approvePendingEditAction:rollback]", rollbackErr);
       }
     } else if (updatedLiveRollback && resolvedEntityType) {
@@ -1434,11 +1521,21 @@ export async function approvePendingEditAction(
           .update(updatedLiveRollback.fields)
           .eq("id", updatedLiveRollback.id);
         if (restoreErr) {
+          rollbackFailed = true;
           console.error("[approvePendingEditAction:rollbackUpdate]", restoreErr);
         }
       } catch (rollbackErr) {
+        rollbackFailed = true;
         console.error("[approvePendingEditAction:rollbackUpdate]", rollbackErr);
       }
+    }
+    if (rollbackFailed) {
+      console.error("[approvePendingEditAction]", err);
+      const baseMsg = err instanceof Error ? err.message : "Approval failed.";
+      return {
+        ok: false,
+        message: `${baseMsg} Automatic rollback could not be fully verified — keeping this item locked so retrying cannot create duplicates. Please inspect the live list before retrying.`,
+      };
     }
     // Release claim back to pending on failure
     const { error: resetErr } = await adminClient
@@ -1571,15 +1668,22 @@ export async function deleteDraftAction(
   };
 }
 
+const clearReviewedModeSchema = z.enum(["approved", "rejected", "all_reviewed"]);
+
 export async function clearReviewedSubmissionsAction(
   mode: "approved" | "rejected" | "all_reviewed" = "approved"
 ): Promise<{ ok: boolean; message: string }> {
   const admin = await requireAdmin();
+  const parsedMode = clearReviewedModeSchema.safeParse(mode);
+  if (!parsedMode.success) {
+    return { ok: false, message: "Invalid clear mode." };
+  }
+  const safeMode = parsedMode.data;
   const supabase = await createServerSupabaseClient();
   const statuses =
-    mode === "approved"
+    safeMode === "approved"
       ? ["approved"]
-      : mode === "rejected"
+      : safeMode === "rejected"
         ? ["rejected"]
         : ["approved", "rejected"];
 
@@ -3663,9 +3767,9 @@ export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> 
   const staleObjects: StorageObjectSummary[] = [];
   const graceCutoffMs = Date.now() - 15 * 60 * 1000;
   const isWithinGraceWindow = (createdAt: string | null) => {
-    if (!createdAt) return false;
+    if (!createdAt) return true;
     const ts = Date.parse(createdAt);
-    return !Number.isNaN(ts) && ts > graceCutoffMs;
+    return Number.isNaN(ts) || ts > graceCutoffMs;
   };
 
   for (const obj of pendingFiles) {
@@ -3714,17 +3818,29 @@ export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> 
   };
 }
 
+const hasControlChars = (value: string) => {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+};
+
 const cleanupTargetsSchema = z
   .array(
     z.object({
       bucket: z.enum(["pending-docs", "public-docs"]),
       path: z
         .string()
-        .trim()
         .min(1, "Invalid storage path.")
         .max(512, "Storage path is too long.")
         .refine(
-          (p) => !p.includes("..") && !p.startsWith("/") && !p.includes("\\") && !p.includes("\0"),
+          (p) =>
+            p.trim().length > 0 &&
+            !p.includes("..") &&
+            !p.startsWith("/") &&
+            !p.includes("\\") &&
+            !hasControlChars(p),
           "Invalid storage path."
         ),
     })
@@ -3782,9 +3898,9 @@ export async function cleanupOrphanStorageAction(
   const publicCreatedByPath = new Map(publicObjects.map((o) => [o.path, o.created_at]));
   const graceCutoffMs = Date.now() - 15 * 60 * 1000;
   const isWithinGraceWindow = (createdAt: string | null | undefined) => {
-    if (!createdAt) return false;
+    if (!createdAt) return true;
     const ts = Date.parse(createdAt);
-    return !Number.isNaN(ts) && ts > graceCutoffMs;
+    return Number.isNaN(ts) || ts > graceCutoffMs;
   };
 
   const byBucket = new Map<"pending-docs" | "public-docs", string[]>();
@@ -3806,6 +3922,8 @@ export async function cleanupOrphanStorageAction(
   }
 
   let removedCount = 0;
+  let storageBatchErrors = 0;
+  const removedKeys = new Set<string>();
   for (const [bucket, paths] of byBucket.entries()) {
     const uniquePaths = Array.from(new Set(paths));
     for (let i = 0; i < uniquePaths.length; i += 100) {
@@ -3813,21 +3931,21 @@ export async function cleanupOrphanStorageAction(
       const { data, error } = await adminClient.storage.from(bucket).remove(chunk);
       if (error) {
         console.error("[cleanupOrphanStorageAction:remove]", error);
-        return { ok: false, message: "Could not remove some stale files.", removedCount };
+        storageBatchErrors += 1;
+        continue;
       }
       removedCount += data?.length ?? chunk.length;
+      for (const p of chunk) {
+        removedKeys.add(`${bucket}:${p}`);
+      }
     }
   }
 
-  // Remove dangling documents rows only for the targeted bucket/paths being cleaned
-  if (sets.orphanedDocs.length > 0) {
-    const targetedKeys = new Set(
-      Array.from(byBucket.entries()).flatMap(([bucket, paths]) =>
-        paths.map((p) => `${bucket}:${p}`)
-      )
-    );
+  // Remove dangling documents rows for the storage objects that were actually removed
+  let orphanDocErrors = 0;
+  if (sets.orphanedDocs.length > 0 && removedKeys.size > 0) {
     const orphanIds = sets.orphanedDocs
-      .filter((d) => targetedKeys.has(`${d.bucket}:${d.storage_path}`))
+      .filter((d) => removedKeys.has(`${d.bucket}:${d.storage_path}`))
       .map((d) => d.id);
     for (let i = 0; i < orphanIds.length; i += 200) {
       const { error: delOrphanErr } = await adminClient
@@ -3836,24 +3954,35 @@ export async function cleanupOrphanStorageAction(
         .in("id", orphanIds.slice(i, i + 200));
       if (delOrphanErr) {
         console.error("[cleanupOrphanStorageAction:deleteOrphanDocs]", delOrphanErr);
-        return {
-          ok: false,
-          message: `Removed ${removedCount} file(s), but failed to remove some orphaned document records.`,
-          removedCount,
-        };
+        orphanDocErrors += 1;
       }
     }
   }
 
-  await writeAuditLog({
-    actor_id: admin.userId,
-    actor_email: admin.email,
-    action: "storage_cleanup",
-    entity_type: "storage",
-    metadata: { removed_count: removedCount },
-  });
+  if (removedCount > 0 || storageBatchErrors === 0) {
+    await writeAuditLog({
+      actor_id: admin.userId,
+      actor_email: admin.email,
+      action: "storage_cleanup",
+      entity_type: "storage",
+      metadata: {
+        removed_count: removedCount,
+        storage_batch_errors: storageBatchErrors,
+        orphan_doc_errors: orphanDocErrors,
+      },
+    });
+  }
 
   revalidatePath("/admin/storage");
+
+  if (storageBatchErrors > 0 || orphanDocErrors > 0) {
+    return {
+      ok: false,
+      message: `Removed ${removedCount} file(s), but encountered errors cleaning some stale files or orphaned document records.`,
+      removedCount,
+    };
+  }
+
   return {
     ok: true,
     message: `Removed ${removedCount} stale file(s) from Supabase Storage.`,

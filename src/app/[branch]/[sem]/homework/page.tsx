@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import { HomeworkView } from "@/components/student/homework-view";
 import { getDailyUpdates, getStudentContext } from "@/lib/queries/student";
 import { buildStudentSectionMetadata } from "@/lib/seo";
-import { buildStudentHref } from "@/lib/utils";
 
 export const revalidate = 300;
 
@@ -44,7 +43,6 @@ export default async function HomeworkPage({
       <HomeworkView
         updates={updates}
         subjects={ctx.subjects}
-        basePath={buildStudentHref(ctx.branch.code, ctx.semester.number)}
         renderedAt={renderedAt}
       />
     </div>

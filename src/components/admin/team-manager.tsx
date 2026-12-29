@@ -59,7 +59,7 @@ function FeedbackBanner({ feedback }: { feedback: FeedbackState | null }) {
   if (!feedback) return null;
   return (
     <div
-      role="status"
+      role={feedback.tone === "danger" ? "alert" : "status"}
       className="rounded-lg border px-3.5 py-2 text-xs font-medium"
       style={{
         backgroundColor:
@@ -104,14 +104,17 @@ export function TeamManager({
   const [tempPassword, setTempPassword] = useState("");
   const [hasAllAccess, setHasAllAccess] = useState(false);
 
-  // Per-action independent loading states
+  // Per-action independent loading states + synchronous ref locks
   const [creatingSubAdmin, setCreatingSubAdmin] = useState(false);
   const [assigningScope, setAssigningScope] = useState(false);
-  const [busyUserAction, setBusyUserAction] = useState<{
-    userId: string;
-    action: UserActionKind;
-  } | null>(null);
-  const [busyScopeId, setBusyScopeId] = useState<string | null>(null);
+  const [busyUserActions, setBusyUserActions] = useState<Record<string, UserActionKind>>({});
+  const [busyScopeIds, setBusyScopeIds] = useState<Record<string, boolean>>({});
+  const creatingSubAdminRef = useRef(false);
+  const assigningScopeRef = useRef(false);
+  const busyUserIdsRef = useRef<Set<string>>(new Set());
+  const busyScopeIdsRef = useRef<Set<string>>(new Set());
+  const changingMainPasswordRef = useRef(false);
+  const resettingSubPasswordRef = useRef(false);
 
   // Main Admin Change Password state
   const [currentPassword, setCurrentPassword] = useState("");
@@ -205,6 +208,7 @@ export function TeamManager({
     setScopeSem("");
     setScopeSubject("");
     setPerms(DEFAULT_PERMS);
+    setReplaceExisting(false);
   };
 
   const startEditScope = (sc: AdminScope) => {
@@ -247,6 +251,8 @@ export function TeamManager({
 
   const handleCreateSubAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingSubAdminRef.current) return;
+    creatingSubAdminRef.current = true;
     setCreatingSubAdmin(true);
     setCreateFeedback(null);
     try {
@@ -271,6 +277,7 @@ export function TeamManager({
       setCreateFeedback(fb);
       showToast(fb);
     } finally {
+      creatingSubAdminRef.current = false;
       setCreatingSubAdmin(false);
     }
   };
@@ -312,6 +319,8 @@ export function TeamManager({
       return;
     }
 
+    if (assigningScopeRef.current) return;
+    assigningScopeRef.current = true;
     setAssigningScope(true);
     setScopeFeedback(null);
     try {
@@ -353,6 +362,7 @@ export function TeamManager({
       setScopeFeedback(fb);
       showToast(fb);
     } finally {
+      assigningScopeRef.current = false;
       setAssigningScope(false);
     }
   };
@@ -362,7 +372,9 @@ export function TeamManager({
     action: "flags" | "status",
     nextFlags: { hasAllAccess: boolean; isActive: boolean }
   ) => {
-    setBusyUserAction({ userId: person.user_id, action });
+    if (busyUserIdsRef.current.has(person.user_id)) return;
+    busyUserIdsRef.current.add(person.user_id);
+    setBusyUserActions((prev) => ({ ...prev, [person.user_id]: action }));
     setUserFeedback((prev) => ({ ...prev, [person.user_id]: null }));
     try {
       const res = await updateSubAdminFlagsAction({
@@ -379,11 +391,17 @@ export function TeamManager({
       setUserFeedback((prev) => ({ ...prev, [person.user_id]: fb }));
       showToast(fb);
     } finally {
-      setBusyUserAction(null);
+      busyUserIdsRef.current.delete(person.user_id);
+      setBusyUserActions((prev) => {
+        const next = { ...prev };
+        delete next[person.user_id];
+        return next;
+      });
     }
   };
 
   const handleDeleteSubAdmin = async (person: AdminProfile) => {
+    if (busyUserIdsRef.current.has(person.user_id)) return;
     if (
       !window.confirm(
         `Permanently remove sub-admin "${person.full_name}" (${person.email})? They will lose access immediately. Already-published live posts remain intact.`
@@ -391,7 +409,8 @@ export function TeamManager({
     ) {
       return;
     }
-    setBusyUserAction({ userId: person.user_id, action: "delete" });
+    busyUserIdsRef.current.add(person.user_id);
+    setBusyUserActions((prev) => ({ ...prev, [person.user_id]: "delete" }));
     setUserFeedback((prev) => ({ ...prev, [person.user_id]: null }));
     try {
       const res = await deleteSubAdminAction({
@@ -413,11 +432,17 @@ export function TeamManager({
       setUserFeedback((prev) => ({ ...prev, [person.user_id]: fb }));
       showToast(fb);
     } finally {
-      setBusyUserAction(null);
+      busyUserIdsRef.current.delete(person.user_id);
+      setBusyUserActions((prev) => {
+        const next = { ...prev };
+        delete next[person.user_id];
+        return next;
+      });
     }
   };
 
   const handleRemoveScope = async (person: AdminProfile, sc: AdminScope) => {
+    if (busyScopeIdsRef.current.has(sc.id)) return;
     const branchLabel = sc.branch?.short_label ?? "Any / All Branches";
     const semLabel = sc.semester?.label ?? "Any Semester";
     const subjLabel = sc.subject?.short_name ?? "Any Subject";
@@ -430,7 +455,8 @@ export function TeamManager({
       return;
     }
 
-    setBusyScopeId(sc.id);
+    busyScopeIdsRef.current.add(sc.id);
+    setBusyScopeIds((prev) => ({ ...prev, [sc.id]: true }));
     setUserFeedback((prev) => ({ ...prev, [person.user_id]: null }));
     try {
       const res = await removeAdminScopeAction(sc.id);
@@ -448,7 +474,12 @@ export function TeamManager({
       setUserFeedback((prev) => ({ ...prev, [person.user_id]: fb }));
       showToast(fb);
     } finally {
-      setBusyScopeId(null);
+      busyScopeIdsRef.current.delete(sc.id);
+      setBusyScopeIds((prev) => {
+        const next = { ...prev };
+        delete next[sc.id];
+        return next;
+      });
     }
   };
 
@@ -572,7 +603,7 @@ export function TeamManager({
                 <select
                   id="sc-user"
                   required
-                  disabled={Boolean(editingScope)}
+                  disabled={Boolean(editingScope) || assigningScope}
                   value={scopeUser}
                   onChange={(e) => {
                     setScopeUser(e.target.value);
@@ -847,13 +878,11 @@ export function TeamManager({
         <h2 className="text-base font-semibold">Admin Team ({profiles.length})</h2>
         {profiles.map((person) => {
           const personScopes = scopes.filter((s) => s.user_id === person.user_id);
-          const isFlagsBusy =
-            busyUserAction?.userId === person.user_id && busyUserAction.action === "flags";
-          const isStatusBusy =
-            busyUserAction?.userId === person.user_id && busyUserAction.action === "status";
-          const isDeleteBusy =
-            busyUserAction?.userId === person.user_id && busyUserAction.action === "delete";
-          const isAnyUserBusy = busyUserAction?.userId === person.user_id;
+          const userAction = busyUserActions[person.user_id];
+          const isFlagsBusy = userAction === "flags";
+          const isStatusBusy = userAction === "status";
+          const isDeleteBusy = userAction === "delete";
+          const isAnyUserBusy = Boolean(userAction);
           const cardFeedback = userFeedback[person.user_id] ?? null;
 
           return (
@@ -966,7 +995,7 @@ export function TeamManager({
                       <ul className="space-y-1.5">
                         {personScopes.map((sc) => {
                           const isEditingThis = editingScope?.id === sc.id;
-                          const isDeletingThis = busyScopeId === sc.id;
+                          const isDeletingThis = Boolean(busyScopeIds[sc.id]);
                           return (
                             <li
                               key={sc.id}
@@ -1008,7 +1037,7 @@ export function TeamManager({
                               <div className="flex items-center gap-1">
                                 <button
                                   type="button"
-                                  disabled={isDeletingThis || assigningScope}
+                                  disabled={isDeletingThis || assigningScope || isAnyUserBusy}
                                   onClick={() => startEditScope(sc)}
                                   aria-label="Edit scope"
                                   title="Edit scope rule"
@@ -1019,7 +1048,7 @@ export function TeamManager({
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={isDeletingThis}
+                                  disabled={isDeletingThis || isAnyUserBusy}
                                   onClick={() => handleRemoveScope(person, sc)}
                                   aria-label="Remove scope"
                                   title="Remove scope rule"
@@ -1064,6 +1093,7 @@ export function TeamManager({
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            if (changingMainPasswordRef.current) return;
             setMainPasswordFeedback(null);
             if (newMainPassword.length < 8) {
               setMainPasswordFeedback({
@@ -1079,6 +1109,7 @@ export function TeamManager({
               });
               return;
             }
+            changingMainPasswordRef.current = true;
             setChangingMainPassword(true);
             try {
               const res = await changeMainAdminPasswordAction({
@@ -1104,6 +1135,7 @@ export function TeamManager({
               setMainPasswordFeedback(fb);
               showToast(fb);
             } finally {
+              changingMainPasswordRef.current = false;
               setChangingMainPassword(false);
             }
           }}
@@ -1191,8 +1223,9 @@ export function TeamManager({
       {/* Reset Sub-Admin Password Modal (Main Admin only) */}
       <ModalDialog
         open={Boolean(resetTarget)}
+        preventClose={resettingSubPassword}
         onClose={() => {
-          if (resettingSubPassword) return;
+          if (resettingSubPassword || resettingSubPasswordRef.current) return;
           setResetTarget(null);
           setResetPasswordValue("");
           setResetModalFeedback(null);
@@ -1205,6 +1238,7 @@ export function TeamManager({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              if (resettingSubPasswordRef.current) return;
               setResetModalFeedback(null);
               if (resetPasswordValue.length < 8) {
                 setResetModalFeedback({
@@ -1213,6 +1247,7 @@ export function TeamManager({
                 });
                 return;
               }
+              resettingSubPasswordRef.current = true;
               setResettingSubPassword(true);
               try {
                 const res = await resetSubAdminPasswordAction({
@@ -1237,6 +1272,7 @@ export function TeamManager({
                   text: "Could not reset password. Please try again.",
                 });
               } finally {
+                resettingSubPasswordRef.current = false;
                 setResettingSubPassword(false);
               }
             }}
@@ -1314,8 +1350,8 @@ export function TeamManager({
       {/* Dismissible bottom-right status toast */}
       {toast && (
         <div
-          role="status"
-          aria-live="polite"
+          role={toast.tone === "danger" ? "alert" : "status"}
+          aria-live={toast.tone === "danger" ? "assertive" : "polite"}
           data-fixed-overlay="true"
           className="fixed right-4 bottom-4 z-50 flex max-w-sm items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg"
           style={{

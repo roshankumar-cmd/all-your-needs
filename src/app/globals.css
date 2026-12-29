@@ -531,6 +531,12 @@ dialog[open]:not(.nav-drawer):where(:not([data-closing])) {
   scrollbar-width: none;
 }
 
+@property --drawer-backdrop {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
 @supports (animation-timeline: scroll()) {
   .nav-drawer {
     timeline-scope: --drawer-fade;
@@ -540,12 +546,6 @@ dialog[open]:not(.nav-drawer):where(:not([data-closing])) {
 
   .nav-drawer-scroller {
     scroll-timeline: --drawer-fade x;
-  }
-
-  @property --drawer-backdrop {
-    syntax: "<number>";
-    inherits: true;
-    initial-value: 0;
   }
 
   @keyframes fade-drawer-backdrop {

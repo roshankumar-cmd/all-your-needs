@@ -180,21 +180,41 @@ export async function getAllTeamMembers(): Promise<TeamMember[]> {
   return ((data ?? []) as TeamMember[]).map((m) => resolveTeamPhotoUrl(m, base));
 }
 
-export async function getContactMessages(): Promise<ContactMessage[]> {
-  if (!isSupabaseConfigured()) return [];
+export interface ContactMessagesResult {
+  messages: ContactMessage[];
+  totalCount: number;
+  unreadCount: number;
+}
+
+export async function getContactMessages(): Promise<ContactMessagesResult> {
+  if (!isSupabaseConfigured()) {
+    return { messages: [], totalCount: 0, unreadCount: 0 };
+  }
 
   const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase
-    .from("contact_messages")
-    .select("*")
-    .order("is_read", { ascending: true })
-    .order("created_at", { ascending: false })
-    .limit(200);
+  const [listRes, unreadRes] = await Promise.all([
+    supabase
+      .from("contact_messages")
+      .select("*", { count: "exact" })
+      .order("is_read", { ascending: true })
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(200),
+    supabase
+      .from("contact_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("is_read", false),
+  ]);
 
-  if (error) {
-    console.error("[getContactMessages]", error);
+  if (listRes.error || unreadRes.error) {
+    console.error("[getContactMessages]", listRes.error ?? unreadRes.error);
     throw new Error("Failed to load contact messages.");
   }
 
-  return (data ?? []) as ContactMessage[];
+  const messages = (listRes.data ?? []) as ContactMessage[];
+  return {
+    messages,
+    totalCount: listRes.count ?? messages.length,
+    unreadCount: unreadRes.count ?? messages.filter((m) => !m.is_read).length,
+  };
 }

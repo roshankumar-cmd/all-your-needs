@@ -100,7 +100,10 @@ export async function updateSession(request: NextRequest) {
     return supabaseResponse;
   }
 
-  let pendingCookies: { name: string; value: string; options: CookieOptions }[] = [];
+  const pendingCookies = new Map<
+    string,
+    { name: string; value: string; options: CookieOptions }
+  >();
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -111,10 +114,10 @@ export async function updateSession(request: NextRequest) {
           return request.cookies.getAll();
         },
         setAll(cookiesToSet: { name: string; value: string; options: CookieOptions }[]) {
-          pendingCookies = cookiesToSet;
-          cookiesToSet.forEach(({ name, value }) =>
-            request.cookies.set(name, value)
-          );
+          cookiesToSet.forEach((cookie) => {
+            pendingCookies.set(cookie.name, cookie);
+            request.cookies.set(cookie.name, cookie.value);
+          });
           const cookieHeader = request.cookies.toString();
           if (cookieHeader) {
             requestHeaders.set("cookie", cookieHeader);
@@ -124,7 +127,7 @@ export async function updateSession(request: NextRequest) {
           supabaseResponse = NextResponse.next({
             request: { headers: requestHeaders },
           });
-          cookiesToSet.forEach(({ name, value, options }) =>
+          pendingCookies.forEach(({ name, value, options }) =>
             supabaseResponse.cookies.set(name, value, options)
           );
         },

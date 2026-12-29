@@ -120,6 +120,7 @@ export function DraftEditModal({
       Array.isArray(edit.removed_document_ids) ? edit.removed_document_ids : []
     );
     setSummaryNote(edit.summary_note ?? "");
+    setUploadingFiles(false);
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [edit]);
@@ -229,7 +230,11 @@ export function DraftEditModal({
   return (
     <ModalDialog
       open={Boolean(edit)}
-      onClose={onClose}
+      preventClose={saving || uploadingFiles}
+      onClose={() => {
+        if (saving || uploadingFiles) return;
+        onClose();
+      }}
       title={`Edit ${edit.status === "rejected" ? "Rejected Submission" : "Draft"} — ${ENTITY_LABELS[entityType]}`}
       description={
         edit.status === "rejected" && edit.review_note
@@ -1233,6 +1238,7 @@ export function DraftEditModal({
               </div>
             )}
             <PdfUploader
+              key={edit.id}
               userId={userId}
               bucket="pending-docs"
               uploadedFiles={uploadedFiles}
@@ -1259,7 +1265,15 @@ export function DraftEditModal({
           className="flex flex-wrap items-center justify-end gap-2 border-t pt-4"
           style={{ borderColor: "var(--border)" }}
         >
-          <button type="button" onClick={onClose} className="btn-secondary">
+          <button
+            type="button"
+            disabled={saving || uploadingFiles}
+            onClick={() => {
+              if (saving || uploadingFiles) return;
+              onClose();
+            }}
+            className="btn-secondary"
+          >
             Cancel
           </button>
           <button

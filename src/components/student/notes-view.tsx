@@ -9,6 +9,7 @@ import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep
 import { isImageMimeType } from "@/lib/constants";
 import { useIstClock } from "@/lib/use-ist-clock";
 import { buildDownloadUrl, formatDayHeading, formatFileSize, formatShortDate } from "@/lib/utils";
+import { isSafeHttpUrl } from "@/lib/validators/content";
 import type { ChapterNoteStatus, ClassNote, Subject } from "@/types/database";
 
 export function NotesView({
@@ -144,7 +145,7 @@ export function NotesView({
             type="button"
             role="tab"
             aria-selected={activeTab === "daily"}
-            aria-controls="notes-panel-daily"
+            aria-controls={activeTab === "daily" ? "notes-panel-daily" : undefined}
             tabIndex={activeTab === "daily" ? 0 : -1}
             onClick={() => setActiveTab("daily")}
             onKeyDown={(e) => {
@@ -181,7 +182,7 @@ export function NotesView({
             type="button"
             role="tab"
             aria-selected={activeTab === "chapters"}
-            aria-controls="notes-panel-chapters"
+            aria-controls={activeTab === "chapters" ? "notes-panel-chapters" : undefined}
             tabIndex={activeTab === "chapters" ? 0 : -1}
             onClick={() => setActiveTab("chapters")}
             onKeyDown={(e) => {
@@ -426,7 +427,9 @@ export function NotesView({
           {filteredChapters.map((note) => {
             const isCompleted = note.chapter_status === "completed";
             const primaryPdf = (note.documents ?? []).find(
-              (d) => !isImageMimeType(d.mime_type) && d.public_url
+              (d) =>
+                !isImageMimeType(d.mime_type) &&
+                Boolean(d.public_url && isSafeHttpUrl(d.public_url))
             );
 
             return (

@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import { OpportunitiesView } from "@/components/student/opportunities-view";
 import { getOpportunities, getStudentContext } from "@/lib/queries/student";
 import { buildStudentSectionMetadata } from "@/lib/seo";
-import { buildStudentHref } from "@/lib/utils";
 
 export const revalidate = 300;
 
@@ -45,7 +44,6 @@ export default async function OpportunitiesPage({
       </div>
       <OpportunitiesView
         opportunities={opportunities}
-        basePath={buildStudentHref(ctx.branch.code, ctx.semester.number)}
         renderedAt={renderedAt}
       />
     </div>

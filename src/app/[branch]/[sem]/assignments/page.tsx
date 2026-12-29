@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import { AssignmentsView } from "@/components/student/assignments-view";
 import { getAssignments, getStudentContext } from "@/lib/queries/student";
 import { buildStudentSectionMetadata } from "@/lib/seo";
-import { buildStudentHref } from "@/lib/utils";
 
 export const revalidate = 300;
 
@@ -44,7 +43,6 @@ export default async function AssignmentsPage({
       <AssignmentsView
         assignments={assignments}
         subjects={ctx.subjects}
-        basePath={buildStudentHref(ctx.branch.code, ctx.semester.number)}
         renderedAt={renderedAt}
       />
     </div>

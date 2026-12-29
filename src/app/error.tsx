@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { AlertCircle, Home, RefreshCw } from "lucide-react";
 
-export default function GlobalError({
+export default function RouteError({
   error,
   reset,
 }: {
@@ -12,7 +12,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error("[GlobalError]", error);
+    console.error("[RouteError]", error);
   }, [error]);
 
   return (

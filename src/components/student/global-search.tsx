@@ -141,11 +141,7 @@ export function GlobalSearchModal({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Escape" && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                e.stopPropagation();
-                onClose();
-              } else if (e.key === "ArrowDown" && results.length > 0) {
+              if (e.key === "ArrowDown" && results.length > 0) {
                 e.preventDefault();
                 setActiveIndex((idx) => (idx + 1) % results.length);
               } else if (e.key === "ArrowUp" && results.length > 0) {

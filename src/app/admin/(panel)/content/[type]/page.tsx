@@ -44,7 +44,10 @@ export default async function AdminContentPage({
     entityType === "class_notes" && resolvedSearch.tab === "chapters" ? "chapters" : "daily";
 
   const rawPage = Number(resolvedSearch.page ?? "1");
-  const currentPage = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+  const currentPage =
+    Number.isFinite(rawPage) && rawPage >= 1
+      ? Math.min(Math.floor(rawPage), Number.MAX_SAFE_INTEGER)
+      : 1;
   const rangeFrom = (currentPage - 1) * PAGE_SIZE;
   const rangeTo = rangeFrom + PAGE_SIZE - 1;
 
@@ -89,16 +92,7 @@ export default async function AdminContentPage({
     items = res.data;
     totalCount = res.count ?? res.data?.length ?? 0;
   } else if (entityType === "class_notes") {
-    const [res, dailyCountRes, chapterCountRes] = await Promise.all([
-      supabase
-        .from("class_notes")
-        .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)", {
-          count: "exact",
-        })
-        .eq("is_chapter_complete", notesTab === "chapters")
-        .order("sort_order", { ascending: true, nullsFirst: true })
-        .order("created_at", { ascending: false })
-        .range(rangeFrom, rangeTo),
+    const [dailyCountRes, chapterCountRes] = await Promise.all([
       supabase
         .from("class_notes")
         .select("id", { count: "exact", head: true })
@@ -108,17 +102,51 @@ export default async function AdminContentPage({
         .select("id", { count: "exact", head: true })
         .eq("is_chapter_complete", true),
     ]);
-    if (res.error || dailyCountRes.error || chapterCountRes.error) {
-      console.error("[AdminContentPage:class_notes]", res.error ?? dailyCountRes.error ?? chapterCountRes.error);
+    if (dailyCountRes.error || chapterCountRes.error) {
+      console.error("[AdminContentPage:class_notes:count]", dailyCountRes.error ?? chapterCountRes.error);
       throw new Error("Failed to load class notes.");
     }
-    items = res.data;
-    totalCount = res.count ?? res.data?.length ?? 0;
     classNoteTabCounts = {
       daily: dailyCountRes.count ?? 0,
       chapters: chapterCountRes.count ?? 0,
     };
+    totalCount = notesTab === "chapters" ? classNoteTabCounts.chapters : classNoteTabCounts.daily;
+    const preTotalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+    if (currentPage > preTotalPages) {
+      redirect(`/admin/content/${entityType}?page=${preTotalPages}&tab=${notesTab}`);
+    }
+    const res = await supabase
+      .from("class_notes")
+      .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)", {
+        count: "exact",
+      })
+      .eq("is_chapter_complete", notesTab === "chapters")
+      .order("sort_order", { ascending: true, nullsFirst: true })
+      .order("created_at", { ascending: false })
+      .range(rangeFrom, rangeTo);
+    if (res.error) {
+      if (res.error.code === "PGRST103") {
+        const safeTotalPages = Math.max(1, Math.ceil((res.count ?? totalCount) / PAGE_SIZE));
+        redirect(`/admin/content/${entityType}?page=${safeTotalPages}&tab=${notesTab}`);
+      }
+      console.error("[AdminContentPage:class_notes]", res.error);
+      throw new Error("Failed to load class notes.");
+    }
+    items = res.data;
+    totalCount = res.count ?? res.data?.length ?? totalCount;
   } else {
+    const countRes = await supabase
+      .from(entityType)
+      .select("id", { count: "exact", head: true });
+    if (countRes.error) {
+      console.error(`[AdminContentPage:${entityType}:count]`, countRes.error);
+      throw new Error(`Failed to load ${entityType.replace("_", " ")}.`);
+    }
+    totalCount = countRes.count ?? 0;
+    const preTotalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+    if (currentPage > preTotalPages) {
+      redirect(`/admin/content/${entityType}?page=${preTotalPages}`);
+    }
     const res = await supabase
       .from(entityType)
       .select(
@@ -131,11 +159,15 @@ export default async function AdminContentPage({
       .order("created_at", { ascending: false })
       .range(rangeFrom, rangeTo);
     if (res.error) {
+      if (res.error.code === "PGRST103") {
+        const safeTotalPages = Math.max(1, Math.ceil((res.count ?? totalCount) / PAGE_SIZE));
+        redirect(`/admin/content/${entityType}?page=${safeTotalPages}`);
+      }
       console.error(`[AdminContentPage:${entityType}]`, res.error);
       throw new Error(`Failed to load ${entityType.replace("_", " ")}.`);
     }
     items = res.data;
-    totalCount = res.count ?? res.data?.length ?? 0;
+    totalCount = res.count ?? res.data?.length ?? totalCount;
   }
 
   let hydratedItems = (items ?? []) as any[];
@@ -215,16 +247,28 @@ export default async function AdminContentPage({
 
   let unitSuggestionsBySubject: Record<string, string[]> | undefined;
   let unitTitleByKey: Record<string, string> | undefined;
+  let syllabusSuggestionsTruncated: { shown: number; total: number } | null = null;
 
   if (entityType === "class_notes" || entityType === "daily_updates") {
-    const { data: syllabusRows, error: syllabusError } = await supabase
+    const {
+      data: syllabusRows,
+      count: syllabusTotalCount,
+      error: syllabusError,
+    } = await supabase
       .from("syllabus_topics")
-      .select("subject_id, unit_number, unit_title")
+      .select("subject_id, unit_number, unit_title", { count: "exact" })
       .order("unit_number", { ascending: true })
+      .order("id", { ascending: true })
       .limit(1000);
     if (syllabusError) {
       console.error("[AdminContentPage:unitSuggestions]", syllabusError);
       throw new Error("Failed to load syllabus unit suggestions.");
+    }
+    if ((syllabusTotalCount ?? 0) > (syllabusRows?.length ?? 0)) {
+      syllabusSuggestionsTruncated = {
+        shown: syllabusRows?.length ?? 0,
+        total: syllabusTotalCount ?? 0,
+      };
     }
 
     const suggestionsMap = new Map<string, Map<string, string>>();
@@ -273,6 +317,20 @@ export default async function AdminContentPage({
 
   return (
     <div className="space-y-4">
+      {syllabusSuggestionsTruncated && (
+        <div
+          role="status"
+          className="rounded-lg border px-4 py-2.5 text-xs font-medium"
+          style={{
+            backgroundColor: "var(--status-warn-bg)",
+            borderColor: "color-mix(in srgb, var(--status-warn) 30%, transparent)",
+            color: "var(--status-warn)",
+          }}
+        >
+          Unit name autocomplete is loaded from the first {syllabusSuggestionsTruncated.shown} of{" "}
+          {syllabusSuggestionsTruncated.total} syllabus topics.
+        </div>
+      )}
       <ContentManager
         entityType={entityType}
         role={admin.profile.role}

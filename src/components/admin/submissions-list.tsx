@@ -109,7 +109,7 @@ export function SubmissionsList({
     <div className="space-y-4">
       {feedback && (
         <div
-          role="status"
+          role={feedback.tone === "danger" ? "alert" : "status"}
           className="rounded-lg border px-4 py-2.5 text-sm font-medium"
           style={{
             backgroundColor:

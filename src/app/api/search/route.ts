@@ -9,6 +9,13 @@ function truncate(text: string | null | undefined, max: number): string {
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
+function formatEnumLabel(value: string | null | undefined): string {
+  if (!value) return "";
+  return value
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const branch = searchParams.get("branch")?.trim() ?? "";
@@ -65,7 +72,7 @@ export async function GET(request: Request) {
         category: "Opportunity" as const,
         title: truncate(o.title, 120),
         subtitle: truncate(
-          `${o.organizer ?? o.opportunity_type}${o.registration_deadline ? ` · Closes ${formatShortDate(o.registration_deadline)}` : ""}`,
+          `${o.organizer?.trim() || formatEnumLabel(o.opportunity_type)}${o.registration_deadline ? ` · Closes ${formatShortDate(o.registration_deadline)}` : ""}`,
           100
         ),
         href: `${basePath}/opportunities?item=${encodeURIComponent(o.id)}`,
@@ -76,7 +83,7 @@ export async function GET(request: Request) {
           id: an.id,
           category: "Announcement" as const,
           title: truncate(an.title, 120),
-          subtitle: truncate(`${an.priority} · ${formatShortDate(an.announcement_date)}`, 100),
+          subtitle: truncate(`${formatEnumLabel(an.priority)} · ${formatShortDate(an.announcement_date)}`, 100),
           href: `${basePath}/announcements?item=${encodeURIComponent(an.id)}`,
         })),
       ...daily
@@ -119,7 +126,7 @@ export async function GET(request: Request) {
         category: "Syllabus" as const,
         title: truncate(t.topic_title, 120),
         subtitle: truncate(
-          `${t.subject?.short_name ?? ""} · Unit ${t.unit_number}${t.unit_title ? `: ${t.unit_title}` : ""} (${t.status})`,
+          `${t.subject?.short_name ?? ""} · Unit ${t.unit_number}${t.unit_title ? `: ${t.unit_title}` : ""} (${formatEnumLabel(t.status)})`,
           100
         ),
         href: `${basePath}/syllabus?item=${encodeURIComponent(t.id)}`,

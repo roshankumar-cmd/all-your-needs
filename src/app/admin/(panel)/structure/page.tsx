@@ -32,6 +32,7 @@ export default async function AdminStructurePage() {
       .range(from, from + PAGE_SIZE - 1);
 
     if (offeringsErr) {
+      if (offeringsErr.code === "PGRST103" && from > 0) break;
       throw new Error(`Could not load subject offerings: ${offeringsErr.message}`);
     }
     if (!page || page.length === 0) break;

@@ -76,10 +76,11 @@ const optionalUrl = z
 const optionalEmail = z
   .string()
   .trim()
+  .max(160, "Email address is too long.")
   .optional()
   .transform((v) => (v && v.length > 0 ? v : null))
   .refine(
-    (v) => v === null || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
+    (v) => v === null || /^[^\s@?&#,;]+@[^\s@?&#,;]+\.[^\s@?&#,;]+$/.test(v),
     "Please enter a valid email address."
   );
 
@@ -206,72 +207,12 @@ const optionalPhone = z
   .trim()
   .optional()
   .transform((v) => (v && v.length > 0 ? v : null))
-  .refine((v) => v === null || /^\+?[0-9\s().-]{7,25}$/.test(v), {
-    message: "Enter a valid phone number (digits, spaces, +, -, or parentheses).",
-  });
-
-const siteSettingsSchema = z.object({
-  about_tagline: z.string().trim().min(1, "Enter a short tagline.").max(180),
-  about_story: z.string().trim().min(1, "Enter an About description.").max(3000),
-  contact_email: optionalEmail,
-  contact_phone: optionalPhone,
-  contact_location: optionalText(160),
-  response_hours: optionalText(120),
-  github_url: optionalUrl,
-  linkedin_url: optionalUrl,
-  instagram_url: optionalUrl,
-  website_url: optionalUrl,
-});
-
-export async function updateSiteSettingsAction(input: {
-  about_tagline: string;
-  about_story: string;
-  contact_email?: string;
-  contact_phone?: string;
-  contact_location?: string;
-  response_hours?: string;
-  github_url?: string;
-  linkedin_url?: string;
-  instagram_url?: string;
-  website_url?: string;
-}): Promise<{ ok: boolean; message: string }> {
-  const admin = await requireMainAdmin();
-  const parsed = siteSettingsSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      message: parsed.error.issues[0]?.message ?? "Please check the fields.",
-    };
-  }
-
-  const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.from("site_settings").upsert(
+  .refine(
+    (v) => v === null || /^\+?(?=(?:[^\d]*\d){7,15})[0-9\s().-]{7,25}$/.test(v),
     {
-      id: "default",
-      ...parsed.data,
-    },
-    { onConflict: "id" }
+      message: "Enter a valid phone number (7–15 digits, optional +, spaces, -, or parentheses).",
+    }
   );
-
-  if (error) {
-    console.error("[updateSiteSettingsAction]", error);
-    return { ok: false, message: "Could not save About & Contact details." };
-  }
-
-  await writeSiteAuditLog({
-    actor_id: admin.userId,
-    actor_email: admin.email,
-    action: "update_site_settings",
-    entity_type: "site_settings",
-    entity_id: "default",
-  });
-
-  revalidateTag("site-settings");
-  revalidatePath("/about");
-  revalidatePath("/contact");
-  revalidatePath("/admin/site");
-  return { ok: true, message: "About & Contact details saved." };
-}
 
 const aboutSettingsSchema = z.object({
   about_tagline: z.string().trim().min(1, "Enter a short tagline.").max(180),
