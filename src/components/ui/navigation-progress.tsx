@@ -137,7 +137,10 @@ function NavigationProgressInner() {
 
   // Navigation event listeners
   useEffect(() => {
-    const onNavStart = () => begin();
+    const onNavStart = () => {
+      pendingHrefRef.current = null;
+      begin();
+    };
 
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0) return;
@@ -147,7 +150,13 @@ function NavigationProgressInner() {
       const anchor = target?.closest("a");
       if (!anchor) return;
       if (anchor.target && anchor.target !== "_self") return;
-      if (anchor.hasAttribute("download") || anchor.hasAttribute("data-no-progress")) return;
+      if (
+        anchor.hasAttribute("download") ||
+        anchor.hasAttribute("data-no-progress") ||
+        Boolean(anchor.closest("[data-no-progress]"))
+      ) {
+        return;
+      }
 
       const rawHref = anchor.getAttribute("href");
       if (!rawHref) return;

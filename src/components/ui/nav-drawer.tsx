@@ -28,6 +28,8 @@ export function NavDrawer({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
   const onCloseRef = useRef(onClose);
+  const openRef = useRef(open);
+  const programmaticCloseRef = useRef(false);
   const hasBeenVisibleRef = useRef(false);
   const isOpeningRef = useRef(false);
   const closeFallbackRef = useRef<number | null>(null);
@@ -36,6 +38,10 @@ export function NavDrawer({
     onCloseRef.current = onClose;
   }, [onClose]);
 
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+
   const clearCloseFallback = useCallback(() => {
     if (closeFallbackRef.current !== null) {
       window.clearTimeout(closeFallbackRef.current);
@@ -43,24 +49,28 @@ export function NavDrawer({
     }
   }, []);
 
-  const triggerCloseScroll = useCallback(() => {
-    const scroller = scrollerRef.current;
-    const sheet = sheetRef.current;
-    const dialog = dialogRef.current;
-    if (!dialog || !dialog.open) return;
-    if (!scroller || !sheet) {
-      dialog.close();
-      return;
-    }
-    scroller.scrollTo({ left: sheet.offsetWidth, behavior: "auto" });
-    clearCloseFallback();
-    closeFallbackRef.current = window.setTimeout(() => {
-      closeFallbackRef.current = null;
-      if (dialog.open && !isOpeningRef.current) {
+  const triggerCloseScroll = useCallback(
+    (programmatic = false) => {
+      const scroller = scrollerRef.current;
+      const sheet = sheetRef.current;
+      const dialog = dialogRef.current;
+      if (!dialog || !dialog.open) return;
+      programmaticCloseRef.current = programmatic;
+      if (!scroller || !sheet) {
         dialog.close();
+        return;
       }
-    }, 350);
-  }, [clearCloseFallback]);
+      scroller.scrollTo({ left: sheet.offsetWidth, behavior: "auto" });
+      clearCloseFallback();
+      closeFallbackRef.current = window.setTimeout(() => {
+        closeFallbackRef.current = null;
+        if (dialog.open && !isOpeningRef.current && !openRef.current) {
+          dialog.close();
+        }
+      }, 350);
+    },
+    [clearCloseFallback]
+  );
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -72,10 +82,16 @@ export function NavDrawer({
 
     const openAnimated = async () => {
       clearCloseFallback();
+      programmaticCloseRef.current = false;
       isOpeningRef.current = true;
       if (dialog.open) {
         scroller.scrollTo({ left: 0, behavior: "auto" });
-        isOpeningRef.current = false;
+        await new Promise((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(r))
+        );
+        if (!cancelled) {
+          isOpeningRef.current = false;
+        }
         return;
       }
       hasBeenVisibleRef.current = false;
@@ -94,15 +110,15 @@ export function NavDrawer({
       }
       if (!cancelled) {
         scroller.scrollTo({ left: 0, behavior: "auto" });
+        isOpeningRef.current = false;
       }
-      isOpeningRef.current = false;
     };
 
     if (open) {
       void openAnimated();
     } else if (dialog.open) {
       isOpeningRef.current = false;
-      triggerCloseScroll();
+      triggerCloseScroll(true);
     }
 
     return () => {
@@ -166,7 +182,11 @@ export function NavDrawer({
       clearCloseFallback();
       hasBeenVisibleRef.current = false;
       isOpeningRef.current = false;
-      onCloseRef.current();
+      const wasProgrammatic = programmaticCloseRef.current;
+      programmaticCloseRef.current = false;
+      if (!wasProgrammatic) {
+        onCloseRef.current();
+      }
     };
 
     dialog.addEventListener("cancel", handleCancel);
@@ -199,7 +219,7 @@ export function NavDrawer({
             </div>
             <button
               type="button"
-              onClick={triggerCloseScroll}
+              onClick={() => triggerCloseScroll(false)}
               autoFocus
               aria-label="Close menu"
               className="inline-flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-muted)]"

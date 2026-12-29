@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Eye, FileText, Image as ImageIcon, Loader2, X } from "lucide-react";
+import { Check, Eye, FileText, Image as ImageIcon, Loader2, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ModalDialog } from "@/components/ui/dialog";
 import { approvePendingEditAction, rejectPendingEditAction } from "@/lib/actions/admin";
@@ -80,35 +80,58 @@ export function ApprovalsQueue({
 }) {
   const router = useRouter();
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyById, setBusyById] = useState<Record<string, "approve" | "reject">>({});
+  const inFlightRef = useRef<Set<string>>(new Set());
   const [previewPdf, setPreviewPdf] = useState<PendingFileMeta | null>(null);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
-  const handleApprove = async (editId: string) => {
-    setBusyId(editId);
+  const clearBusy = (editId: string) => {
+    inFlightRef.current.delete(editId);
+    setBusyById((prev) => {
+      if (!(editId in prev)) return prev;
+      const next = { ...prev };
+      delete next[editId];
+      return next;
+    });
+  };
+
+  const handleApprove = async (edit: PendingEdit) => {
+    if (inFlightRef.current.has(edit.id)) return;
+    if (
+      edit.action === "delete" &&
+      !window.confirm(
+        "Approve permanent deletion of this live record and its attachments? This cannot be undone."
+      )
+    ) {
+      return;
+    }
+    inFlightRef.current.add(edit.id);
+    setBusyById((prev) => ({ ...prev, [edit.id]: "approve" }));
     setFeedback(null);
     try {
-      const res = await approvePendingEditAction(editId, notes[editId]);
+      const res = await approvePendingEditAction(edit.id, notes[edit.id]);
       setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
       router.refresh();
     } catch {
       setFeedback({ tone: "danger", text: "Network error while approving. Please try again." });
     } finally {
-      setBusyId(null);
+      clearBusy(edit.id);
     }
   };
 
-  const handleReject = async (editId: string) => {
-    setBusyId(editId);
+  const handleReject = async (edit: PendingEdit) => {
+    if (inFlightRef.current.has(edit.id)) return;
+    inFlightRef.current.add(edit.id);
+    setBusyById((prev) => ({ ...prev, [edit.id]: "reject" }));
     setFeedback(null);
     try {
-      const res = await rejectPendingEditAction(editId, notes[editId] ?? "");
+      const res = await rejectPendingEditAction(edit.id, notes[edit.id] ?? "");
       setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
       router.refresh();
     } catch {
       setFeedback({ tone: "danger", text: "Network error while rejecting. Please try again." });
     } finally {
-      setBusyId(null);
+      clearBusy(edit.id);
     }
   };
 
@@ -375,30 +398,36 @@ export function ApprovalsQueue({
               <div className="flex shrink-0 gap-2">
                 <button
                   type="button"
-                  disabled={busyId === edit.id || edit.status === "processing"}
+                  disabled={Boolean(busyById[edit.id]) || edit.status === "processing"}
                   title={
                     edit.status === "processing"
                       ? "Cannot reject while processing — retry approval if stalled (>5 min)."
                       : undefined
                   }
-                  onClick={() => handleReject(edit.id)}
+                  onClick={() => handleReject(edit)}
                   className="btn-danger"
                 >
-                  <X className="h-4 w-4" />
+                  {busyById[edit.id] === "reject" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <X className="h-4 w-4" />
+                  )}
                   Reject
                 </button>
                 <button
                   type="button"
-                  disabled={busyId === edit.id}
-                  onClick={() => handleApprove(edit.id)}
-                  className="btn-primary"
+                  disabled={Boolean(busyById[edit.id])}
+                  onClick={() => handleApprove(edit)}
+                  className={edit.action === "delete" ? "btn-danger" : "btn-primary"}
                 >
-                  {busyId === edit.id ? (
+                  {busyById[edit.id] === "approve" ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : edit.action === "delete" ? (
+                    <Trash2 className="h-4 w-4" />
                   ) : (
                     <Check className="h-4 w-4" />
                   )}
-                  Approve & Publish
+                  {edit.action === "delete" ? "Approve & Delete" : "Approve & Publish"}
                 </button>
               </div>
             </div>

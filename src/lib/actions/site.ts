@@ -201,11 +201,20 @@ export async function submitContactMessageAction(input: {
 // ----------------------------------------------------------------------------
 // Main Admin: Site Settings (About story & Contact info)
 // ----------------------------------------------------------------------------
+const optionalPhone = z
+  .string()
+  .trim()
+  .optional()
+  .transform((v) => (v && v.length > 0 ? v : null))
+  .refine((v) => v === null || /^\+?[0-9\s().-]{7,25}$/.test(v), {
+    message: "Enter a valid phone number (digits, spaces, +, -, or parentheses).",
+  });
+
 const siteSettingsSchema = z.object({
   about_tagline: z.string().trim().min(1, "Enter a short tagline.").max(180),
   about_story: z.string().trim().min(1, "Enter an About description.").max(3000),
   contact_email: optionalEmail,
-  contact_phone: optionalText(40),
+  contact_phone: optionalPhone,
   contact_location: optionalText(160),
   response_hours: optionalText(120),
   github_url: optionalUrl,
@@ -262,6 +271,111 @@ export async function updateSiteSettingsAction(input: {
   revalidatePath("/contact");
   revalidatePath("/admin/site");
   return { ok: true, message: "About & Contact details saved." };
+}
+
+const aboutSettingsSchema = z.object({
+  about_tagline: z.string().trim().min(1, "Enter a short tagline.").max(180),
+  about_story: z.string().trim().min(1, "Enter an About description.").max(3000),
+});
+
+export async function updateAboutSettingsAction(input: {
+  about_tagline: string;
+  about_story: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const admin = await requireMainAdmin();
+  const parsed = aboutSettingsSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Please check the About fields.",
+    };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase.from("site_settings").upsert(
+    {
+      id: "default",
+      ...parsed.data,
+    },
+    { onConflict: "id" }
+  );
+
+  if (error) {
+    console.error("[updateAboutSettingsAction]", error);
+    return { ok: false, message: "Could not save About details." };
+  }
+
+  await writeSiteAuditLog({
+    actor_id: admin.userId,
+    actor_email: admin.email,
+    action: "update_about_settings",
+    entity_type: "site_settings",
+    entity_id: "default",
+  });
+
+  revalidateTag("site-settings");
+  revalidatePath("/about");
+  revalidatePath("/admin/site");
+  return { ok: true, message: "About details saved." };
+}
+
+const contactSettingsSchema = z.object({
+  contact_email: optionalEmail,
+  contact_phone: optionalPhone,
+  contact_location: optionalText(160),
+  response_hours: optionalText(120),
+  github_url: optionalUrl,
+  linkedin_url: optionalUrl,
+  instagram_url: optionalUrl,
+  website_url: optionalUrl,
+});
+
+export async function updateContactSettingsAction(input: {
+  contact_email?: string;
+  contact_phone?: string;
+  contact_location?: string;
+  response_hours?: string;
+  github_url?: string;
+  linkedin_url?: string;
+  instagram_url?: string;
+  website_url?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const admin = await requireMainAdmin();
+  const parsed = contactSettingsSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Please check the Contact fields.",
+    };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase.from("site_settings").upsert(
+    {
+      id: "default",
+      ...parsed.data,
+    },
+    { onConflict: "id" }
+  );
+
+  if (error) {
+    console.error("[updateContactSettingsAction]", error);
+    return { ok: false, message: "Could not save Contact details." };
+  }
+
+  await writeSiteAuditLog({
+    actor_id: admin.userId,
+    actor_email: admin.email,
+    action: "update_contact_settings",
+    entity_type: "site_settings",
+    entity_id: "default",
+  });
+
+  revalidateTag("site-settings");
+  revalidatePath("/contact");
+  revalidatePath("/about");
+  revalidatePath("/admin/site");
+  return { ok: true, message: "Contact details saved." };
 }
 
 // ----------------------------------------------------------------------------

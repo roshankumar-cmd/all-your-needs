@@ -4,13 +4,9 @@ import { useState } from "react";
 import { Download, ExternalLink, Eye, FileText, Image as ImageIcon } from "lucide-react";
 import { ModalDialog } from "@/components/ui/dialog";
 import { isImageMimeType } from "@/lib/constants";
-import { formatFileSize } from "@/lib/utils";
+import { buildDownloadUrl, formatFileSize } from "@/lib/utils";
+import { isSafeHttpUrl } from "@/lib/validators/content";
 import type { DocumentAttachment } from "@/types/database";
-
-function buildDownloadUrl(publicUrl: string, fileName: string): string {
-  const separator = publicUrl.includes("?") ? "&" : "?";
-  return `${publicUrl}${separator}download=${encodeURIComponent(fileName)}`;
-}
 
 export function AttachmentList({
   documents,
@@ -25,8 +21,12 @@ export function AttachmentList({
     setActiveDoc(doc);
   };
 
-  const images = documents.filter((d) => isImageMimeType(d.mime_type) && d.public_url);
-  const files = documents.filter((d) => !isImageMimeType(d.mime_type) && d.public_url);
+  const images = documents.filter(
+    (d) => isImageMimeType(d.mime_type) && Boolean(d.public_url && isSafeHttpUrl(d.public_url))
+  );
+  const files = documents.filter(
+    (d) => !isImageMimeType(d.mime_type) && Boolean(d.public_url && isSafeHttpUrl(d.public_url))
+  );
   const activeIsImage = isImageMimeType(activeDoc?.mime_type);
   const activePdfSrc =
     activeDoc?.public_url && !activeIsImage
@@ -42,7 +42,7 @@ export function AttachmentList({
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {images.map((img) => {
             const imgUrl = img.public_url!;
-            const imgDownloadUrl = buildDownloadUrl(imgUrl, img.file_name);
+            const imgDownloadUrl = buildDownloadUrl(imgUrl, img.file_name) ?? imgUrl;
             return (
               <div
                 key={img.id}
@@ -113,7 +113,7 @@ export function AttachmentList({
         <div className="flex min-w-0 flex-wrap gap-2">
           {files.map((doc) => {
             const url = doc.public_url!;
-            const downloadUrl = buildDownloadUrl(url, doc.file_name);
+            const downloadUrl = buildDownloadUrl(url, doc.file_name) ?? url;
             return (
               <div
                 key={doc.id}
@@ -186,7 +186,7 @@ export function AttachmentList({
                 Open in new tab
               </a>
               <a
-                href={buildDownloadUrl(activeDoc.public_url, activeDoc.file_name)}
+                href={buildDownloadUrl(activeDoc.public_url, activeDoc.file_name) ?? activeDoc.public_url}
                 download={activeDoc.file_name}
                 className="btn-primary text-xs"
               >

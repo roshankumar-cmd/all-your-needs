@@ -15,8 +15,9 @@ import type { PendingFileMeta } from "@/types/database";
 const ALLOWED_SET = new Set<string>(ALLOWED_ATTACHMENT_MIME_TYPES);
 const MAX_IMAGE_DIM = 1600;
 const IMAGE_QUALITY = 0.82;
+const MAX_RAW_IMAGE_BYTES = 50 * 1024 * 1024; // 50 MB pre-compression safety cap
 
-async function verifyMagicBytes(file: File): Promise<boolean> {
+export async function verifyMagicBytes(file: File): Promise<boolean> {
   try {
     const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
     if (header.length < 4) return false;
@@ -79,7 +80,7 @@ async function verifyMagicBytes(file: File): Promise<boolean> {
   }
 }
 
-async function compressImageIfNeeded(file: File): Promise<File> {
+export async function compressImageIfNeeded(file: File): Promise<File> {
   // Skip PDFs, animated GIFs, and already-small images (< 200 KB)
   if (
     file.type === "application/pdf" ||
@@ -140,11 +141,13 @@ export function PdfUploader({
   bucket,
   uploadedFiles,
   onChange,
+  onUploadingChange,
 }: {
   userId: string;
   bucket: "pending-docs" | "public-docs";
   uploadedFiles: PendingFileMeta[];
   onChange: (files: PendingFileMeta[]) => void;
+  onUploadingChange?: (uploading: boolean) => void;
 }) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -153,12 +156,17 @@ export function PdfUploader({
   const sessionPathsRef = useRef<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const setUploadingState = (next: boolean) => {
+    setUploading(next);
+    onUploadingChange?.(next);
+  };
+
   const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
     if (!fileList || fileList.length === 0) return;
 
     setError(null);
-    setUploading(true);
+    setUploadingState(true);
     const supabase = createClient();
     const nextFiles: PendingFileMeta[] = [...uploadedFiles];
     const errors: string[] = [];
@@ -169,6 +177,16 @@ export function PdfUploader({
           errors.push(
             `"${rawFile.name}" skipped — only PDF, JPG, PNG, WebP, and GIF files are allowed.`
           );
+          continue;
+        }
+        const isUncompressedType =
+          rawFile.type === "application/pdf" || rawFile.type === "image/gif";
+        if (isUncompressedType && rawFile.size > MAX_PDF_BYTES) {
+          errors.push(`"${rawFile.name}" exceeds the 20 MB limit.`);
+          continue;
+        }
+        if (!isUncompressedType && rawFile.size > MAX_RAW_IMAGE_BYTES) {
+          errors.push(`"${rawFile.name}" exceeds the 50 MB raw image limit.`);
           continue;
         }
         const validSignature = await verifyMagicBytes(rawFile);
@@ -217,8 +235,10 @@ export function PdfUploader({
         setError(errors.join(" "));
       }
       onChange(nextFiles);
+    } catch {
+      setError("Network error while uploading files. Please try again.");
     } finally {
-      setUploading(false);
+      setUploadingState(false);
       e.target.value = "";
     }
   };

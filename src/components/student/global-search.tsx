@@ -134,14 +134,14 @@ export function GlobalSearchModal({
             id="global-search-input"
             type="search"
             role="combobox"
-            aria-expanded={results.length > 0}
-            aria-controls="global-search-results"
+            aria-expanded={!loading && !error && results.length > 0}
+            aria-controls={!loading && !error && results.length > 0 ? "global-search-results" : undefined}
             aria-autocomplete="list"
-            aria-activedescendant={activeOptionId}
+            aria-activedescendant={!loading && !error ? activeOptionId : undefined}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Escape") {
+              if (e.key === "Escape" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 e.stopPropagation();
                 onClose();
@@ -167,12 +167,7 @@ export function GlobalSearchModal({
         </div>
       </search>
 
-      <div
-        id="global-search-results"
-        role="listbox"
-        aria-label="Search results"
-        className="mt-4 space-y-1"
-      >
+      <div className="mt-4">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-8 text-sm" style={{ color: "var(--fg-muted)" }}>
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -196,45 +191,53 @@ export function GlobalSearchModal({
             {query ? `No matches found for “${query}”.` : "No items indexed yet."}
           </p>
         ) : (
-          results.map((item, idx) => {
-            const isHighlighted = idx === safeActiveIndex;
-            const optionId = `search-option-${item.category}-${item.id}`;
-            return (
-              <button
-                key={`${item.category}-${item.id}`}
-                ref={(el) => {
-                  optionRefs.current[idx] = el;
-                }}
-                id={optionId}
-                type="button"
-                role="option"
-                aria-selected={isHighlighted}
-                onMouseEnter={() => setActiveIndex(idx)}
-                onClick={() => handleSelect(item.href)}
-                className="flex w-full items-center justify-between gap-3 rounded-lg border px-2.5 py-2.5 text-left transition-colors"
-                style={{
-                  borderColor: isHighlighted ? "var(--border)" : "transparent",
-                  backgroundColor: isHighlighted ? "var(--surface-muted)" : "transparent",
-                }}
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge tone={item.badge === "Prof. Marked" ? "warn" : "neutral"}>
-                      {item.category}
-                    </Badge>
-                    {item.badge && item.badge !== "Prof. Marked" && (
-                      <Badge tone="accent">{item.badge}</Badge>
-                    )}
+          <div
+            id="global-search-results"
+            role="listbox"
+            aria-label="Search results"
+            className="space-y-1"
+          >
+            {results.map((item, idx) => {
+              const isHighlighted = idx === safeActiveIndex;
+              const optionId = `search-option-${item.category}-${item.id}`;
+              return (
+                <button
+                  key={`${item.category}-${item.id}`}
+                  ref={(el) => {
+                    optionRefs.current[idx] = el;
+                  }}
+                  id={optionId}
+                  type="button"
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={isHighlighted}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => handleSelect(item.href)}
+                  className="flex w-full items-center justify-between gap-3 rounded-lg border px-2.5 py-2.5 text-left transition-colors"
+                  style={{
+                    borderColor: isHighlighted ? "var(--border)" : "transparent",
+                    backgroundColor: isHighlighted ? "var(--surface-muted)" : "transparent",
+                  }}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone={item.badge === "Prof. Marked" ? "warn" : "neutral"}>
+                        {item.category}
+                      </Badge>
+                      {item.badge && item.badge !== "Prof. Marked" && (
+                        <Badge tone="accent">{item.badge}</Badge>
+                      )}
+                    </div>
+                    <p className="mt-1 truncate text-sm font-medium">{item.title}</p>
+                    <p className="truncate text-xs" style={{ color: "var(--fg-muted)" }}>
+                      {item.subtitle}
+                    </p>
                   </div>
-                  <p className="mt-1 truncate text-sm font-medium">{item.title}</p>
-                  <p className="truncate text-xs" style={{ color: "var(--fg-muted)" }}>
-                    {item.subtitle}
-                  </p>
-                </div>
-                <ArrowRight className="h-4 w-4 shrink-0" style={{ color: "var(--fg-muted)" }} />
-              </button>
-            );
-          })
+                  <ArrowRight className="h-4 w-4 shrink-0" style={{ color: "var(--fg-muted)" }} />
+                </button>
+              );
+            })}
+          </div>
         )}
       </div>
     </ModalDialog>

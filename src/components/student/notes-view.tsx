@@ -8,13 +8,8 @@ import { UpdateNote } from "@/components/ui/update-note";
 import { DeepLinkFocus, scrollToFocusedElement } from "@/components/student/deep-link-focus";
 import { isImageMimeType } from "@/lib/constants";
 import { useIstClock } from "@/lib/use-ist-clock";
-import { formatDayHeading, formatFileSize, formatShortDate } from "@/lib/utils";
+import { buildDownloadUrl, formatDayHeading, formatFileSize, formatShortDate } from "@/lib/utils";
 import type { ChapterNoteStatus, ClassNote, Subject } from "@/types/database";
-
-function buildDownloadUrl(publicUrl: string, fileName: string): string {
-  const separator = publicUrl.includes("?") ? "&" : "?";
-  return `${publicUrl}${separator}download=${encodeURIComponent(fileName)}`;
-}
 
 export function NotesView({
   notes,
@@ -492,16 +487,22 @@ export function NotesView({
                     )}
                   </div>
 
-                  {primaryPdf?.public_url && (
-                    <a
-                      href={buildDownloadUrl(primaryPdf.public_url, primaryPdf.file_name)}
-                      download={primaryPdf.file_name}
-                      className="btn-primary shrink-0 self-start text-xs"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Download PDF ({formatFileSize(primaryPdf.size_bytes)})
-                    </a>
-                  )}
+                  {(() => {
+                    const downloadHref = primaryPdf?.public_url
+                      ? buildDownloadUrl(primaryPdf.public_url, primaryPdf.file_name)
+                      : null;
+                    if (!primaryPdf || !downloadHref) return null;
+                    return (
+                      <a
+                        href={downloadHref}
+                        download={primaryPdf.file_name}
+                        className="btn-primary shrink-0 self-start text-xs"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Download PDF ({formatFileSize(primaryPdf.size_bytes)})
+                      </a>
+                    );
+                  })()}
                 </div>
 
                 {note.content_markdown && (

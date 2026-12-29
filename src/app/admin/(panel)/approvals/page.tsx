@@ -13,12 +13,19 @@ export default async function ApprovalsPage() {
     getCachedReferenceData(),
   ]);
 
-  const { data: rawEdits } = await supabase
+  const { data: rawEdits, count: totalPendingCount, error: editsError } = await supabase
     .from("pending_edits")
-    .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)")
+    .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)", {
+      count: "exact",
+    })
     .in("status", ["pending", "processing"])
     .order("created_at", { ascending: true })
     .limit(100);
+
+  if (editsError) {
+    console.error("[ApprovalsPage:pending_edits]", editsError);
+    throw new Error("Failed to load pending approvals.");
+  }
 
   const submitterIds = Array.from(
     new Set((rawEdits ?? []).map((e) => e.submitted_by).filter(Boolean))
@@ -40,11 +47,24 @@ export default async function ApprovalsPage() {
           .from("admin_profiles")
           .select("user_id, full_name, email")
           .in("user_id", submitterIds)
-      : Promise.resolve({ data: [] as { user_id: string; full_name: string; email: string }[] }),
+      : Promise.resolve({
+          data: [] as { user_id: string; full_name: string; email: string }[],
+          error: null,
+        }),
     ...Array.from(byType.entries()).map(([type, ids]) =>
       supabase.from(type).select("*").in("id", ids)
     ),
   ]);
+
+  if (profilesRes.error) {
+    console.error("[ApprovalsPage:admin_profiles]", profilesRes.error);
+    throw new Error("Failed to load submitter profiles.");
+  }
+  const liveError = liveResponses.find((r) => r.error)?.error;
+  if (liveError) {
+    console.error("[ApprovalsPage:live_records]", liveError);
+    throw new Error("Failed to load live records for approval diff.");
+  }
 
   const submitterMap = new Map<string, { full_name: string; email: string }>();
   for (const p of profilesRes.data ?? []) {
@@ -71,6 +91,19 @@ export default async function ApprovalsPage() {
           Review sub-admin submissions and PDF attachments before publishing live. Existing approved posts remain untouched until you approve.
         </p>
       </div>
+      {(totalPendingCount ?? 0) > edits.length && (
+        <div
+          role="status"
+          className="rounded-lg border px-4 py-2.5 text-xs font-medium"
+          style={{
+            backgroundColor: "var(--status-warn-bg)",
+            borderColor: "color-mix(in srgb, var(--status-warn) 30%, transparent)",
+            color: "var(--status-warn)",
+          }}
+        >
+          Showing the oldest {edits.length} of {totalPendingCount} pending submissions. Approve or reject items to reveal more.
+        </div>
+      )}
       <ApprovalsQueue
         edits={(edits ?? []) as PendingEdit[]}
         liveMap={liveMap}

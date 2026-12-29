@@ -25,6 +25,7 @@ export function StorageHygieneManager({
   );
 
   const handleScan = async () => {
+    if (scanning || cleaning) return;
     setScanning(true);
     setFeedback(null);
     try {
@@ -33,13 +34,15 @@ export function StorageHygieneManager({
       if (!next.ok) {
         setFeedback({ tone: "danger", text: next.message ?? "Scan failed." });
       }
+    } catch {
+      setFeedback({ tone: "danger", text: "Network error while scanning storage. Please try again." });
     } finally {
       setScanning(false);
     }
   };
 
   const handleCleanup = async () => {
-    if (report.staleObjects.length === 0) return;
+    if (scanning || cleaning || report.staleObjects.length === 0) return;
     if (
       !window.confirm(
         `Permanently delete ${report.staleObjects.length} stale / unreferenced file(s) from Supabase Storage? Active live files and active drafts are NOT touched.`
@@ -65,6 +68,8 @@ export function StorageHygieneManager({
           });
         }
       }
+    } catch {
+      setFeedback({ tone: "danger", text: "Network error while cleaning up storage. Please try again." });
     } finally {
       setCleaning(false);
     }
@@ -161,7 +166,7 @@ export function StorageHygieneManager({
             </button>
             <button
               type="button"
-              disabled={cleaning || report.staleObjects.length === 0}
+              disabled={scanning || cleaning || report.staleObjects.length === 0}
               onClick={handleCleanup}
               className="btn-danger text-xs"
             >

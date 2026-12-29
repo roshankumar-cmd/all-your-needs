@@ -140,6 +140,15 @@ export const classNoteSchema = scopeFieldsSchema
       .nullable()
       .transform((v) => v ?? null),
   })
+  .superRefine((data, ctx) => {
+    if (data.is_chapter_complete && (!data.unit_name || data.unit_name.trim().length < 2)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["unit_name"],
+        message: "Unit / Chapter name is required for complete chapter notes.",
+      });
+    }
+  })
   .transform((data) => ({
     ...data,
     chapter_status: data.is_chapter_complete ? (data.chapter_status ?? "ongoing") : null,

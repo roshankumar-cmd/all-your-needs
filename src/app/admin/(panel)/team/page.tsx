@@ -13,13 +13,21 @@ export default async function AdminTeamPage() {
     getCachedReferenceData(),
   ]);
 
-  const [{ data: profiles }, { data: scopes }] = await Promise.all([
+  const [profilesRes, scopesRes] = await Promise.all([
     supabase.from("admin_profiles").select("*").order("role").order("full_name").limit(200),
     supabase
       .from("admin_scopes")
       .select("*, branch:branches(*), semester:semesters(*), subject:subjects(*)")
       .limit(500),
   ]);
+
+  if (profilesRes.error || scopesRes.error) {
+    console.error("[AdminTeamPage]", profilesRes.error ?? scopesRes.error);
+    throw new Error("Failed to load team members and permissions.");
+  }
+
+  const profiles = profilesRes.data;
+  const scopes = scopesRes.data;
 
   return (
     <div className="space-y-6">

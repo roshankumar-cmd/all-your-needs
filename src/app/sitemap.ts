@@ -62,14 +62,12 @@ async function getActiveSitemapTargets(): Promise<{
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const now = new Date();
   const { branches, semesters, supportEnabled } = await getActiveSitemapTargets();
 
   const staticRoutes = ["", "/about", "/contact", ...(supportEnabled ? ["/support"] : [])];
 
   const entries: MetadataRoute.Sitemap = staticRoutes.map((route) => ({
     url: `${SITE_URL}${route}`,
-    lastModified: now,
     changeFrequency: route === "" ? "daily" : "weekly",
     priority: route === "" ? 1 : 0.7,
   }));
@@ -79,7 +77,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       for (const section of SECTION_PATHS) {
         entries.push({
           url: `${SITE_URL}/${branch}/sem-${sem}${section}`,
-          lastModified: now,
           changeFrequency: "daily",
           priority: section === "" ? 0.9 : 0.6,
         });

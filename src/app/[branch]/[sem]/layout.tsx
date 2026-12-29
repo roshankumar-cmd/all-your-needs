@@ -6,6 +6,7 @@ import {
   getStudentShellData,
 } from "@/lib/queries/student";
 import { getSupportEnabled } from "@/lib/queries/site";
+import { getTodayISO } from "@/lib/utils";
 
 export const revalidate = 300;
 export const dynamicParams = true;
@@ -59,6 +60,11 @@ export default async function StudentLayout({
     return newest ? new Date(newest).toISOString() : null;
   };
 
+  const today = getTodayISO();
+  const activeAnnouncements = announcements.filter(
+    (a) => !a.expires_on || a.expires_on >= today
+  );
+
   const freshByTab: Record<string, string> = {};
   const freshEntries: [string, string | null][] = [
     ["notes", pickFresh(notes)],
@@ -68,7 +74,7 @@ export default async function StudentLayout({
     ["questions", pickFresh(questions)],
     ["exams", pickFresh(exams)],
     ["opportunities", pickFresh(opportunities)],
-    ["announcements", pickFresh(announcements)],
+    ["announcements", pickFresh(activeAnnouncements)],
   ];
   for (const [key, ts] of freshEntries) {
     if (ts) freshByTab[key] = ts;

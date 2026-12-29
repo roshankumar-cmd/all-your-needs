@@ -82,7 +82,7 @@ export function HomeworkView({
       <DeepLinkFocus param="hw" onTarget={handleFocusTarget} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
-          className="inline-flex rounded-lg border p-1"
+          className="inline-flex max-w-full flex-wrap rounded-lg border p-1"
           style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
         >
           {(

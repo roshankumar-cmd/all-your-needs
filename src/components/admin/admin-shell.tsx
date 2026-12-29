@@ -153,9 +153,14 @@ export function AdminShell({
 
   const handleLogout = async () => {
     setDrawerOpen(false);
-    await signOutAction();
-    router.push("/admin/login");
-    router.refresh();
+    try {
+      await signOutAction();
+    } catch {
+      // Redirect even if the server action throws due to an expired/offline session
+    } finally {
+      router.push("/admin/login");
+      router.refresh();
+    }
   };
 
   const brandMark = <BrandLogo size={28} />;

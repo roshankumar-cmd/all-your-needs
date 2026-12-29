@@ -197,3 +197,14 @@ export function buildStudentHref(
 ): string {
   return `/${branchCode}/sem-${semNumber}${subPath}`;
 }
+
+export function buildDownloadUrl(publicUrl: string, fileName: string): string | null {
+  try {
+    const parsed = new URL(publicUrl);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    parsed.searchParams.set("download", fileName);
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}

@@ -221,19 +221,40 @@ async function attachDocuments<T extends { id: string; documents?: DocumentAttac
 ): Promise<T[]> {
   if (rows.length === 0 || !isSupabaseConfigured()) return rows;
   const supabase = createPublicSupabaseClient();
-  const ids = rows.map((r) => r.id);
-  const { data: docs, error: docsErr } = await supabase
-    .from("documents")
-    .select("id, entity_type, entity_id, bucket, storage_path, file_name, mime_type, size_bytes, created_at")
-    .eq("entity_type", entityType)
-    .eq("bucket", "public-docs")
-    .in("entity_id", ids)
-    .order("created_at", { ascending: true });
-  if (docsErr) throw new Error(`Failed to fetch ${entityType} documents: ${docsErr.message}`);
+  const ids = Array.from(new Set(rows.map((r) => r.id)));
+  const CHUNK_SIZE = 80;
+  const PAGE_SIZE = 1000;
+  const idChunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+    idChunks.push(ids.slice(i, i + CHUNK_SIZE));
+  }
+
+  const chunkResults = await Promise.all(
+    idChunks.map(async (chunk) => {
+      const collected: DocumentAttachment[] = [];
+      let offset = 0;
+      while (true) {
+        const { data: docs, error: docsErr } = await supabase
+          .from("documents")
+          .select("id, entity_type, entity_id, bucket, storage_path, file_name, mime_type, size_bytes, created_at")
+          .eq("entity_type", entityType)
+          .eq("bucket", "public-docs")
+          .in("entity_id", chunk)
+          .order("created_at", { ascending: true })
+          .range(offset, offset + PAGE_SIZE - 1);
+        if (docsErr) throw new Error(`Failed to fetch ${entityType} documents: ${docsErr.message}`);
+        const batch = (docs ?? []) as DocumentAttachment[];
+        collected.push(...batch);
+        if (batch.length < PAGE_SIZE) break;
+        offset += PAGE_SIZE;
+      }
+      return collected;
+    })
+  );
 
   const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const grouped = new Map<string, DocumentAttachment[]>();
-  for (const doc of (docs ?? []) as DocumentAttachment[]) {
+  for (const doc of chunkResults.flat()) {
     const public_url = `${baseUrl}/storage/v1/object/public/${encodeURIComponent(doc.bucket)}/${encodeStoragePath(doc.storage_path)}`;
     const list = grouped.get(doc.entity_id) ?? [];
     list.push({ ...doc, public_url });
@@ -540,7 +561,7 @@ const fetchShellDailyCached = unstable_cache(
       .in("subject_id", subjectIdsKey.split(","))
       .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
       .order("update_date", { ascending: false })
-      .limit(120);
+      .limit(150);
     if (error) throw new Error(`Failed to fetch shell daily updates: ${error.message}`);
     return (data ?? []) as any[];
   },
@@ -550,18 +571,37 @@ const fetchShellDailyCached = unstable_cache(
 
 const fetchShellNotesCached = unstable_cache(
   async (sessionId: string, semesterId: string, branchId: string, subjectIdsKey: string) => {
+    const subjectIds = subjectIdsKey.split(",");
     const supabase = createPublicSupabaseClient();
-    const { data, error } = await supabase
-      .from("class_notes")
-      .select("id, title, unit_name, unit_number, topic_date, created_at, updated_at, subject:subjects(short_name)")
-      .eq("session_id", sessionId)
-      .eq("semester_id", semesterId)
-      .in("subject_id", subjectIdsKey.split(","))
-      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
-      .order("topic_date", { ascending: false })
-      .limit(150);
-    if (error) throw new Error(`Failed to fetch shell class notes: ${error.message}`);
-    return (data ?? []) as any[];
+    const [dailyRes, chapterRes] = await Promise.all([
+      supabase
+        .from("class_notes")
+        .select("id, title, unit_name, unit_number, topic_date, created_at, updated_at, subject:subjects(short_name)")
+        .eq("session_id", sessionId)
+        .eq("semester_id", semesterId)
+        .eq("is_chapter_complete", false)
+        .in("subject_id", subjectIds)
+        .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+        .order("topic_date", { ascending: false })
+        .limit(150),
+      supabase
+        .from("class_notes")
+        .select("id, title, unit_name, unit_number, topic_date, created_at, updated_at, subject:subjects(short_name)")
+        .eq("session_id", sessionId)
+        .eq("semester_id", semesterId)
+        .eq("is_chapter_complete", true)
+        .in("subject_id", subjectIds)
+        .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+        .order("topic_date", { ascending: false })
+        .limit(150),
+    ]);
+    if (dailyRes.error) {
+      throw new Error(`Failed to fetch shell daily class notes: ${dailyRes.error.message}`);
+    }
+    if (chapterRes.error) {
+      throw new Error(`Failed to fetch shell chapter class notes: ${chapterRes.error.message}`);
+    }
+    return [...(dailyRes.data ?? []), ...(chapterRes.data ?? [])] as any[];
   },
   ["shell-notes"],
   { revalidate: REVALIDATE_SECONDS, tags: ["content:class_notes"] }
@@ -578,7 +618,7 @@ const fetchShellAssignmentsCached = unstable_cache(
       .in("subject_id", subjectIdsKey.split(","))
       .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
       .order("created_at", { ascending: false })
-      .limit(120);
+      .limit(150);
     if (error) throw new Error(`Failed to fetch shell assignments: ${error.message}`);
     return (data ?? []) as any[];
   },
@@ -597,7 +637,7 @@ const fetchShellSyllabusCached = unstable_cache(
       .in("subject_id", subjectIdsKey.split(","))
       .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
       .order("unit_number", { ascending: true })
-      .limit(300);
+      .limit(500);
     if (error) throw new Error(`Failed to fetch shell syllabus topics: ${error.message}`);
     return (data ?? []) as any[];
   },
@@ -616,7 +656,7 @@ const fetchShellQuestionsCached = unstable_cache(
       .in("subject_id", subjectIdsKey.split(","))
       .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
       .order("created_at", { ascending: false })
-      .limit(150);
+      .limit(200);
     if (error) throw new Error(`Failed to fetch shell questions: ${error.message}`);
     return (data ?? []) as any[];
   },
@@ -635,7 +675,7 @@ const fetchShellExamsCached = unstable_cache(
       .in("subject_id", subjectIdsKey.split(","))
       .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
       .order("exam_date", { ascending: true })
-      .limit(80);
+      .limit(100);
     if (error) throw new Error(`Failed to fetch shell exams: ${error.message}`);
     return (data ?? []) as any[];
   },
@@ -653,7 +693,7 @@ const fetchShellOpportunitiesCached = unstable_cache(
       .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
       .or(`semester_id.is.null,semester_id.eq.${semesterId}`)
       .order("registration_deadline", { ascending: true, nullsFirst: false })
-      .limit(80);
+      .limit(100);
     if (error) throw new Error(`Failed to fetch shell opportunities: ${error.message}`);
     return (data ?? []) as any[];
   },
@@ -671,7 +711,7 @@ const fetchShellAnnouncementsCached = unstable_cache(
       .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
       .or(`semester_id.is.null,semester_id.eq.${semesterId}`)
       .order("announcement_date", { ascending: false })
-      .limit(80);
+      .limit(100);
     if (error) throw new Error(`Failed to fetch shell announcements: ${error.message}`);
     return (data ?? []) as any[];
   },

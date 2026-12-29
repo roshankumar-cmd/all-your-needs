@@ -84,11 +84,13 @@ export function ModalDialog({
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) {
+    if (open) {
       programmaticCloseRef.current = false;
       dialog.removeAttribute("data-closing");
-      dialog.showModal();
-    } else if (!open && dialog.open) {
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
       programmaticCloseRef.current = true;
       void closeTopLayer(dialog);
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, FileText, Loader2, Pencil, Send, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +31,7 @@ export function SubmissionsList({
   semesters,
   sessions,
   subjects,
+  allowedScope,
 }: {
   edits: PendingEdit[];
   totalApprovedCount?: number;
@@ -41,12 +42,20 @@ export function SubmissionsList({
   semesters: Semester[];
   sessions: AcademicSession[];
   subjects: Subject[];
+  allowedScope?: {
+    branchIds: string[] | null;
+    semesterIds: string[] | null;
+    subjectIds: string[] | null;
+  };
 }) {
   const router = useRouter();
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [clearingMode, setClearingMode] = useState<"approved" | "all_reviewed" | null>(null);
+  const [busyById, setBusyById] = useState<Record<string, boolean>>({});
+  const inFlightRef = useRef<Set<string>>(new Set());
+  const clearingRef = useRef(false);
+  const [clearingMode, setClearingMode] = useState<"approved" | "rejected" | "all_reviewed" | null>(null);
   const [editing, setEditing] = useState<PendingEdit | null>(null);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
+  const anyBusy = Object.keys(busyById).length > 0;
 
   if (edits.length === 0) {
     return (
@@ -65,11 +74,14 @@ export function SubmissionsList({
     totalRejectedCount ?? edits.filter((e) => e.status === "rejected").length;
   const reviewedCount = approvedCount + rejectedCount;
 
-  const handleBulkClear = async (mode: "approved" | "all_reviewed") => {
+  const handleBulkClear = async (mode: "approved" | "rejected" | "all_reviewed") => {
+    if (clearingRef.current || inFlightRef.current.size > 0) return;
     const label =
       mode === "approved"
         ? `${approvedCount} approved submission${approvedCount === 1 ? "" : "s"}`
-        : `${reviewedCount} reviewed (approved & rejected) submission${reviewedCount === 1 ? "" : "s"}`;
+        : mode === "rejected"
+          ? `${rejectedCount} rejected submission${rejectedCount === 1 ? "" : "s"}`
+          : `${reviewedCount} reviewed (approved & rejected) submission${reviewedCount === 1 ? "" : "s"}`;
     if (
       !confirm(
         `Remove ${label} from your history? Live published posts on the website will NOT be affected.`
@@ -78,6 +90,7 @@ export function SubmissionsList({
       return;
     }
 
+    clearingRef.current = true;
     setClearingMode(mode);
     setFeedback(null);
     try {
@@ -87,6 +100,7 @@ export function SubmissionsList({
     } catch {
       setFeedback({ tone: "danger", text: "Network error while clearing submissions. Please try again." });
     } finally {
+      clearingRef.current = false;
       setClearingMode(null);
     }
   };
@@ -126,7 +140,7 @@ export function SubmissionsList({
             {approvedCount > 0 && (
               <button
                 type="button"
-                disabled={clearingMode !== null || busyId !== null}
+                disabled={clearingMode !== null || anyBusy}
                 onClick={() => void handleBulkClear("approved")}
                 className="btn-secondary px-2.5 py-1 text-xs"
               >
@@ -138,10 +152,25 @@ export function SubmissionsList({
                 Clear Approved ({approvedCount})
               </button>
             )}
+            {rejectedCount > 0 && (
+              <button
+                type="button"
+                disabled={clearingMode !== null || anyBusy}
+                onClick={() => void handleBulkClear("rejected")}
+                className="btn-secondary px-2.5 py-1 text-xs"
+              >
+                {clearingMode === "rejected" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                Clear Rejected ({rejectedCount})
+              </button>
+            )}
             {rejectedCount > 0 && approvedCount > 0 && (
               <button
                 type="button"
-                disabled={clearingMode !== null || busyId !== null}
+                disabled={clearingMode !== null || anyBusy}
                 onClick={() => void handleBulkClear("all_reviewed")}
                 className="btn-danger px-2.5 py-1 text-xs"
               >
@@ -194,8 +223,11 @@ export function SubmissionsList({
                   {canEdit && (
                     <button
                       type="button"
-                      disabled={busyId === edit.id || clearingMode !== null}
-                      onClick={() => setEditing(edit)}
+                      disabled={Boolean(busyById[edit.id]) || clearingMode !== null}
+                      onClick={() => {
+                        setFeedback(null);
+                        setEditing(edit);
+                      }}
                       className="btn-secondary px-2.5 py-1 text-xs"
                     >
                       <Pencil className="h-3.5 w-3.5" />
@@ -205,9 +237,11 @@ export function SubmissionsList({
                   {(edit.status === "draft" || edit.status === "rejected") && (
                     <button
                       type="button"
-                      disabled={busyId === edit.id || clearingMode !== null}
+                      disabled={Boolean(busyById[edit.id]) || clearingMode !== null}
                       onClick={async () => {
-                        setBusyId(edit.id);
+                        if (inFlightRef.current.has(edit.id) || clearingRef.current) return;
+                        inFlightRef.current.add(edit.id);
+                        setBusyById((prev) => ({ ...prev, [edit.id]: true }));
                         setFeedback(null);
                         try {
                           const res = await submitDraftAction(edit.id);
@@ -216,12 +250,17 @@ export function SubmissionsList({
                         } catch {
                           setFeedback({ tone: "danger", text: "Network error while submitting. Please try again." });
                         } finally {
-                          setBusyId(null);
+                          inFlightRef.current.delete(edit.id);
+                          setBusyById((prev) => {
+                            const next = { ...prev };
+                            delete next[edit.id];
+                            return next;
+                          });
                         }
                       }}
                       className="btn-primary px-2.5 py-1 text-xs"
                     >
-                      {busyId === edit.id ? (
+                      {busyById[edit.id] ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <Send className="h-3.5 w-3.5" />
@@ -232,8 +271,9 @@ export function SubmissionsList({
                   {canDelete && (
                     <button
                       type="button"
-                      disabled={busyId === edit.id || clearingMode !== null}
+                      disabled={Boolean(busyById[edit.id]) || clearingMode !== null}
                       onClick={async () => {
+                        if (inFlightRef.current.has(edit.id) || clearingRef.current) return;
                         if (
                           !window.confirm(
                             edit.status === "draft"
@@ -243,7 +283,8 @@ export function SubmissionsList({
                         ) {
                           return;
                         }
-                        setBusyId(edit.id);
+                        inFlightRef.current.add(edit.id);
+                        setBusyById((prev) => ({ ...prev, [edit.id]: true }));
                         setFeedback(null);
                         try {
                           const res = await deleteDraftAction(edit.id);
@@ -252,12 +293,17 @@ export function SubmissionsList({
                         } catch {
                           setFeedback({ tone: "danger", text: "Network error while deleting. Please try again." });
                         } finally {
-                          setBusyId(null);
+                          inFlightRef.current.delete(edit.id);
+                          setBusyById((prev) => {
+                            const next = { ...prev };
+                            delete next[edit.id];
+                            return next;
+                          });
                         }
                       }}
                       className="btn-danger px-2.5 py-1 text-xs"
                     >
-                      {busyId === edit.id ? (
+                      {busyById[edit.id] ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <Trash2 className="h-3.5 w-3.5" />
@@ -330,6 +376,7 @@ export function SubmissionsList({
         semesters={semesters}
         sessions={sessions}
         subjects={subjects}
+        allowedScope={allowedScope}
         onClose={() => setEditing(null)}
         onSaved={(message) => setFeedback({ tone: "success", text: message })}
       />

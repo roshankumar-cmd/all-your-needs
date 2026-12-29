@@ -11,32 +11,39 @@ import {
   type SocialLinkEntry,
 } from "@/components/ui/social-icons";
 import { getSiteSettings } from "@/lib/queries/site";
+import { buildPublicPageMetadata } from "@/lib/seo";
+import { isSafeHttpUrl } from "@/lib/validators/content";
 
 export const revalidate = 300;
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPublicPageMetadata({
   title: "Contact — All Your Needs",
   description:
     "Send feedback, report missing notes, or get in touch with the All Your Needs team.",
-};
+  path: "/contact",
+});
 
 export default async function ContactPage() {
   const settings = await getSiteSettings();
+  const safeTelHref =
+    settings.contact_phone && /^\+?[0-9\s().-]{7,25}$/.test(settings.contact_phone.trim())
+      ? `tel:${settings.contact_phone.replace(/[^\d+]/g, "")}`
+      : null;
 
   const socialLinks: SocialLinkEntry[] = [
     settings.contact_email
       ? { kind: "email", label: "Send email via Gmail / Mail", href: `mailto:${settings.contact_email}` }
       : null,
-    settings.github_url
+    settings.github_url && isSafeHttpUrl(settings.github_url)
       ? { kind: "github", label: "GitHub", href: settings.github_url }
       : null,
-    settings.linkedin_url
+    settings.linkedin_url && isSafeHttpUrl(settings.linkedin_url)
       ? { kind: "linkedin", label: "LinkedIn", href: settings.linkedin_url }
       : null,
-    settings.instagram_url
+    settings.instagram_url && isSafeHttpUrl(settings.instagram_url)
       ? { kind: "instagram", label: "Instagram", href: settings.instagram_url }
       : null,
-    settings.website_url
+    settings.website_url && isSafeHttpUrl(settings.website_url)
       ? { kind: "website", label: "Website", href: settings.website_url }
       : null,
   ].filter(Boolean) as SocialLinkEntry[];
@@ -117,12 +124,16 @@ export default async function ContactPage() {
                         >
                           Phone / WhatsApp
                         </p>
-                        <a
-                          href={`tel:${settings.contact_phone.replace(/\s+/g, "")}`}
-                          className="font-medium underline-offset-4 hover:underline"
-                        >
-                          {settings.contact_phone}
-                        </a>
+                        {safeTelHref ? (
+                          <a
+                            href={safeTelHref}
+                            className="font-medium underline-offset-4 hover:underline"
+                          >
+                            {settings.contact_phone}
+                          </a>
+                        ) : (
+                          <span className="font-medium">{settings.contact_phone}</span>
+                        )}
                       </div>
                     </div>
                   )}

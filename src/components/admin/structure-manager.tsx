@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -45,6 +45,7 @@ export function StructureManager({
   const [newSession, setNewSession] = useState("");
   const [makeCurrent, setMakeCurrent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
   const toggleBranch = (id: string) => {
@@ -58,7 +59,11 @@ export function StructureManager({
     setCode("");
     setName("");
     setShortName("");
+    setCredits("4");
+    setSemesterId(defaultSem?.id ?? "");
+    setSessionId(currentSession?.id ?? "");
     setProfName("");
+    setSelectedBranches(branches.map((b) => b.id));
   };
 
   const startEdit = (subject: Subject) => {
@@ -95,6 +100,8 @@ export function StructureManager({
 
   const handleAddSubject = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setFeedback(null);
     try {
@@ -117,11 +124,14 @@ export function StructureManager({
     } catch {
       setFeedback({ tone: "danger", text: "Network error while saving subject. Please try again." });
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleToggleSem = async (sem: Semester) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setFeedback(null);
     try {
@@ -131,12 +141,15 @@ export function StructureManager({
     } catch {
       setFeedback({ tone: "danger", text: "Network error while updating semester. Please try again." });
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleAddSession = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setFeedback(null);
     try {
@@ -149,6 +162,7 @@ export function StructureManager({
     } catch {
       setFeedback({ tone: "danger", text: "Network error while creating session. Please try again." });
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };

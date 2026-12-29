@@ -378,7 +378,7 @@ export function SyllabusView({
                             >
                               Unit {unit.num}
                             </span>
-                            <span className="text-sm font-semibold">
+                            <span className="break-words [overflow-wrap:anywhere] text-sm font-semibold">
                               {unit.title}
                             </span>
                             {isUnitCompleted ? (
@@ -424,7 +424,7 @@ export function SyllabusView({
                                     : { borderColor: "var(--border)" }
                                 }
                               >
-                                <div className="flex min-w-0 items-start gap-2.5">
+                                <div className="flex min-w-0 flex-1 items-start gap-2.5">
                                   {topic.status === "completed" ? (
                                     <CheckCircle2
                                       className="mt-0.5 h-4 w-4 shrink-0"
@@ -441,13 +441,13 @@ export function SyllabusView({
                                       style={{ color: "var(--fg-muted)" }}
                                     />
                                   )}
-                                  <div>
-                                    <p className="text-sm font-medium">
+                                  <div className="min-w-0 flex-1">
+                                    <p className="break-words [overflow-wrap:anywhere] text-sm font-medium">
                                       {topic.topic_title}
                                     </p>
                                     {topic.notes && (
                                       <p
-                                        className="mt-0.5 text-xs"
+                                        className="mt-0.5 break-words [overflow-wrap:anywhere] text-xs"
                                         style={{ color: "var(--fg-muted)" }}
                                       >
                                         {topic.notes}

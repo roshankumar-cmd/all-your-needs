@@ -161,12 +161,17 @@ export async function getAllTeamMembers(): Promise<TeamMember[]> {
   if (!isSupabaseConfigured()) return DEFAULT_TEAM_MEMBERS;
 
   const supabase = await createServerSupabaseClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("team_members")
     .select("*")
     .order("is_creator", { ascending: false })
     .order("sort_order", { ascending: true })
     .order("created_at", { ascending: true });
+
+  if (error) {
+    console.error("[getAllTeamMembers]", error);
+    throw new Error("Failed to load team members.");
+  }
 
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL
     ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/public-docs`
@@ -179,12 +184,17 @@ export async function getContactMessages(): Promise<ContactMessage[]> {
   if (!isSupabaseConfigured()) return [];
 
   const supabase = await createServerSupabaseClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("contact_messages")
     .select("*")
     .order("is_read", { ascending: true })
     .order("created_at", { ascending: false })
     .limit(200);
+
+  if (error) {
+    console.error("[getContactMessages]", error);
+    throw new Error("Failed to load contact messages.");
+  }
 
   return (data ?? []) as ContactMessage[];
 }

@@ -80,7 +80,7 @@ export async function GET(request: Request) {
           href: `${basePath}/announcements?item=${encodeURIComponent(an.id)}`,
         })),
       ...daily
-        .filter((d) => d.homework_text)
+        .filter((d) => Boolean(d.homework_text?.trim()))
         .map((d) => ({
           id: d.id,
           category: "Homework" as const,
@@ -139,7 +139,7 @@ export async function GET(request: Request) {
         headers: {
           "Cache-Control": ctx.isPreviewMode
             ? "no-store"
-            : "public, s-maxage=300, stale-while-revalidate=600",
+            : "public, max-age=0, s-maxage=60, stale-while-revalidate=120",
         },
       }
     );

@@ -7,6 +7,49 @@ export function getSiteUrl(): string {
   return raw.replace(/\/+$/, "");
 }
 
+export function buildPublicPageMetadata({
+  title,
+  description,
+  path,
+  noIndex = false,
+}: {
+  title: string;
+  description: string;
+  path: string;
+  noIndex?: boolean;
+}): Metadata {
+  const canonicalUrl = `${getSiteUrl()}${path}`;
+  return {
+    title,
+    description,
+    alternates: {
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      title,
+      description,
+      url: canonicalUrl,
+      siteName: "All Your Needs",
+      type: "website",
+      images: [
+        {
+          url: "/og-image.png",
+          width: 1200,
+          height: 630,
+          alt: title,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: ["/og-image.png"],
+    },
+    ...(noIndex ? { robots: { index: false, follow: false } } : {}),
+  };
+}
+
 export async function buildStudentSectionMetadata({
   branch,
   sem,
@@ -34,27 +77,12 @@ export async function buildStudentSectionMetadata({
   const description = `${sectionDescription} (${ctx.branch.name}, ${ctx.semester.label}, ${ctx.session.label}).`;
   const basePath = buildStudentHref(ctx.branch.code, ctx.semester.number);
   const canonicalPath = sectionSlug ? `${basePath}/${sectionSlug}` : basePath;
-  const canonicalUrl = `${getSiteUrl()}${canonicalPath}`;
   const shouldNoIndex = ctx.isPreviewMode || !ctx.semester.is_active;
 
-  return {
+  return buildPublicPageMetadata({
     title,
     description,
-    alternates: {
-      canonical: canonicalUrl,
-    },
-    openGraph: {
-      title,
-      description,
-      url: canonicalUrl,
-      siteName: "All Your Needs",
-      type: "website",
-    },
-    twitter: {
-      card: "summary",
-      title,
-      description,
-    },
-    ...(shouldNoIndex ? { robots: { index: false, follow: false } } : {}),
-  };
+    path: canonicalPath,
+    noIndex: shouldNoIndex,
+  });
 }

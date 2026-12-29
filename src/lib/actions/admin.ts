@@ -667,7 +667,7 @@ export async function saveContentAction(input: {
     }
 
     // Main Admin publishes directly to live tables
-    const trimmedSummaryNote = input.summaryNote?.trim() || null;
+    const trimmedSummaryNote = input.summaryNote?.trim().slice(0, 500) || null;
 
     if (admin.profile.role === "main_admin" && input.submitMode === "publish") {
       if (validFiles.some((f) => f.bucket === "pending-docs") && !isServiceRoleConfigured()) {
@@ -848,6 +848,7 @@ export async function saveContentAction(input: {
       submitted_at: targetStatus === "pending" ? new Date().toISOString() : null,
       reviewed_by: null,
       reviewed_at: null,
+      ...(targetStatus === "pending" ? { review_note: null } : {}),
     };
 
     if (input.pendingEditId) {
@@ -1069,7 +1070,7 @@ export async function approvePendingEditAction(
   // Also allow reclaiming a stale 'processing' row (>5 min old) left by a prior crash.
   let { data: edit, error: claimErr } = await adminClient
     .from("pending_edits")
-    .update({ status: "processing" })
+    .update({ status: "processing", processing_started_at: new Date().toISOString() })
     .eq("id", pendingEditId)
     .eq("status", "pending")
     .select("*")
@@ -1134,7 +1135,7 @@ export async function approvePendingEditAction(
     });
     const trimmedSummaryNote =
       typeof edit.summary_note === "string" && edit.summary_note.trim()
-        ? edit.summary_note.trim()
+        ? edit.summary_note.trim().slice(0, 500)
         : null;
     const isInternalSyllabusQueueLabel =
       entityType === "syllabus_topics" &&
@@ -1333,11 +1334,12 @@ export async function approvePendingEditAction(
       }
     }
 
+    const safeReviewNote = reviewNote?.trim().slice(0, 1000) || null;
     const finalizePayload = {
       status: "approved",
       reviewed_by: admin.userId,
       reviewed_at: new Date().toISOString(),
-      review_note: reviewNote?.trim() || null,
+      review_note: safeReviewNote,
     };
     let { error: finalErr } = await adminClient
       .from("pending_edits")
@@ -1346,7 +1348,7 @@ export async function approvePendingEditAction(
       .eq("status", "processing");
 
     if (finalErr) {
-      // Retry once in case of transient DB error before surfacing failure
+      await new Promise((resolve) => setTimeout(resolve, 200));
       const retryRes = await adminClient
         .from("pending_edits")
         .update(finalizePayload)
@@ -1357,6 +1359,11 @@ export async function approvePendingEditAction(
 
     if (finalErr) {
       console.error("[approvePendingEditAction:finalize]", finalErr);
+      if (edit.action === "create" && createdLiveId) {
+        throw new Error(
+          "Could not finalize approval status; rolled back the new live record so you can safely retry."
+        );
+      }
       revalidateContentEntity(entityType);
       return {
         ok: false,
@@ -1388,7 +1395,7 @@ export async function approvePendingEditAction(
         pending_edit_id: pendingEditId,
         edit_action: edit.action,
         submitted_by: edit.submitted_by,
-        review_note: reviewNote?.trim() || null,
+        review_note: safeReviewNote,
       },
     });
 
@@ -1462,6 +1469,7 @@ export async function rejectPendingEditAction(
     return { ok: false, message: "Invalid submission identifier." };
   }
 
+  const safeReviewNote = reviewNote.trim().slice(0, 1000);
   const supabase = await createServerSupabaseClient();
   const { data: updated, error } = await supabase
     .from("pending_edits")
@@ -1469,7 +1477,7 @@ export async function rejectPendingEditAction(
       status: "rejected",
       reviewed_by: admin.userId,
       reviewed_at: new Date().toISOString(),
-      review_note: reviewNote.trim().slice(0, 1000) || "Please revise and resubmit.",
+      review_note: safeReviewNote || "Please revise and resubmit.",
     })
     .eq("id", pendingEditId)
     .eq("status", "pending")
@@ -1490,7 +1498,7 @@ export async function rejectPendingEditAction(
     action: "reject",
     entity_type: "pending_edits",
     entity_id: pendingEditId,
-    metadata: { review_note: reviewNote.trim() || null },
+    metadata: { review_note: safeReviewNote || null },
   });
 
   revalidateTag("admin-badges");
@@ -1564,11 +1572,16 @@ export async function deleteDraftAction(
 }
 
 export async function clearReviewedSubmissionsAction(
-  mode: "approved" | "all_reviewed" = "approved"
+  mode: "approved" | "rejected" | "all_reviewed" = "approved"
 ): Promise<{ ok: boolean; message: string }> {
   const admin = await requireAdmin();
   const supabase = await createServerSupabaseClient();
-  const statuses = mode === "approved" ? ["approved"] : ["approved", "rejected"];
+  const statuses =
+    mode === "approved"
+      ? ["approved"]
+      : mode === "rejected"
+        ? ["rejected"]
+        : ["approved", "rejected"];
 
   const { data: deletedRows, error } = await supabase
     .from("pending_edits")
@@ -1615,9 +1628,11 @@ export async function clearReviewedSubmissionsAction(
 
   revalidateTag("admin-badges");
   revalidatePath("/admin", "layout");
+  const modeLabel =
+    mode === "approved" ? "approved" : mode === "rejected" ? "rejected" : "reviewed";
   return {
     ok: true,
-    message: `Cleared ${deletedRows.length} ${mode === "approved" ? "approved" : "reviewed"} submission${deletedRows.length === 1 ? "" : "s"}.`,
+    message: `Cleared ${deletedRows.length} ${modeLabel} submission${deletedRows.length === 1 ? "" : "s"}.`,
   };
 }
 
@@ -1637,6 +1652,7 @@ export async function submitDraftAction(
       submitted_at: new Date().toISOString(),
       reviewed_by: null,
       reviewed_at: null,
+      review_note: null,
     })
     .eq("id", pendingEditId)
     .eq("submitted_by", admin.userId)
@@ -1899,7 +1915,7 @@ export async function createSessionAction(
   label: string,
   makeCurrent: boolean
 ): Promise<{ ok: boolean; message: string }> {
-  await requireMainAdmin();
+  const admin = await requireMainAdmin();
   const clean = label.trim().slice(0, 40);
   if (!clean) return { ok: false, message: "Enter a session label (e.g. 2027-28)." };
   const supabase = await createServerSupabaseClient();
@@ -1923,9 +1939,27 @@ export async function createSessionAction(
     });
     if (switchErr) {
       console.error("[createSessionAction:setCurrent]", switchErr);
+      await writeAuditLog({
+        actor_id: admin.userId,
+        actor_email: admin.email,
+        action: "create_session",
+        entity_type: "academic_sessions",
+        entity_id: inserted.id,
+        metadata: { label: clean, make_current: false, set_current_failed: true },
+      });
+      revalidateStructure();
       return { ok: false, message: `Session ${clean} added, but could not be marked current.` };
     }
   }
+
+  await writeAuditLog({
+    actor_id: admin.userId,
+    actor_email: admin.email,
+    action: "create_session",
+    entity_type: "academic_sessions",
+    entity_id: inserted.id,
+    metadata: { label: clean, make_current: makeCurrent },
+  });
 
   revalidateStructure();
   return { ok: true, message: `Session ${clean} added.` };
@@ -3222,6 +3256,9 @@ export async function bulkCreateSyllabusTopicsAction(input: {
   if (lines.length === 0) {
     return { ok: false, message: "Paste at least one topic (one per line)." };
   }
+  if (lines.some((line) => line.length < 2)) {
+    return { ok: false, message: "Each syllabus topic must be at least 2 characters long." };
+  }
   if (lines.length > 60) {
     return { ok: false, message: "Maximum 60 topics per bulk batch." };
   }
@@ -3677,6 +3714,23 @@ export async function scanStorageHygieneAction(): Promise<StorageHygieneReport> 
   };
 }
 
+const cleanupTargetsSchema = z
+  .array(
+    z.object({
+      bucket: z.enum(["pending-docs", "public-docs"]),
+      path: z
+        .string()
+        .trim()
+        .min(1, "Invalid storage path.")
+        .max(512, "Storage path is too long.")
+        .refine(
+          (p) => !p.includes("..") && !p.startsWith("/") && !p.includes("\\") && !p.includes("\0"),
+          "Invalid storage path."
+        ),
+    })
+  )
+  .max(500, "Maximum 500 files can be cleaned up per batch.");
+
 export async function cleanupOrphanStorageAction(
   targets: { bucket: "pending-docs" | "public-docs"; path: string }[]
 ): Promise<{ ok: boolean; message: string; removedCount: number }> {
@@ -3688,19 +3742,35 @@ export async function cleanupOrphanStorageAction(
       removedCount: 0,
     };
   }
-  if (!targets.length) {
+  const parsedTargets = cleanupTargetsSchema.safeParse(targets);
+  if (!parsedTargets.success) {
+    return {
+      ok: false,
+      message: parsedTargets.error.issues[0]?.message ?? "Invalid cleanup targets.",
+      removedCount: 0,
+    };
+  }
+  if (!parsedTargets.data.length) {
     return { ok: true, message: "No stale files selected.", removedCount: 0 };
   }
 
   const adminClient = createAdminSupabaseClient();
+  const needsPendingList = parsedTargets.data.some((t) => t.bucket === "pending-docs");
+  const needsPublicList = parsedTargets.data.some((t) => t.bucket === "public-docs");
 
-  // Re-verify server-side that every requested target is genuinely unreferenced/orphaned.
-  // Abort immediately if any reference query fails so live files can never be misclassified.
+  // Re-verify server-side that every requested target is genuinely unreferenced/orphaned
+  // and outside the 15-minute grace window for in-flight uploads.
   let sets: Awaited<ReturnType<typeof computeActiveStorageSets>>;
+  let pendingObjects: { path: string; size_bytes: number; created_at: string | null }[];
+  let publicObjects: { path: string; size_bytes: number; created_at: string | null }[];
   try {
-    sets = await computeActiveStorageSets(adminClient);
+    [sets, pendingObjects, publicObjects] = await Promise.all([
+      computeActiveStorageSets(adminClient),
+      needsPendingList ? listAllBucketFiles(adminClient, "pending-docs") : Promise.resolve([]),
+      needsPublicList ? listAllBucketFiles(adminClient, "public-docs") : Promise.resolve([]),
+    ]);
   } catch (err) {
-    console.error("[cleanupOrphanStorageAction:computeActiveStorageSets]", err);
+    console.error("[cleanupOrphanStorageAction:verify]", err);
     return {
       ok: false,
       message: "Aborted cleanup: could not verify active storage references. No files were deleted.",
@@ -3708,17 +3778,27 @@ export async function cleanupOrphanStorageAction(
     };
   }
 
+  const pendingCreatedByPath = new Map(pendingObjects.map((o) => [o.path, o.created_at]));
+  const publicCreatedByPath = new Map(publicObjects.map((o) => [o.path, o.created_at]));
+  const graceCutoffMs = Date.now() - 15 * 60 * 1000;
+  const isWithinGraceWindow = (createdAt: string | null | undefined) => {
+    if (!createdAt) return false;
+    const ts = Date.parse(createdAt);
+    return !Number.isNaN(ts) && ts > graceCutoffMs;
+  };
+
   const byBucket = new Map<"pending-docs" | "public-docs", string[]>();
-  for (const t of targets) {
-    if (t.bucket !== "pending-docs" && t.bucket !== "public-docs") continue;
-    if (!t.path || t.path.includes("..") || t.path.startsWith("/") || t.path.includes("\\") || t.path.includes("\0")) {
-      continue;
-    }
-    if (t.bucket === "pending-docs" && sets.activePendingPaths.has(t.path)) {
-      continue;
-    }
-    if (t.bucket === "public-docs" && sets.activePublicPaths.has(t.path)) {
-      continue;
+  for (const t of parsedTargets.data) {
+    if (t.bucket === "pending-docs") {
+      if (sets.activePendingPaths.has(t.path)) continue;
+      if (!sets.finishedPendingPaths.has(t.path) && isWithinGraceWindow(pendingCreatedByPath.get(t.path))) {
+        continue;
+      }
+    } else {
+      if (sets.activePublicPaths.has(t.path)) continue;
+      if (!sets.orphanedPublicPaths.has(t.path) && isWithinGraceWindow(publicCreatedByPath.get(t.path))) {
+        continue;
+      }
     }
     const list = byBucket.get(t.bucket) ?? [];
     list.push(t.path);

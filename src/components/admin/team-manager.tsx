@@ -266,6 +266,10 @@ export function TeamManager({
         setHasAllAccess(false);
         router.refresh();
       }
+    } catch {
+      const fb: FeedbackState = { tone: "danger", text: "Network error while creating sub-admin. Please try again." };
+      setCreateFeedback(fb);
+      showToast(fb);
     } finally {
       setCreatingSubAdmin(false);
     }
@@ -344,6 +348,10 @@ export function TeamManager({
         }
         router.refresh();
       }
+    } catch {
+      const fb: FeedbackState = { tone: "danger", text: "Network error while saving scope. Please try again." };
+      setScopeFeedback(fb);
+      showToast(fb);
     } finally {
       setAssigningScope(false);
     }
@@ -366,6 +374,10 @@ export function TeamManager({
       setUserFeedback((prev) => ({ ...prev, [person.user_id]: fb }));
       showToast(fb);
       if (res.ok) router.refresh();
+    } catch {
+      const fb: FeedbackState = { tone: "danger", text: "Network error while updating sub-admin. Please try again." };
+      setUserFeedback((prev) => ({ ...prev, [person.user_id]: fb }));
+      showToast(fb);
     } finally {
       setBusyUserAction(null);
     }
@@ -396,6 +408,10 @@ export function TeamManager({
         }
         router.refresh();
       }
+    } catch {
+      const fb: FeedbackState = { tone: "danger", text: "Network error while deleting sub-admin. Please try again." };
+      setUserFeedback((prev) => ({ ...prev, [person.user_id]: fb }));
+      showToast(fb);
     } finally {
       setBusyUserAction(null);
     }
@@ -427,6 +443,10 @@ export function TeamManager({
         }
         router.refresh();
       }
+    } catch {
+      const fb: FeedbackState = { tone: "danger", text: "Network error while removing scope. Please try again." };
+      setUserFeedback((prev) => ({ ...prev, [person.user_id]: fb }));
+      showToast(fb);
     } finally {
       setBusyScopeId(null);
     }

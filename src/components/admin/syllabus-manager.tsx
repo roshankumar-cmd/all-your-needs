@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
@@ -36,6 +36,7 @@ import type {
 interface TopicRow extends SyllabusTopic {
   semester?: Semester | null;
   branch?: Branch | null;
+  _canManage?: boolean;
 }
 
 export function SyllabusManager({
@@ -45,6 +46,7 @@ export function SyllabusManager({
   semesters,
   sessions,
   subjects,
+  allowedScope,
 }: {
   role: AdminRole;
   items: TopicRow[];
@@ -52,11 +54,41 @@ export function SyllabusManager({
   semesters: Semester[];
   sessions: AcademicSession[];
   subjects: Subject[];
+  allowedScope?: {
+    branchIds: string[] | null;
+    semesterIds: string[] | null;
+    subjectIds: string[] | null;
+  };
 }) {
   const router = useRouter();
   const isMain = role === "main_admin";
+  const selectableBranches = useMemo(
+    () =>
+      allowedScope?.branchIds
+        ? branches.filter((b) => allowedScope.branchIds!.includes(b.id))
+        : branches,
+    [branches, allowedScope?.branchIds]
+  );
+  const selectableSemesters = useMemo(
+    () =>
+      allowedScope?.semesterIds
+        ? semesters.filter((s) => allowedScope.semesterIds!.includes(s.id))
+        : semesters,
+    [semesters, allowedScope?.semesterIds]
+  );
+  const selectableSubjects = useMemo(
+    () =>
+      allowedScope?.subjectIds
+        ? subjects.filter((s) => allowedScope.subjectIds!.includes(s.id))
+        : subjects,
+    [subjects, allowedScope?.subjectIds]
+  );
+  const selectableBranchIds = useMemo(
+    () => selectableBranches.map((b) => b.id),
+    [selectableBranches]
+  );
   const currentSession = sessions.find((s) => s.is_current) ?? sessions[0];
-  const defaultSem = semesters.find((s) => s.is_default) ?? semesters[0];
+  const defaultSem = selectableSemesters.find((s) => s.is_default) ?? selectableSemesters[0];
   const allBranchIds = useMemo(() => branches.map((b) => b.id), [branches]);
 
   // Category & filter state
@@ -68,8 +100,13 @@ export function SyllabusManager({
 
   // Async states
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
-  const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [statusBusyById, setStatusBusyById] = useState<Record<string, boolean>>({});
+  const [deletingById, setDeletingById] = useState<Record<string, boolean>>({});
+  const statusInFlightRef = useRef<Set<string>>(new Set());
+  const deleteInFlightRef = useRef<Set<string>>(new Set());
+  const savingRef = useRef(false);
+  const inlineSavingRef = useRef(false);
+  const bulkSavingRef = useRef(false);
 
   // Inline quick-add per unit key (`subjectId::unitNumber`)
   const [inlineUnitKey, setInlineUnitKey] = useState<string | null>(null);
@@ -227,17 +264,21 @@ export function SyllabusManager({
   }) => {
     const subjId =
       preset?.subject_id ??
-      (selectedSubjectId !== "all" ? selectedSubjectId : subjects[0]?.id ?? "");
+      (selectedSubjectId !== "all" ? selectedSubjectId : selectableSubjects[0]?.id ?? "");
     const existingForSubj = items.filter((i) => i.subject_id === subjId);
     const maxUnit = existingForSubj.reduce((m, i) => Math.max(m, i.unit_number), 0);
 
+    setFeedback(null);
     setEditingItem(null);
     setFormState({
       session_id: currentSession?.id ?? "",
       semester_id:
         preset?.semester_id ??
         (selectedSemesterId !== "all" ? selectedSemesterId : defaultSem?.id ?? ""),
-      branch_ids: selectedBranchId !== "all" ? [selectedBranchId] : allBranchIds,
+      branch_ids:
+        selectedBranchId !== "all" && selectableBranchIds.includes(selectedBranchId)
+          ? [selectedBranchId]
+          : selectableBranchIds,
       subject_id: subjId,
       unit_number: preset?.unit_number ?? (maxUnit > 0 ? maxUnit + 1 : 1),
       unit_title: preset?.unit_title ?? "",
@@ -250,6 +291,7 @@ export function SyllabusManager({
   };
 
   const openEditModal = (item: TopicRow) => {
+    setFeedback(null);
     setEditingItem(item);
     setFormState({
       session_id: item.session_id,
@@ -278,10 +320,11 @@ export function SyllabusManager({
       preset && "branch_ids" in preset
         ? preset.branch_ids && preset.branch_ids.length > 0
           ? preset.branch_ids
-          : allBranchIds
-        : selectedBranchId !== "all"
+          : selectableBranchIds
+        : selectedBranchId !== "all" && selectableBranchIds.includes(selectedBranchId)
           ? [selectedBranchId]
-          : allBranchIds;
+          : selectableBranchIds;
+    setFeedback(null);
     setBulkState({
       session_id: preset?.session_id ?? currentSession?.id ?? "",
       semester_id:
@@ -290,7 +333,7 @@ export function SyllabusManager({
       branch_ids: resolvedBranches,
       subject_id:
         preset?.subject_id ??
-        (selectedSubjectId !== "all" ? selectedSubjectId : subjects[0]?.id ?? ""),
+        (selectedSubjectId !== "all" ? selectedSubjectId : selectableSubjects[0]?.id ?? ""),
       unit_number: preset?.unit_number ?? 1,
       unit_title: preset?.unit_title ?? "",
       status: "upcoming",
@@ -312,10 +355,12 @@ export function SyllabusManager({
   };
 
   const handleSave = async (submitMode: "draft" | "pending" | "publish") => {
+    if (savingRef.current) return;
     if (formState.branch_ids.length === 0) {
       setFeedback({ tone: "danger", text: "Select at least one branch." });
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     setFeedback(null);
     try {
@@ -342,7 +387,10 @@ export function SyllabusManager({
         setModalOpen(false);
         router.refresh();
       }
+    } catch {
+      setFeedback({ tone: "danger", text: "Network error while saving topic. Please try again." });
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -360,7 +408,8 @@ export function SyllabusManager({
     }
   ) => {
     e.preventDefault();
-    if (!inlineTitle.trim()) return;
+    if (inlineSavingRef.current || !inlineTitle.trim()) return;
+    inlineSavingRef.current = true;
     setInlineSaving(true);
     setFeedback(null);
     try {
@@ -393,17 +442,22 @@ export function SyllabusManager({
         setInlineNotes("");
         router.refresh();
       }
+    } catch {
+      setFeedback({ tone: "danger", text: "Network error while adding topic. Please try again." });
     } finally {
+      inlineSavingRef.current = false;
       setInlineSaving(false);
     }
   };
 
   const handleBulkSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (bulkSavingRef.current) return;
     if (bulkState.branch_ids.length === 0) {
       setFeedback({ tone: "danger", text: "Select at least one branch." });
       return;
     }
+    bulkSavingRef.current = true;
     setBulkSaving(true);
     setFeedback(null);
     try {
@@ -425,31 +479,45 @@ export function SyllabusManager({
         setBulkOpen(false);
         router.refresh();
       }
+    } catch {
+      setFeedback({ tone: "danger", text: "Network error while bulk-adding topics. Please try again." });
     } finally {
+      bulkSavingRef.current = false;
       setBulkSaving(false);
     }
   };
 
   const handleQuickStatus = async (topicId: string, status: SyllabusStatus) => {
-    setStatusBusyId(topicId);
+    if (statusInFlightRef.current.has(topicId)) return;
+    statusInFlightRef.current.add(topicId);
+    setStatusBusyById((prev) => ({ ...prev, [topicId]: true }));
     setFeedback(null);
     try {
       const res = await quickUpdateSyllabusStatusAction({ topicId, status });
       setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
       router.refresh();
+    } catch {
+      setFeedback({ tone: "danger", text: "Network error while updating status. Please try again." });
     } finally {
-      setStatusBusyId(null);
+      statusInFlightRef.current.delete(topicId);
+      setStatusBusyById((prev) => {
+        const next = { ...prev };
+        delete next[topicId];
+        return next;
+      });
     }
   };
 
   const handleDelete = async (item: TopicRow) => {
+    if (deleteInFlightRef.current.has(item.id)) return;
     const label = `Unit ${item.unit_number}: ${item.topic_title}`;
     const promptMsg = isMain
       ? `Delete "${label}" permanently from the live syllabus?`
       : `Send a delete request for "${label}" to Main Admin?`;
     if (!window.confirm(promptMsg)) return;
 
-    setDeletingId(item.id);
+    deleteInFlightRef.current.add(item.id);
+    setDeletingById((prev) => ({ ...prev, [item.id]: true }));
     setFeedback(null);
     try {
       const res = await deleteOrRequestDeleteAction({
@@ -464,8 +532,15 @@ export function SyllabusManager({
       });
       setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
       router.refresh();
+    } catch {
+      setFeedback({ tone: "danger", text: "Network error while deleting topic. Please try again." });
     } finally {
-      setDeletingId(null);
+      deleteInFlightRef.current.delete(item.id);
+      setDeletingById((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
     }
   };
 
@@ -858,8 +933,8 @@ export function SyllabusManager({
                           <ul className="mt-3 space-y-2">
                             {unit.topics.map((topic) => {
                               const branchBadge = formatBranchLabel(topic);
-                              const busyStatus = statusBusyId === topic.id;
-                              const busyDelete = deletingId === topic.id;
+                              const busyStatus = Boolean(statusBusyById[topic.id]);
+                              const busyDelete = Boolean(deletingById[topic.id]);
 
                               return (
                                 <li
@@ -891,6 +966,9 @@ export function SyllabusManager({
                                         </span>
                                         {branchBadge && (
                                           <Badge tone="neutral">{branchBadge}</Badge>
+                                        )}
+                                        {topic._canManage === false && (
+                                          <Badge tone="neutral">Read-only</Badge>
                                         )}
                                       </div>
                                       {topic.notes && (
@@ -933,7 +1011,8 @@ export function SyllabusManager({
                                             <button
                                               key={opt}
                                               type="button"
-                                              disabled={busyStatus || active}
+                                              disabled={busyStatus || active || topic._canManage === false}
+                                              title={topic._canManage === false ? "Outside your assigned scope" : undefined}
                                               onClick={() =>
                                                 handleQuickStatus(topic.id, opt)
                                               }
@@ -964,6 +1043,8 @@ export function SyllabusManager({
 
                                     <button
                                       type="button"
+                                      disabled={topic._canManage === false}
+                                      title={topic._canManage === false ? "Outside your assigned scope" : undefined}
                                       onClick={() => openEditModal(topic)}
                                       aria-label={`Edit ${topic.topic_title}`}
                                       className="btn-secondary px-2 py-1.5 text-xs"
@@ -972,7 +1053,8 @@ export function SyllabusManager({
                                     </button>
                                     <button
                                       type="button"
-                                      disabled={busyDelete}
+                                      disabled={busyDelete || topic._canManage === false}
+                                      title={topic._canManage === false ? "Outside your assigned scope" : undefined}
                                       onClick={() => handleDelete(topic)}
                                       aria-label={`Delete ${topic.topic_title}`}
                                       className="btn-danger px-2 py-1.5 text-xs"
@@ -1119,7 +1201,7 @@ export function SyllabusManager({
                 className="field-input"
               >
                 <option value="">Select subject</option>
-                {subjects.map((s) => (
+                {selectableSubjects.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.short_name}
                     {s.code ? ` (${s.code})` : ""}
@@ -1141,7 +1223,7 @@ export function SyllabusManager({
                 }
                 className="field-input"
               >
-                {semesters.map((s) => (
+                {selectableSemesters.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label}
                   </option>
@@ -1159,19 +1241,21 @@ export function SyllabusManager({
                   setFormState((p) => ({
                     ...p,
                     branch_ids:
-                      p.branch_ids.length === branches.length ? [] : allBranchIds,
+                      p.branch_ids.length === selectableBranches.length
+                        ? []
+                        : selectableBranchIds,
                   }))
                 }
                 className="text-[11px] font-medium hover:underline"
                 style={{ color: "var(--accent)" }}
               >
-                {formState.branch_ids.length === branches.length
+                {formState.branch_ids.length === selectableBranches.length
                   ? "Clear all"
                   : "Select all"}
               </button>
             </div>
             <div className="flex flex-wrap gap-2">
-              {branches.map((b) => {
+              {selectableBranches.map((b) => {
                 const selected = formState.branch_ids.includes(b.id);
                 return (
                   <label
@@ -1372,7 +1456,7 @@ export function SyllabusManager({
                 }
                 className="field-input"
               >
-                {subjects.map((s) => (
+                {selectableSubjects.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.short_name}
                     {s.code ? ` (${s.code})` : ""}
@@ -1393,7 +1477,7 @@ export function SyllabusManager({
                 }
                 className="field-input"
               >
-                {semesters.map((s) => (
+                {selectableSemesters.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label}
                   </option>
@@ -1405,7 +1489,7 @@ export function SyllabusManager({
           <fieldset>
             <legend className="mb-1.5 text-xs font-medium">Applies To Branches *</legend>
             <div className="flex flex-wrap gap-2">
-              {branches.map((b) => {
+              {selectableBranches.map((b) => {
                 const selected = bulkState.branch_ids.includes(b.id);
                 return (
                   <label

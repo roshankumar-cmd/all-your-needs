@@ -212,25 +212,66 @@ export function canAdminSeeEntitySection(
 ): boolean {
   if (admin.profile.role === "main_admin") return true;
   if (admin.profile.has_all_access) return true;
-  return admin.scopes.some((scope) => {
-    switch (entityType) {
-      case "daily_updates":
-        return scope.can_manage_daily;
-      case "class_notes":
-        return scope.can_manage_notes;
-      case "assignments":
-        return scope.can_manage_assignments;
-      case "syllabus_topics":
-        return scope.can_manage_syllabus;
-      case "important_questions":
-        return scope.can_manage_questions;
-      case "exams":
-        return scope.can_manage_exams;
-      case "opportunities":
-        return scope.can_manage_opportunities;
-      case "announcements":
-        return scope.can_manage_announcements;
-    }
-  });
+  return admin.scopes.some((scope) => scopeAllowsEntity(scope, entityType));
+}
+
+function scopeAllowsEntity(
+  scope: AdminScope,
+  entityType: ContentEntityType
+): boolean {
+  switch (entityType) {
+    case "daily_updates":
+      return scope.can_manage_daily;
+    case "class_notes":
+      return scope.can_manage_notes;
+    case "assignments":
+      return scope.can_manage_assignments;
+    case "syllabus_topics":
+      return scope.can_manage_syllabus;
+    case "important_questions":
+      return scope.can_manage_questions;
+    case "exams":
+      return scope.can_manage_exams;
+    case "opportunities":
+      return scope.can_manage_opportunities;
+    case "announcements":
+      return scope.can_manage_announcements;
+  }
+}
+
+export interface AdminAllowedScopeIds {
+  branchIds: string[] | null;
+  semesterIds: string[] | null;
+  subjectIds: string[] | null;
+}
+
+/**
+ * Returns the union of allowed branch/semester/subject IDs for a scoped sub-admin,
+ * or `null` per dimension when unrestricted (main admin, has_all_access, or wildcard scope).
+ */
+export function getAdminAllowedScopeIds(
+  admin: AuthenticatedAdmin,
+  entityType?: ContentEntityType
+): AdminAllowedScopeIds {
+  if (admin.profile.role === "main_admin" || admin.profile.has_all_access) {
+    return { branchIds: null, semesterIds: null, subjectIds: null };
+  }
+  const matching = entityType
+    ? admin.scopes.filter((s) => scopeAllowsEntity(s, entityType))
+    : admin.scopes;
+
+  const branchIds = matching.some((s) => !s.branch_id)
+    ? null
+    : Array.from(new Set(matching.map((s) => s.branch_id).filter(Boolean) as string[]));
+  const semesterIds = matching.some((s) => !s.semester_id)
+    ? null
+    : Array.from(new Set(matching.map((s) => s.semester_id).filter(Boolean) as string[]));
+  const isGlobal = entityType === "opportunities" || entityType === "announcements";
+  const subjectIds =
+    isGlobal || matching.some((s) => !s.subject_id)
+      ? null
+      : Array.from(new Set(matching.map((s) => s.subject_id).filter(Boolean) as string[]));
+
+  return { branchIds, semesterIds, subjectIds };
 }
 

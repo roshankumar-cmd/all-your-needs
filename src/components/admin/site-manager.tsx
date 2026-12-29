@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import {
   Check,
   ExternalLink,
@@ -18,12 +18,14 @@ import {
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { compressImageIfNeeded, verifyMagicBytes } from "@/components/admin/pdf-uploader";
 import {
   deleteContactMessageAction,
   deleteTeamMemberAction,
   markContactMessageReadAction,
   toggleSupportEnabledAction,
-  updateSiteSettingsAction,
+  updateAboutSettingsAction,
+  updateContactSettingsAction,
   updateSupportSettingsAction,
   upsertTeamMemberAction,
 } from "@/lib/actions/site";
@@ -38,6 +40,7 @@ const ALLOWED_PHOTO_TYPES = new Set([
   "image/gif",
 ]);
 const MAX_TEAM_PHOTO_BYTES = 10 * 1024 * 1024; // 10 MB (direct browser upload)
+const MAX_RAW_PHOTO_BYTES = 25 * 1024 * 1024; // 25 MB pre-compression safety cap
 
 type ActiveTab = "about" | "contact" | "support" | "messages";
 
@@ -124,33 +127,71 @@ export function SiteManager({
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Keep local form fields synchronized when server props refresh
+  useEffect(() => {
+    setTagline(initialSettings.about_tagline);
+    setStory(initialSettings.about_story);
+    setContactEmail(initialSettings.contact_email ?? "");
+    setContactPhone(initialSettings.contact_phone ?? "");
+    setContactLocation(initialSettings.contact_location ?? "");
+    setResponseHours(initialSettings.response_hours ?? "");
+    setGithubUrl(initialSettings.github_url ?? "");
+    setLinkedinUrl(initialSettings.linkedin_url ?? "");
+    setInstagramUrl(initialSettings.instagram_url ?? "");
+    setWebsiteUrl(initialSettings.website_url ?? "");
+    setSupportEnabled(initialSettings.support_enabled ?? true);
+    setSupportAccountName(initialSettings.support_account_name ?? "");
+    setSupportUpiId(initialSettings.support_upi_id ?? "");
+    setSupportQrPath(initialSettings.support_qr_path);
+    setSupportQrUrl(initialSettings.support_qr_url);
+  }, [initialSettings]);
+
   const unreadCount = initialMessages.filter((m) => !m.is_read).length;
 
-  const saveSettings = (e: React.FormEvent) => {
+  const saveAboutSettings = (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
     startTransition(async () => {
-      const res = await updateSiteSettingsAction({
-        about_tagline: tagline,
-        about_story: story,
-        contact_email: contactEmail,
-        contact_phone: contactPhone,
-        contact_location: contactLocation,
-        response_hours: responseHours,
-        github_url: githubUrl,
-        linkedin_url: linkedinUrl,
-        instagram_url: instagramUrl,
-        website_url: websiteUrl,
-      });
-      setFeedback(res);
-      if (res.ok) router.refresh();
+      try {
+        const res = await updateAboutSettingsAction({
+          about_tagline: tagline,
+          about_story: story,
+        });
+        setFeedback(res);
+        if (res.ok) router.refresh();
+      } catch {
+        setFeedback({ ok: false, message: "Network error while saving About details. Please try again." });
+      }
     });
   };
 
-  const handleQrUpload = async (file: File | undefined) => {
-    if (!file) return;
+  const saveContactSettings = (e: React.FormEvent) => {
+    e.preventDefault();
     setFeedback(null);
-    if (!ALLOWED_PHOTO_TYPES.has(file.type)) {
+    startTransition(async () => {
+      try {
+        const res = await updateContactSettingsAction({
+          contact_email: contactEmail,
+          contact_phone: contactPhone,
+          contact_location: contactLocation,
+          response_hours: responseHours,
+          github_url: githubUrl,
+          linkedin_url: linkedinUrl,
+          instagram_url: instagramUrl,
+          website_url: websiteUrl,
+        });
+        setFeedback(res);
+        if (res.ok) router.refresh();
+      } catch {
+        setFeedback({ ok: false, message: "Network error while saving Contact details. Please try again." });
+      }
+    });
+  };
+
+  const handleQrUpload = async (rawFile: File | undefined) => {
+    if (!rawFile) return;
+    setFeedback(null);
+    if (!ALLOWED_PHOTO_TYPES.has(rawFile.type)) {
       setFeedback({
         ok: false,
         message: "Only JPEG, PNG, WebP, or GIF images are allowed.",
@@ -158,10 +199,10 @@ export function SiteManager({
       if (qrInputRef.current) qrInputRef.current.value = "";
       return;
     }
-    if (file.size > MAX_TEAM_PHOTO_BYTES) {
+    if (rawFile.size > MAX_RAW_PHOTO_BYTES) {
       setFeedback({
         ok: false,
-        message: "QR image must be 10 MB or smaller.",
+        message: "QR image exceeds the 25 MB raw image limit.",
       });
       if (qrInputRef.current) qrInputRef.current.value = "";
       return;
@@ -169,6 +210,23 @@ export function SiteManager({
 
     setUploadingQr(true);
     try {
+      const validMagic = await verifyMagicBytes(rawFile);
+      if (!validMagic) {
+        setFeedback({
+          ok: false,
+          message: "QR image contents do not match its declared image format.",
+        });
+        return;
+      }
+      const file = await compressImageIfNeeded(rawFile);
+      if (file.size > MAX_TEAM_PHOTO_BYTES) {
+        setFeedback({
+          ok: false,
+          message: "QR image must be 10 MB or smaller.",
+        });
+        return;
+      }
+
       const supabase = createClient();
       const safeName = sanitizeFileName(file.name, file.type);
       const uniqueId =
@@ -271,10 +329,10 @@ export function SiteManager({
     setMemberOpen(true);
   };
 
-  const handlePhotoUpload = async (file: File | undefined) => {
-    if (!file) return;
+  const handlePhotoUpload = async (rawFile: File | undefined) => {
+    if (!rawFile) return;
     setFeedback(null);
-    if (!ALLOWED_PHOTO_TYPES.has(file.type)) {
+    if (!ALLOWED_PHOTO_TYPES.has(rawFile.type)) {
       setFeedback({
         ok: false,
         message: "Only JPEG, PNG, WebP, or GIF images are allowed.",
@@ -282,10 +340,10 @@ export function SiteManager({
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
-    if (file.size > MAX_TEAM_PHOTO_BYTES) {
+    if (rawFile.size > MAX_RAW_PHOTO_BYTES) {
       setFeedback({
         ok: false,
-        message: "Photo must be 10 MB or smaller.",
+        message: "Photo exceeds the 25 MB raw image limit.",
       });
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
@@ -293,6 +351,23 @@ export function SiteManager({
 
     setUploadingPhoto(true);
     try {
+      const validMagic = await verifyMagicBytes(rawFile);
+      if (!validMagic) {
+        setFeedback({
+          ok: false,
+          message: "Photo contents do not match its declared image format.",
+        });
+        return;
+      }
+      const file = await compressImageIfNeeded(rawFile);
+      if (file.size > MAX_TEAM_PHOTO_BYTES) {
+        setFeedback({
+          ok: false,
+          message: "Photo must be 10 MB or smaller.",
+        });
+        return;
+      }
+
       const supabase = createClient();
       const safeName = sanitizeFileName(file.name, file.type);
       const uniqueId =
@@ -323,6 +398,8 @@ export function SiteManager({
         ok: true,
         message: "Photo uploaded directly to storage. Click Save Member to publish it.",
       });
+    } catch {
+      setFeedback({ ok: false, message: "Network error while uploading photo. Please try again." });
     } finally {
       setUploadingPhoto(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -333,11 +410,15 @@ export function SiteManager({
     e.preventDefault();
     setFeedback(null);
     startTransition(async () => {
-      const res = await upsertTeamMemberAction(memberForm);
-      setFeedback(res);
-      if (res.ok) {
-        setMemberOpen(false);
-        router.refresh();
+      try {
+        const res = await upsertTeamMemberAction(memberForm);
+        setFeedback(res);
+        if (res.ok) {
+          setMemberOpen(false);
+          router.refresh();
+        }
+      } catch {
+        setFeedback({ ok: false, message: "Network error while saving team member. Please try again." });
       }
     });
   };
@@ -346,18 +427,26 @@ export function SiteManager({
     if (!confirm(`Remove "${m.full_name}" from the About page?`)) return;
     setFeedback(null);
     startTransition(async () => {
-      const res = await deleteTeamMemberAction(m.id);
-      setFeedback(res);
-      if (res.ok) router.refresh();
+      try {
+        const res = await deleteTeamMemberAction(m.id);
+        setFeedback(res);
+        if (res.ok) router.refresh();
+      } catch {
+        setFeedback({ ok: false, message: "Network error while removing team member. Please try again." });
+      }
     });
   };
 
   const toggleRead = (m: ContactMessage) => {
     setFeedback(null);
     startTransition(async () => {
-      const res = await markContactMessageReadAction(m.id, !m.is_read);
-      setFeedback(res);
-      if (res.ok) router.refresh();
+      try {
+        const res = await markContactMessageReadAction(m.id, !m.is_read);
+        setFeedback(res);
+        if (res.ok) router.refresh();
+      } catch {
+        setFeedback({ ok: false, message: "Network error while updating message status. Please try again." });
+      }
     });
   };
 
@@ -365,9 +454,13 @@ export function SiteManager({
     if (!confirm(`Delete message from "${m.sender_name}"?`)) return;
     setFeedback(null);
     startTransition(async () => {
-      const res = await deleteContactMessageAction(m.id);
-      setFeedback(res);
-      if (res.ok) router.refresh();
+      try {
+        const res = await deleteContactMessageAction(m.id);
+        setFeedback(res);
+        if (res.ok) router.refresh();
+      } catch {
+        setFeedback({ ok: false, message: "Network error while deleting message. Please try again." });
+      }
     });
   };
 
@@ -465,7 +558,7 @@ export function SiteManager({
       {/* TAB 1: About & Team Photos */}
       {tab === "about" && (
         <div className="space-y-6">
-          <form onSubmit={saveSettings} className="surface-card space-y-4 p-6">
+          <form onSubmit={saveAboutSettings} className="surface-card space-y-4 p-6">
             <h2 className="text-xl font-semibold">About Page Intro</h2>
             <div>
               <label htmlFor="about-tagline" className="field-label">
@@ -880,7 +973,7 @@ export function SiteManager({
 
       {/* TAB 2: Contact Details */}
       {tab === "contact" && (
-        <form onSubmit={saveSettings} className="surface-card space-y-4 p-6">
+        <form onSubmit={saveContactSettings} className="surface-card space-y-4 p-6">
           <h2 className="text-xl font-semibold">Public Contact Details</h2>
           <p className="text-xs" style={{ color: "var(--fg-muted)" }}>
             Leave any field blank to hide it on the public Contact page.

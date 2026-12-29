@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, QrCode, User } from "lucide-react";
+import { isSafeHttpUrl } from "@/lib/validators/content";
 
 export function SupportCard({
   accountName,
@@ -30,7 +31,8 @@ export function SupportCard({
     }, 2000);
   };
 
-  const hasContent = Boolean(qrUrl || upiId);
+  const safeQrUrl = qrUrl && isSafeHttpUrl(qrUrl) ? qrUrl : null;
+  const hasContent = Boolean(safeQrUrl || upiId);
 
   const handleCopy = async () => {
     if (!upiId) return;
@@ -77,7 +79,7 @@ export function SupportCard({
 
   return (
     <section className="surface-card mx-auto max-w-lg p-6 sm:p-8">
-      {qrUrl && (
+      {safeQrUrl && (
         <div className="flex flex-col items-center">
           <div
             className="rounded-xl border bg-white p-3 shadow-xs"
@@ -85,7 +87,7 @@ export function SupportCard({
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={qrUrl}
+              src={safeQrUrl}
               alt={accountName ? `UPI QR code for ${accountName}` : "UPI QR code"}
               className="h-56 w-56 object-contain sm:h-64 sm:w-64"
             />
@@ -97,7 +99,7 @@ export function SupportCard({
       )}
 
       <div
-        className={`space-y-3 ${qrUrl ? "mt-6 border-t pt-6" : ""}`}
+        className={`space-y-3 ${safeQrUrl ? "mt-6 border-t pt-6" : ""}`}
         style={{ borderColor: "var(--border)" }}
       >
         {accountName && (

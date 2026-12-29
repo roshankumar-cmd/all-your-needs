@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { ModalDialog } from "@/components/ui/dialog";
@@ -42,6 +42,7 @@ export function DraftEditModal({
   semesters,
   sessions,
   subjects,
+  allowedScope,
   onClose,
   onSaved,
 }: {
@@ -52,18 +53,34 @@ export function DraftEditModal({
   semesters: Semester[];
   sessions: AcademicSession[];
   subjects: Subject[];
+  allowedScope?: {
+    branchIds: string[] | null;
+    semesterIds: string[] | null;
+    subjectIds: string[] | null;
+  };
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
   const router = useRouter();
   const isMain = role === "main_admin";
-  const allBranchIds = branches.map((b) => b.id);
+  const selectableBranches = allowedScope?.branchIds
+    ? branches.filter((b) => allowedScope.branchIds!.includes(b.id))
+    : branches;
+  const selectableSemesters = allowedScope?.semesterIds
+    ? semesters.filter((s) => allowedScope.semesterIds!.includes(s.id))
+    : semesters;
+  const selectableSubjects = allowedScope?.subjectIds
+    ? subjects.filter((s) => allowedScope.subjectIds!.includes(s.id))
+    : subjects;
+  const selectableBranchIds = selectableBranches.map((b) => b.id);
 
   const [formState, setFormState] = useState<Record<string, any>>({});
   const [uploadedFiles, setUploadedFiles] = useState<PendingFileMeta[]>([]);
   const [removedDocumentIds, setRemovedDocumentIds] = useState<string[]>([]);
   const [summaryNote, setSummaryNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [uploadingFiles, setUploadingFiles] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -76,7 +93,7 @@ export function DraftEditModal({
           ? p.branch_ids
           : edit.branch_id
             ? [edit.branch_id]
-            : allBranchIds;
+            : selectableBranchIds;
     const extLinksText = Array.isArray(p.external_links)
       ? p.external_links
           .map((l: { label?: string; url?: string }) => `${l.label ?? ""} | ${l.url ?? ""}`)
@@ -127,6 +144,7 @@ export function DraftEditModal({
   };
 
   const handleSave = async (submitMode: "draft" | "pending" | "publish") => {
+    if (savingRef.current || uploadingFiles) return;
     const selectedBranches: string[] = Array.isArray(formState.branch_ids)
       ? formState.branch_ids
       : [];
@@ -134,7 +152,16 @@ export function DraftEditModal({
       setError("Select at least one branch.");
       return;
     }
+    if (
+      entityType === "class_notes" &&
+      Boolean(formState.is_chapter_complete) &&
+      String(formState.unit_name ?? "").trim().length < 2
+    ) {
+      setError("Unit / Chapter name is required for complete chapter notes.");
+      return;
+    }
 
+    savingRef.current = true;
     setSaving(true);
     setError(null);
     try {
@@ -191,7 +218,10 @@ export function DraftEditModal({
       onSaved(res.message);
       onClose();
       router.refresh();
+    } catch {
+      setError("Network error while saving draft. Please try again.");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -243,7 +273,7 @@ export function DraftEditModal({
                 className="field-input"
               >
                 <option value="">Select subject</option>
-                {subjects.map((s) => (
+                {selectableSubjects.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.short_name}
                     {s.code ? ` (${s.code})` : ""}
@@ -264,8 +294,8 @@ export function DraftEditModal({
               onChange={(e) => updateField("semester_id", e.target.value)}
               className="field-input"
             >
-              {isGlobalEntity && <option value="">All semesters</option>}
-              {semesters.map((s) => (
+              {isGlobalEntity && !allowedScope?.semesterIds && <option value="">All semesters</option>}
+              {selectableSemesters.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label}
                 </option>
@@ -284,19 +314,19 @@ export function DraftEditModal({
                     : [];
                   updateField(
                     "branch_ids",
-                    current.length === branches.length ? [] : allBranchIds
+                    current.length === selectableBranches.length ? [] : selectableBranchIds
                   );
                 }}
                 className="text-[11px] font-medium hover:underline"
                 style={{ color: "var(--accent)" }}
               >
-                {(formState.branch_ids?.length ?? 0) === branches.length
+                {(formState.branch_ids?.length ?? 0) === selectableBranches.length
                   ? "Clear all"
                   : "Select all"}
               </button>
             </div>
             <div className="flex flex-wrap gap-2">
-              {branches.map((b) => {
+              {selectableBranches.map((b) => {
                 const selected =
                   Array.isArray(formState.branch_ids) &&
                   formState.branch_ids.includes(b.id);
@@ -490,11 +520,12 @@ export function DraftEditModal({
               </div>
               <div>
                 <label htmlFor="de-unit-name" className="mb-1 block text-xs font-medium">
-                  Unit Name
+                  {Boolean(formState.is_chapter_complete) ? "Unit / Chapter Name *" : "Unit Name"}
                 </label>
                 <input
                   id="de-unit-name"
                   type="text"
+                  required={Boolean(formState.is_chapter_complete)}
                   maxLength={180}
                   placeholder="e.g. Atomic Structure"
                   value={formState.unit_name ?? ""}
@@ -1206,6 +1237,7 @@ export function DraftEditModal({
               bucket="pending-docs"
               uploadedFiles={uploadedFiles}
               onChange={setUploadedFiles}
+              onUploadingChange={setUploadingFiles}
             />
           </div>
         )}
@@ -1232,14 +1264,14 @@ export function DraftEditModal({
           </button>
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || uploadingFiles}
             onClick={() => handleSave("draft")}
             className="btn-secondary"
           >
             Save Draft
           </button>
-          <button type="submit" disabled={saving} className="btn-primary">
-            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+          <button type="submit" disabled={saving || uploadingFiles} className="btn-primary">
+            {(saving || uploadingFiles) && <Loader2 className="h-4 w-4 animate-spin" />}
             {isMain
               ? "Publish Live"
               : edit.status === "rejected"
