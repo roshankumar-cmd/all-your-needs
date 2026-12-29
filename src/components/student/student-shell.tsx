@@ -360,7 +360,11 @@ export function StudentShell({
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(true)}
-                  aria-label="Open navigation menu"
+                  aria-label={
+                    anyFreshUpdate
+                      ? "Open navigation menu — new updates available"
+                      : "Open navigation menu"
+                  }
                   aria-expanded={drawerOpen}
                   aria-haspopup="dialog"
                   className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors hover:bg-[var(--surface-muted)] lg:hidden"

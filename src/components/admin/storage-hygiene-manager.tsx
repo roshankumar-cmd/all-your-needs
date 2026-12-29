@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { HardDrive, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -20,12 +20,14 @@ export function StorageHygieneManager({
   const [report, setReport] = useState<StorageHygieneReport>(initialReport);
   const [scanning, setScanning] = useState(false);
   const [cleaning, setCleaning] = useState(false);
+  const busyRef = useRef(false);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(
     initialReport.ok ? null : { tone: "danger", text: initialReport.message ?? "Scan failed." }
   );
 
   const handleScan = async () => {
-    if (scanning || cleaning) return;
+    if (busyRef.current || scanning || cleaning) return;
+    busyRef.current = true;
     setScanning(true);
     setFeedback(null);
     try {
@@ -37,12 +39,13 @@ export function StorageHygieneManager({
     } catch {
       setFeedback({ tone: "danger", text: "Network error while scanning storage. Please try again." });
     } finally {
+      busyRef.current = false;
       setScanning(false);
     }
   };
 
   const handleCleanup = async () => {
-    if (scanning || cleaning || report.staleObjects.length === 0) return;
+    if (busyRef.current || scanning || cleaning || report.staleObjects.length === 0) return;
     if (
       !window.confirm(
         `Permanently delete ${report.staleObjects.length} stale / unreferenced file(s) from Supabase Storage? Active live files and active drafts are NOT touched.`
@@ -51,6 +54,7 @@ export function StorageHygieneManager({
       return;
     }
 
+    busyRef.current = true;
     setCleaning(true);
     setFeedback(null);
     try {
@@ -71,6 +75,7 @@ export function StorageHygieneManager({
     } catch {
       setFeedback({ tone: "danger", text: "Network error while cleaning up storage. Please try again." });
     } finally {
+      busyRef.current = false;
       setCleaning(false);
     }
   };

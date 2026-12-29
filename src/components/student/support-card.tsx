@@ -15,17 +15,22 @@ export function SupportCard({
 }) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, []);
 
   const markCopied = () => {
+    if (!mountedRef.current) return;
     setCopied(true);
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
+      if (!mountedRef.current) return;
       setCopied(false);
       timerRef.current = null;
     }, 2000);
@@ -43,6 +48,7 @@ export function SupportCard({
       try {
         const textarea = document.createElement("textarea");
         textarea.value = upiId;
+        textarea.readOnly = true;
         textarea.style.position = "fixed";
         textarea.style.opacity = "0";
         document.body.appendChild(textarea);

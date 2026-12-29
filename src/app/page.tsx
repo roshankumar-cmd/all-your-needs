@@ -64,6 +64,7 @@ export default async function HomePage() {
             branches={branches}
             semesters={semesters}
             sessionLabel={session?.label ?? ""}
+            hasCurrentSession={Boolean(session && (isPreviewMode || session.is_current))}
           />
         </div>
       </main>

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { SearchIndexItem } from "@/components/student/student-shell";
+import { ANNOUNCEMENT_PRIORITY_LABELS } from "@/lib/constants";
 import { getStudentContext, getStudentShellData } from "@/lib/queries/student";
 import { buildStudentHref, formatShortDate, getTodayISO } from "@/lib/utils";
 
@@ -83,7 +84,10 @@ export async function GET(request: Request) {
           id: an.id,
           category: "Announcement" as const,
           title: truncate(an.title, 120),
-          subtitle: truncate(`${formatEnumLabel(an.priority)} · ${formatShortDate(an.announcement_date)}`, 100),
+          subtitle: truncate(
+            `${ANNOUNCEMENT_PRIORITY_LABELS[an.priority as keyof typeof ANNOUNCEMENT_PRIORITY_LABELS] ?? formatEnumLabel(an.priority)} · ${formatShortDate(an.announcement_date)}`,
+            100
+          ),
           href: `${basePath}/announcements?item=${encodeURIComponent(an.id)}`,
         })),
       ...daily

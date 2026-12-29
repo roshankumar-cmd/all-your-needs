@@ -335,28 +335,16 @@ async function removeLiveDocuments(
   }
 
   if (docs.length > 0) {
-    const byBucket = new Map<"pending-docs" | "public-docs", string[]>();
-    const verifiedDocIds: string[] = [];
+    // Delete DB document rows per chunk and immediately clean that chunk's storage objects
+    // so a failure in a later chunk never leaves earlier deleted rows' storage files orphaned.
+    for (let i = 0; i < docs.length; i += 200) {
+      const docChunk = docs.slice(i, i + 200);
+      const chunkIds = docChunk
+        .map((d) => d.id)
+        .filter((id): id is string => typeof id === "string");
+      if (!chunkIds.length) continue;
 
-    for (const d of docs) {
-      verifiedDocIds.push(d.id as string);
-      if (
-        (d.bucket === "public-docs" || d.bucket === "pending-docs") &&
-        typeof d.storage_path === "string" &&
-        isSafeStoragePath(d.storage_path)
-      ) {
-        const list = byBucket.get(d.bucket) ?? [];
-        list.push(d.storage_path);
-        byBucket.set(d.bucket, list);
-      }
-    }
-
-    // Delete DB document rows first so failed DB deletes never leave broken storage links (M19)
-    for (let i = 0; i < verifiedDocIds.length; i += 200) {
-      let delQuery = adminClient
-        .from("documents")
-        .delete()
-        .in("id", verifiedDocIds.slice(i, i + 200));
+      let delQuery = adminClient.from("documents").delete().in("id", chunkIds);
       if (scope) {
         delQuery = delQuery
           .eq("entity_type", scope.entityType)
@@ -367,16 +355,28 @@ async function removeLiveDocuments(
         console.error("[removeLiveDocuments:delete]", delErr);
         throw new Error("Could not remove attachment records.");
       }
-    }
 
-    for (const [bucket, paths] of byBucket.entries()) {
-      const uniquePaths = Array.from(new Set(paths));
-      for (let i = 0; i < uniquePaths.length; i += 100) {
-        const { error: rmErr } = await adminClient.storage
-          .from(bucket)
-          .remove(uniquePaths.slice(i, i + 100));
-        if (rmErr) {
-          console.error(`[removeLiveDocuments:storage:${bucket}]`, rmErr);
+      const byBucket = new Map<"pending-docs" | "public-docs", string[]>();
+      for (const d of docChunk) {
+        if (
+          (d.bucket === "public-docs" || d.bucket === "pending-docs") &&
+          typeof d.storage_path === "string" &&
+          isSafeStoragePath(d.storage_path)
+        ) {
+          const list = byBucket.get(d.bucket) ?? [];
+          list.push(d.storage_path);
+          byBucket.set(d.bucket, list);
+        }
+      }
+      for (const [bucket, paths] of byBucket.entries()) {
+        const uniquePaths = Array.from(new Set(paths));
+        for (let j = 0; j < uniquePaths.length; j += 100) {
+          const { error: rmErr } = await adminClient.storage
+            .from(bucket)
+            .remove(uniquePaths.slice(j, j + 100));
+          if (rmErr) {
+            console.error(`[removeLiveDocuments:storage:${bucket}]`, rmErr);
+          }
         }
       }
     }
@@ -751,7 +751,18 @@ export async function saveContentAction(input: {
       }
 
       const insertedDirectDocIds: string[] = [];
+      const promotedDocIds: string[] = [];
       const rollbackLiveWrite = async () => {
+        if (promotedDocIds.length > 0 && liveId && isServiceRoleConfigured()) {
+          try {
+            await removeLiveDocuments(promotedDocIds, {
+              entityType: input.entityType,
+              entityId: liveId,
+            });
+          } catch (promoRbErr) {
+            console.error("[saveContentAction:rollbackPromotedDocs]", promoRbErr);
+          }
+        }
         if (insertedDirectDocIds.length > 0) {
           const { error: docRbErr } = await supabase
             .from("documents")
@@ -791,7 +802,8 @@ export async function saveContentAction(input: {
               validFiles,
               admin.userId,
               true,
-              true
+              true,
+              promotedDocIds
             );
           } catch (promoteErr) {
             await rollbackLiveWrite();
@@ -1155,6 +1167,7 @@ export async function approvePendingEditAction(
       })
       .eq("id", pendingEditId)
       .eq("status", "processing")
+      .eq("manual_review_required", false)
       .or(
         `processing_started_at.lt.${staleCutoffIso},and(processing_started_at.is.null,updated_at.lt.${staleCutoffIso})`
       )
@@ -1430,19 +1443,29 @@ export async function approvePendingEditAction(
           "Could not finalize approval status; rolled back the new live record so you can safely retry."
         );
       }
+      const { error: lockErr } = await adminClient
+        .from("pending_edits")
+        .update({ manual_review_required: true })
+        .eq("id", pendingEditId)
+        .eq("status", "processing");
+      if (lockErr) {
+        console.error("[approvePendingEditAction:lockFinalizeFailure]", lockErr);
+      }
       revalidateContentEntity(entityType);
       return {
         ok: false,
         message:
-          "Content was published, but updating the approval queue status failed. Please refresh and verify before retrying.",
+          "Content was published, but updating the approval queue status failed. This item has been locked for manual review so retrying cannot duplicate attachments.",
       };
     }
 
     // Defer live document removals until after finalize succeeds so failed approvals never destroy attachments
+    let removedDocsFailed = false;
     if (removedIds.length > 0 && liveId) {
       try {
         await removeLiveDocuments(removedIds, { entityType, entityId: liveId });
       } catch (rmDocErr) {
+        removedDocsFailed = true;
         console.error("[approvePendingEditAction:removeLiveDocuments]", rmDocErr);
       }
     }
@@ -1471,11 +1494,17 @@ export async function approvePendingEditAction(
         edit_action: edit.action,
         submitted_by: edit.submitted_by,
         review_note: safeReviewNote,
+        ...(removedDocsFailed ? { removed_docs_cleanup_failed: true } : {}),
       },
     });
 
     revalidateContentEntity(entityType);
-    return { ok: true, message: "Approved and published to the student portal." };
+    return {
+      ok: true,
+      message: removedDocsFailed
+        ? "Approved and published, but some removed attachments could not be deleted — please verify the item's files."
+        : "Approved and published to the student portal.",
+    };
   } catch (err: unknown) {
     unstable_rethrow(err);
     // Roll back any newly inserted live row so a retry cannot create duplicates
@@ -1530,11 +1559,19 @@ export async function approvePendingEditAction(
       }
     }
     if (rollbackFailed) {
+      const { error: lockErr } = await adminClient
+        .from("pending_edits")
+        .update({ manual_review_required: true })
+        .eq("id", pendingEditId)
+        .eq("status", "processing");
+      if (lockErr) {
+        console.error("[approvePendingEditAction:lockRollbackFailure]", lockErr);
+      }
       console.error("[approvePendingEditAction]", err);
       const baseMsg = err instanceof Error ? err.message : "Approval failed.";
       return {
         ok: false,
-        message: `${baseMsg} Automatic rollback could not be fully verified — keeping this item locked so retrying cannot create duplicates. Please inspect the live list before retrying.`,
+        message: `${baseMsg} Automatic rollback could not be fully verified — keeping this item locked for manual review so retrying cannot create duplicates. Please inspect the live list before retrying.`,
       };
     }
     // Release claim back to pending on failure
@@ -2302,7 +2339,10 @@ export async function createSubAdminAction(input: {
   if (profErr) {
     console.error("[createSubAdminAction:profile]", profErr);
     // Roll back orphaned auth user
-    await adminClient.auth.admin.deleteUser(created.user.id);
+    const { error: rollbackAuthErr } = await adminClient.auth.admin.deleteUser(created.user.id);
+    if (rollbackAuthErr) {
+      console.error("[createSubAdminAction:rollbackAuthUser]", rollbackAuthErr);
+    }
     return { ok: false, message: "Could not create admin profile. Please try again." };
   }
 
@@ -3404,9 +3444,13 @@ export async function bulkCreateSyllabusTopicsAction(input: {
   } else {
     existingQuery = existingQuery.is("branch_ids", null);
   }
-  const { data: existing } = await existingQuery
+  const { data: existing, error: existingErr } = await existingQuery
     .order("sort_order", { ascending: false })
     .limit(1);
+  if (existingErr) {
+    console.error("[bulkCreateSyllabusTopicsAction:existing]", existingErr);
+    return { ok: false, message: "Could not read existing syllabus order. Please try again." };
+  }
 
   const startOrder = (existing?.[0]?.sort_order ?? 0) + 1;
 
@@ -3934,8 +3978,13 @@ export async function cleanupOrphanStorageAction(
         storageBatchErrors += 1;
         continue;
       }
-      removedCount += data?.length ?? chunk.length;
-      for (const p of chunk) {
+      const confirmedPaths = Array.isArray(data)
+        ? data
+            .map((entry) => entry?.name)
+            .filter((name): name is string => typeof name === "string" && name.length > 0)
+        : chunk;
+      removedCount += confirmedPaths.length;
+      for (const p of confirmedPaths) {
         removedKeys.add(`${bucket}:${p}`);
       }
     }

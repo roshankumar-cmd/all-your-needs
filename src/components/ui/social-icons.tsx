@@ -3,7 +3,9 @@ import { isSafeHttpUrl } from "@/lib/validators/content";
 
 function isSafeSocialHref(link: SocialLinkEntry): boolean {
   if (link.kind === "email") {
-    return /^mailto:[^\s@?&#,;]+@[^\s@?&#,;]+\.[^\s@?&#,;]+$/i.test(link.href.trim());
+    return /^mailto:[^\s\x00-\x1f\x7f@?&#,;]+@[^\s\x00-\x1f\x7f@?&#,;]+\.[^\s\x00-\x1f\x7f@?&#,;]+$/i.test(
+      link.href.trim()
+    );
   }
   return isSafeHttpUrl(link.href);
 }

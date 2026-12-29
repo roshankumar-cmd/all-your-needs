@@ -77,12 +77,15 @@ function isSafeIsoDateTime(value: string): boolean {
   return !Number.isNaN(Date.parse(value));
 }
 
+const HAS_TZ_OFFSET_RE = /(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
+
 const optionalIsoDateTime = z
   .string()
   .optional()
   .nullable()
   .transform((v) => (v && v.trim() !== "" ? v.trim() : null))
-  .refine((v) => v === null || isSafeIsoDateTime(v), "Enter a valid date and time.");
+  .refine((v) => v === null || isSafeIsoDateTime(v), "Enter a valid date and time.")
+  .transform((v) => (v === null || HAS_TZ_OFFSET_RE.test(v) ? v : `${v}+05:30`));
 
 const optionalCoercedInt = (min: number, max: number) =>
   z.preprocess(

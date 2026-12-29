@@ -45,9 +45,9 @@ const fetchDirectoryOverviewCached = unstable_cache(
       { data: semesters, error: semestersErr },
       { data: sessions, error: sessionsErr },
     ] = await Promise.all([
-      supabase.from("branches").select("*").eq("is_active", true).order("sort_order"),
-      supabase.from("semesters").select("*").order("number"),
-      supabase.from("academic_sessions").select("*").order("is_current", { ascending: false }).limit(1),
+      supabase.from("branches").select("*").eq("is_active", true).order("sort_order").order("id", { ascending: true }),
+      supabase.from("semesters").select("*").order("number").order("id", { ascending: true }),
+      supabase.from("academic_sessions").select("*").order("is_current", { ascending: false }).order("starts_on", { ascending: false }).order("id", { ascending: true }).limit(1),
     ]);
     if (branchesErr) throw new Error(`Failed to fetch branches: ${branchesErr.message}`);
     if (semestersErr) throw new Error(`Failed to fetch semesters: ${semestersErr.message}`);
@@ -282,6 +282,7 @@ const fetchDailyUpdatesCached = unstable_cache(
       .order("sort_order", { ascending: true, nullsFirst: true })
       .order("update_date", { ascending: false })
       .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
       .limit(150);
     if (error) throw new Error(`Failed to fetch daily updates: ${error.message}`);
 
@@ -316,6 +317,7 @@ const fetchClassNotesCached = unstable_cache(
         .order("sort_order", { ascending: true, nullsFirst: true })
         .order("topic_date", { ascending: false })
         .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
         .limit(150),
       supabase
         .from("class_notes")
@@ -328,6 +330,7 @@ const fetchClassNotesCached = unstable_cache(
         .order("sort_order", { ascending: true, nullsFirst: true })
         .order("topic_date", { ascending: false })
         .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
         .limit(150),
     ]);
     if (dailyRes.error) {
@@ -369,6 +372,7 @@ const fetchAssignmentsCached = unstable_cache(
       .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
       .order("sort_order", { ascending: true, nullsFirst: true })
       .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
       .limit(150);
     if (error) throw new Error(`Failed to fetch assignments: ${error.message}`);
 
@@ -400,6 +404,7 @@ const fetchSyllabusTopicsCached = unstable_cache(
       .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
       .order("unit_number", { ascending: true })
       .order("sort_order", { ascending: true })
+      .order("id", { ascending: true })
       .limit(500);
     if (error) throw new Error(`Failed to fetch syllabus topics: ${error.message}`);
 
@@ -433,6 +438,7 @@ const fetchImportantQuestionsCached = unstable_cache(
       .order("is_professor_marked", { ascending: false })
       .order("unit_number", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
       .limit(200);
     if (error) throw new Error(`Failed to fetch important questions: ${error.message}`);
 
@@ -471,6 +477,7 @@ const fetchExamsCached = unstable_cache(
       .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
       .order("sort_order", { ascending: true, nullsFirst: true })
       .order("exam_date", { ascending: true })
+      .order("id", { ascending: true })
       .limit(100);
     if (error) throw new Error(`Failed to fetch exams: ${error.message}`);
 
@@ -490,21 +497,47 @@ export const getExams = cache(async (ctx: StudentContextData): Promise<Exam[]> =
 });
 
 const fetchOpportunitiesCached = unstable_cache(
-  async (sessionId: string, semesterId: string, branchId: string) => {
+  async (sessionId: string, semesterId: string, branchId: string, today: string) => {
     const supabase = createPublicSupabaseClient();
-    const { data, error } = await supabase
-      .from("opportunities")
-      .select("id, session_id, semester_id, branch_id, branch_ids, title, opportunity_type, organizer, mode, location, prize_pool, team_size, registration_deadline, event_start_date, event_end_date, details, registration_url, external_links, sort_order, update_note, created_at, updated_at, branch:branches(*), semester:semesters(*)")
-      .eq("session_id", sessionId)
-      .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
-      .or(`semester_id.is.null,semester_id.eq.${semesterId}`)
-      .order("sort_order", { ascending: true, nullsFirst: true })
-      .order("registration_deadline", { ascending: true, nullsFirst: false })
-      .order("event_start_date", { ascending: true, nullsFirst: false })
-      .limit(100);
-    if (error) throw new Error(`Failed to fetch opportunities: ${error.message}`);
+    const todayStart = `${today}T00:00:00+05:30`;
+    const selectCols =
+      "id, session_id, semester_id, branch_id, branch_ids, title, opportunity_type, organizer, mode, location, prize_pool, team_size, registration_deadline, event_start_date, event_end_date, details, registration_url, external_links, sort_order, update_note, created_at, updated_at, branch:branches(*), semester:semesters(*)";
+    const [openRes, pastRes] = await Promise.all([
+      supabase
+        .from("opportunities")
+        .select(selectCols)
+        .eq("session_id", sessionId)
+        .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+        .or(`semester_id.is.null,semester_id.eq.${semesterId}`)
+        .or(`registration_deadline.is.null,registration_deadline.gte.${todayStart}`)
+        .order("sort_order", { ascending: true, nullsFirst: true })
+        .order("registration_deadline", { ascending: true, nullsFirst: false })
+        .order("event_start_date", { ascending: true, nullsFirst: false })
+        .order("id", { ascending: true })
+        .limit(100),
+      supabase
+        .from("opportunities")
+        .select(selectCols)
+        .eq("session_id", sessionId)
+        .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
+        .or(`semester_id.is.null,semester_id.eq.${semesterId}`)
+        .lt("registration_deadline", todayStart)
+        .order("registration_deadline", { ascending: false })
+        .order("id", { ascending: true })
+        .limit(50),
+    ]);
+    if (openRes.error) throw new Error(`Failed to fetch opportunities: ${openRes.error.message}`);
+    if (pastRes.error) throw new Error(`Failed to fetch past opportunities: ${pastRes.error.message}`);
 
-    return attachDocuments("opportunities", (data ?? []) as unknown as Opportunity[]);
+    const seen = new Set<string>();
+    const merged: Opportunity[] = [];
+    for (const row of [...((openRes.data ?? []) as unknown as Opportunity[]), ...((pastRes.data ?? []) as unknown as Opportunity[])]) {
+      if (!seen.has(row.id)) {
+        seen.add(row.id);
+        merged.push(row);
+      }
+    }
+    return attachDocuments("opportunities", merged);
   },
   ["opportunities"],
   { revalidate: REVALIDATE_SECONDS, tags: ["content:opportunities"] }
@@ -514,7 +547,7 @@ export const getOpportunities = cache(async (ctx: StudentContextData): Promise<O
   if (ctx.isPreviewMode) {
     return getPreviewOpportunities();
   }
-  return fetchOpportunitiesCached(ctx.session.id, ctx.semester.id, ctx.branch.id);
+  return fetchOpportunitiesCached(ctx.session.id, ctx.semester.id, ctx.branch.id, getTodayISO());
 });
 
 const fetchAnnouncementsCached = unstable_cache(
@@ -530,6 +563,7 @@ const fetchAnnouncementsCached = unstable_cache(
       .order("sort_order", { ascending: true, nullsFirst: true })
       .order("announcement_date", { ascending: false })
       .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
       .limit(100);
     if (error) throw new Error(`Failed to fetch announcements: ${error.message}`);
 
@@ -564,7 +598,7 @@ const fetchShellDailyCached = unstable_cache(
         .in("subject_id", subjectIds)
         .or(`branch_ids.is.null,branch_ids.cs.{${branchId}}`)
         .not("homework_text", "is", null)
-        .neq("homework_text", "")
+        .filter("homework_text", "match", "[^[:space:]]")
         .order("update_date", { ascending: false })
         .order("id", { ascending: false })
         .limit(150),

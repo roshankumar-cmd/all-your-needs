@@ -36,7 +36,7 @@ Clean, minimal academic hub for **CSE, IT, ECE, and MECH** built to scale from *
 ### 1. Create a Supabase Project
 1. Go to [supabase.com](https://supabase.com) and create a project.
 2. Open **SQL Editor** and run the migration files **in order** (`supabase/migrations/`), or push them via Supabase CLI (`supabase db push`):
-   - `001_schema.sql` through `028_security_column_grants_and_rls_hardening.sql`
+   - `001_schema.sql` through `029_fix_documents_public_read_and_hardening.sql`
    - *(Optional sample data: `005_optional_demo_data.sql`)*
 
 ### 2. Create Your First Main Admin

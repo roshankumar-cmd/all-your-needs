@@ -135,34 +135,67 @@ export function SiteManager({
   const uploadingPhotoRef = useRef(false);
   const photoUploadGenRef = useRef(0);
   const actionBusyRef = useRef(false);
-  const pendingSyncRef = useRef<"about" | "contact" | "support" | "support_toggle" | null>(null);
+  const mountedRef = useRef(true);
+  const pendingSyncRef = useRef<
+    | { section: "about"; tagline: string; story: string }
+    | {
+        section: "contact";
+        contactEmail: string;
+        contactPhone: string;
+        contactLocation: string;
+        responseHours: string;
+        githubUrl: string;
+        linkedinUrl: string;
+        instagramUrl: string;
+        websiteUrl: string;
+      }
+    | {
+        section: "support";
+        supportEnabled: boolean;
+        supportAccountName: string;
+        supportUpiId: string;
+        supportQrPath: string | null;
+        supportQrUrl: string | null;
+      }
+    | { section: "support_toggle"; supportEnabled: boolean }
+    | null
+  >(null);
 
-  // Only synchronize the specific section that was just saved so router.refresh()
-  // never wipes unsaved edits or uploaded-but-unsaved QR/photo drafts in other tabs.
   useEffect(() => {
-    const target = pendingSyncRef.current;
-    if (!target) return;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      qrUploadGenRef.current += 1;
+      photoUploadGenRef.current += 1;
+    };
+  }, []);
+
+  // Only synchronize fields that match the submitted snapshot so a delayed
+  // router.refresh() never wipes edits or QR uploads started right after saving.
+  useEffect(() => {
+    const pending = pendingSyncRef.current;
+    if (!pending) return;
     pendingSyncRef.current = null;
-    if (target === "about") {
-      setTagline(initialSettings.about_tagline);
-      setStory(initialSettings.about_story);
-    } else if (target === "contact") {
-      setContactEmail(initialSettings.contact_email ?? "");
-      setContactPhone(initialSettings.contact_phone ?? "");
-      setContactLocation(initialSettings.contact_location ?? "");
-      setResponseHours(initialSettings.response_hours ?? "");
-      setGithubUrl(initialSettings.github_url ?? "");
-      setLinkedinUrl(initialSettings.linkedin_url ?? "");
-      setInstagramUrl(initialSettings.instagram_url ?? "");
-      setWebsiteUrl(initialSettings.website_url ?? "");
-    } else if (target === "support") {
-      setSupportEnabled(initialSettings.support_enabled ?? true);
-      setSupportAccountName(initialSettings.support_account_name ?? "");
-      setSupportUpiId(initialSettings.support_upi_id ?? "");
-      setSupportQrPath(initialSettings.support_qr_path);
-      setSupportQrUrl(initialSettings.support_qr_url);
-    } else if (target === "support_toggle") {
-      setSupportEnabled(initialSettings.support_enabled ?? true);
+    if (pending.section === "about") {
+      setTagline((prev) => (prev === pending.tagline ? initialSettings.about_tagline : prev));
+      setStory((prev) => (prev === pending.story ? initialSettings.about_story : prev));
+    } else if (pending.section === "contact") {
+      setContactEmail((prev) => (prev === pending.contactEmail ? initialSettings.contact_email ?? "" : prev));
+      setContactPhone((prev) => (prev === pending.contactPhone ? initialSettings.contact_phone ?? "" : prev));
+      setContactLocation((prev) => (prev === pending.contactLocation ? initialSettings.contact_location ?? "" : prev));
+      setResponseHours((prev) => (prev === pending.responseHours ? initialSettings.response_hours ?? "" : prev));
+      setGithubUrl((prev) => (prev === pending.githubUrl ? initialSettings.github_url ?? "" : prev));
+      setLinkedinUrl((prev) => (prev === pending.linkedinUrl ? initialSettings.linkedin_url ?? "" : prev));
+      setInstagramUrl((prev) => (prev === pending.instagramUrl ? initialSettings.instagram_url ?? "" : prev));
+      setWebsiteUrl((prev) => (prev === pending.websiteUrl ? initialSettings.website_url ?? "" : prev));
+    } else if (pending.section === "support") {
+      setSupportEnabled((prev) => (prev === pending.supportEnabled ? initialSettings.support_enabled ?? true : prev));
+      setSupportAccountName((prev) => (prev === pending.supportAccountName ? initialSettings.support_account_name ?? "" : prev));
+      setSupportUpiId((prev) => (prev === pending.supportUpiId ? initialSettings.support_upi_id ?? "" : prev));
+      setSupportQrPath((prev) => (prev === pending.supportQrPath ? initialSettings.support_qr_path : prev));
+      setSupportQrUrl((prev) => (prev === pending.supportQrUrl ? initialSettings.support_qr_url : prev));
+    } else if (pending.section === "support_toggle") {
+      setSupportEnabled((prev) => (prev === pending.supportEnabled ? initialSettings.support_enabled ?? true : prev));
     }
   }, [initialSettings]);
 
@@ -174,16 +207,17 @@ export function SiteManager({
     e.preventDefault();
     if (actionBusyRef.current) return;
     actionBusyRef.current = true;
+    const snapshot = { tagline, story };
     setFeedback(null);
     startTransition(async () => {
       try {
         const res = await updateAboutSettingsAction({
-          about_tagline: tagline,
-          about_story: story,
+          about_tagline: snapshot.tagline,
+          about_story: snapshot.story,
         });
         setFeedback(res);
         if (res.ok) {
-          pendingSyncRef.current = "about";
+          pendingSyncRef.current = { section: "about", ...snapshot };
           router.refresh();
         }
       } catch {
@@ -198,22 +232,32 @@ export function SiteManager({
     e.preventDefault();
     if (actionBusyRef.current) return;
     actionBusyRef.current = true;
+    const snapshot = {
+      contactEmail,
+      contactPhone,
+      contactLocation,
+      responseHours,
+      githubUrl,
+      linkedinUrl,
+      instagramUrl,
+      websiteUrl,
+    };
     setFeedback(null);
     startTransition(async () => {
       try {
         const res = await updateContactSettingsAction({
-          contact_email: contactEmail,
-          contact_phone: contactPhone,
-          contact_location: contactLocation,
-          response_hours: responseHours,
-          github_url: githubUrl,
-          linkedin_url: linkedinUrl,
-          instagram_url: instagramUrl,
-          website_url: websiteUrl,
+          contact_email: snapshot.contactEmail,
+          contact_phone: snapshot.contactPhone,
+          contact_location: snapshot.contactLocation,
+          response_hours: snapshot.responseHours,
+          github_url: snapshot.githubUrl,
+          linkedin_url: snapshot.linkedinUrl,
+          instagram_url: snapshot.instagramUrl,
+          website_url: snapshot.websiteUrl,
         });
         setFeedback(res);
         if (res.ok) {
-          pendingSyncRef.current = "contact";
+          pendingSyncRef.current = { section: "contact", ...snapshot };
           router.refresh();
         }
       } catch {
@@ -225,7 +269,7 @@ export function SiteManager({
   };
 
   const handleQrUpload = async (rawFile: File | undefined) => {
-    if (!rawFile || uploadingQrRef.current) return;
+    if (!rawFile || uploadingQrRef.current || actionBusyRef.current) return;
     setFeedback(null);
     if (!ALLOWED_PHOTO_TYPES.has(rawFile.type)) {
       setFeedback({
@@ -282,7 +326,12 @@ export function SiteManager({
           upsert: false,
         });
 
-      if (qrUploadGenRef.current !== gen) return;
+      if (!mountedRef.current || qrUploadGenRef.current !== gen) {
+        if (!error) {
+          void supabase.storage.from("public-docs").remove([path]).catch(() => {});
+        }
+        return;
+      }
 
       if (error) {
         setFeedback({ ok: false, message: `Upload failed: ${error.message}` });
@@ -297,13 +346,15 @@ export function SiteManager({
         message: "QR image uploaded directly to storage. Click Save Support Details to publish it.",
       });
     } catch {
-      if (qrUploadGenRef.current === gen) {
+      if (mountedRef.current && qrUploadGenRef.current === gen) {
         setFeedback({ ok: false, message: "Network error while uploading QR image. Please try again." });
       }
     } finally {
       uploadingQrRef.current = false;
-      setUploadingQr(false);
-      if (qrInputRef.current) qrInputRef.current.value = "";
+      if (mountedRef.current) {
+        setUploadingQr(false);
+        if (qrInputRef.current) qrInputRef.current.value = "";
+      }
     }
   };
 
@@ -311,19 +362,26 @@ export function SiteManager({
     e.preventDefault();
     if (actionBusyRef.current || uploadingQrRef.current) return;
     actionBusyRef.current = true;
+    const snapshot = {
+      supportEnabled,
+      supportAccountName,
+      supportUpiId,
+      supportQrPath,
+      supportQrUrl,
+    };
     setFeedback(null);
     startTransition(async () => {
       try {
         const res = await updateSupportSettingsAction({
-          support_enabled: supportEnabled,
-          support_account_name: supportAccountName,
-          support_upi_id: supportUpiId,
-          support_qr_path: supportQrPath,
-          support_qr_url: supportQrUrl,
+          support_enabled: snapshot.supportEnabled,
+          support_account_name: snapshot.supportAccountName,
+          support_upi_id: snapshot.supportUpiId,
+          support_qr_path: snapshot.supportQrPath,
+          support_qr_url: snapshot.supportQrUrl,
         });
         setFeedback(res);
         if (res.ok) {
-          pendingSyncRef.current = "support";
+          pendingSyncRef.current = { section: "support", ...snapshot };
           router.refresh();
         }
       } catch {
@@ -346,7 +404,7 @@ export function SiteManager({
         if (!res.ok) setSupportEnabled(!next);
         setFeedback(res);
         if (res.ok) {
-          pendingSyncRef.current = "support_toggle";
+          pendingSyncRef.current = { section: "support_toggle", supportEnabled: next };
           router.refresh();
         }
       } catch {
@@ -393,7 +451,7 @@ export function SiteManager({
   };
 
   const handlePhotoUpload = async (rawFile: File | undefined) => {
-    if (!rawFile || uploadingPhotoRef.current) return;
+    if (!rawFile || uploadingPhotoRef.current || actionBusyRef.current) return;
     setFeedback(null);
     if (!ALLOWED_PHOTO_TYPES.has(rawFile.type)) {
       setFeedback({
@@ -450,7 +508,12 @@ export function SiteManager({
           upsert: false,
         });
 
-      if (photoUploadGenRef.current !== gen) return;
+      if (!mountedRef.current || photoUploadGenRef.current !== gen) {
+        if (!error) {
+          void supabase.storage.from("public-docs").remove([path]).catch(() => {});
+        }
+        return;
+      }
 
       if (error) {
         setFeedback({ ok: false, message: `Upload failed: ${error.message}` });
@@ -468,13 +531,15 @@ export function SiteManager({
         message: "Photo uploaded directly to storage. Click Save Member to publish it.",
       });
     } catch {
-      if (photoUploadGenRef.current === gen) {
+      if (mountedRef.current && photoUploadGenRef.current === gen) {
         setFeedback({ ok: false, message: "Network error while uploading photo. Please try again." });
       }
     } finally {
       uploadingPhotoRef.current = false;
-      setUploadingPhoto(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      if (mountedRef.current) {
+        setUploadingPhoto(false);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      }
     }
   };
 
@@ -695,7 +760,7 @@ export function SiteManager({
               </div>
               <button
                 type="button"
-                disabled={uploadingPhoto}
+                disabled={isPending || uploadingPhoto}
                 onClick={openNewMember}
                 className="btn-primary shrink-0 text-xs"
               >
@@ -766,7 +831,7 @@ export function SiteManager({
                       />
                       <button
                         type="button"
-                        disabled={uploadingPhoto}
+                        disabled={isPending || uploadingPhoto}
                         onClick={() => fileInputRef.current?.click()}
                         className="btn-secondary text-xs"
                       >
@@ -780,9 +845,9 @@ export function SiteManager({
                       {memberForm.photo_url && (
                         <button
                           type="button"
-                          disabled={uploadingPhoto}
+                          disabled={isPending || uploadingPhoto}
                           onClick={() => {
-                            if (uploadingPhotoRef.current) return;
+                            if (actionBusyRef.current || uploadingPhotoRef.current) return;
                             photoUploadGenRef.current += 1;
                             setMemberForm((prev) => ({
                               ...prev,
@@ -1055,7 +1120,7 @@ export function SiteManager({
                     <div className="flex shrink-0 items-center gap-2">
                       <button
                         type="button"
-                        disabled={uploadingPhoto}
+                        disabled={isPending || uploadingPhoto}
                         onClick={() => openEditMember(m)}
                         className="btn-secondary text-xs"
                       >
@@ -1304,7 +1369,7 @@ export function SiteManager({
                 />
                 <button
                   type="button"
-                  disabled={uploadingQr}
+                  disabled={isPending || uploadingQr}
                   onClick={() => qrInputRef.current?.click()}
                   className="btn-secondary text-xs"
                 >
@@ -1318,9 +1383,9 @@ export function SiteManager({
                 {supportQrUrl && (
                   <button
                     type="button"
-                    disabled={uploadingQr}
+                    disabled={isPending || uploadingQr}
                     onClick={() => {
-                      if (uploadingQrRef.current) return;
+                      if (actionBusyRef.current || uploadingQrRef.current) return;
                       qrUploadGenRef.current += 1;
                       setSupportQrPath(null);
                       setSupportQrUrl(null);

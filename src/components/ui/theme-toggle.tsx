@@ -40,13 +40,18 @@ export function ThemeToggle() {
         sync();
       }
     };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === "color-scheme" || e.key === null) {
+        sync();
+      }
+    };
     sync();
     mq.addEventListener("change", sync);
-    window.addEventListener("storage", sync);
+    window.addEventListener("storage", handleStorage);
     window.addEventListener(THEME_SYNC_EVENT, handleThemeEvent);
     return () => {
       mq.removeEventListener("change", sync);
-      window.removeEventListener("storage", sync);
+      window.removeEventListener("storage", handleStorage);
       window.removeEventListener(THEME_SYNC_EVENT, handleThemeEvent);
     };
   }, []);

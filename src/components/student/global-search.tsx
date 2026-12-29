@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2, Search } from "lucide-react";
 import { ModalDialog } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
+import { startNavigationProgress } from "@/components/ui/navigation-progress";
 import { triggerDeepLinkFocus } from "@/components/student/deep-link-focus";
 import type { SearchIndexItem } from "@/components/student/student-shell";
 
@@ -109,6 +110,7 @@ export function GlobalSearchModal({
     onClose();
     setQuery("");
     triggerDeepLinkFocus(href);
+    startNavigationProgress();
     router.push(href);
   };
 
@@ -217,11 +219,11 @@ export function GlobalSearchModal({
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone={item.badge === "Prof. Marked" ? "warn" : "neutral"}>
-                        {item.category}
-                      </Badge>
-                      {item.badge && item.badge !== "Prof. Marked" && (
-                        <Badge tone="accent">{item.badge}</Badge>
+                      <Badge tone="neutral">{item.category}</Badge>
+                      {item.badge && (
+                        <Badge tone={item.badge === "Prof. Marked" ? "warn" : "accent"}>
+                          {item.badge}
+                        </Badge>
                       )}
                     </div>
                     <p className="mt-1 truncate text-sm font-medium">{item.title}</p>

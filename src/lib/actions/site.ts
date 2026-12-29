@@ -80,7 +80,7 @@ const optionalEmail = z
   .optional()
   .transform((v) => (v && v.length > 0 ? v : null))
   .refine(
-    (v) => v === null || /^[^\s@?&#,;]+@[^\s@?&#,;]+\.[^\s@?&#,;]+$/.test(v),
+    (v) => v === null || /^[^\s\x00-\x1f\x7f@?&#,;]+@[^\s\x00-\x1f\x7f@?&#,;]+\.[^\s\x00-\x1f\x7f@?&#,;]+$/.test(v),
     "Please enter a valid email address."
   );
 
@@ -208,7 +208,7 @@ const optionalPhone = z
   .optional()
   .transform((v) => (v && v.length > 0 ? v : null))
   .refine(
-    (v) => v === null || /^\+?(?=(?:[^\d]*\d){7,15})[0-9\s().-]{7,25}$/.test(v),
+    (v) => v === null || /^\+?(?=(?:\D*\d){7,15}\D*$)[0-9\s().-]{7,25}$/.test(v),
     {
       message: "Enter a valid phone number (7–15 digits, optional +, spaces, -, or parentheses).",
     }
@@ -647,8 +647,8 @@ export async function markContactMessageReadAction(
   isRead: boolean
 ): Promise<{ ok: boolean; message: string }> {
   await requireMainAdmin();
-  if (!isValidUuid(id)) {
-    return { ok: false, message: "Invalid message identifier." };
+  if (!isValidUuid(id) || typeof isRead !== "boolean") {
+    return { ok: false, message: "Invalid message update request." };
   }
   const supabase = await createServerSupabaseClient();
   const { error } = await supabase

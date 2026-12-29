@@ -123,6 +123,7 @@ export function ContentManager({
   const defaultSem = selectableSemesters.find((s) => s.is_default) ?? selectableSemesters[0];
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalSessionId, setModalSessionId] = useState(0);
   const [editingItem, setEditingItem] = useState<any | null>(null);
   const [formState, setFormState] = useState<Record<string, any>>({});
   const [uploadedFiles, setUploadedFiles] = useState<PendingFileMeta[]>([]);
@@ -266,8 +267,10 @@ export function ContentManager({
     setFeedback(null);
     setEditingItem(null);
     setUploadedFiles([]);
+    setUploadingFiles(false);
     setRemovedDocIds([]);
     setSummaryNote("");
+    setModalSessionId((n) => n + 1);
     setFormState({
       session_id: currentSession?.id ?? "",
       semester_id:
@@ -298,7 +301,9 @@ export function ContentManager({
     setFeedback(null);
     setEditingItem(item);
     setUploadedFiles([]);
+    setUploadingFiles(false);
     setRemovedDocIds([]);
+    setModalSessionId((n) => n + 1);
     setSummaryNote(item.update_note ?? "");
     const extLinksText = Array.isArray(item.external_links)
       ? item.external_links
@@ -545,7 +550,7 @@ export function ContentManager({
         </div>
       )}
 
-      {feedback && (
+      {feedback && !modalOpen && (
         <div
           role={feedback.tone === "danger" ? "alert" : "status"}
           className="rounded-lg border px-4 py-2.5 text-sm font-medium"
@@ -1904,6 +1909,7 @@ export function ContentManager({
 
           {SUPPORTS_FILES[entityType] && (
             <PdfUploader
+              key={`${editingItem?.id ?? "new"}-${modalSessionId}`}
               userId={userId}
               bucket="pending-docs"
               uploadedFiles={uploadedFiles}
@@ -1936,6 +1942,7 @@ export function ContentManager({
               onClick={() => {
                 if (saving || uploadingFiles) return;
                 setModalOpen(false);
+                setFeedback(null);
               }}
               className="btn-secondary"
             >

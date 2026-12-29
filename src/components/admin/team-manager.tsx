@@ -367,12 +367,16 @@ export function TeamManager({
     }
   };
 
+  const isUserScopeBusy = (userId: string) =>
+    (assigningScopeRef.current && (scopeUser === userId || editingScope?.user_id === userId)) ||
+    scopes.some((sc) => sc.user_id === userId && busyScopeIdsRef.current.has(sc.id));
+
   const handleUpdateUserFlags = async (
     person: AdminProfile,
     action: "flags" | "status",
     nextFlags: { hasAllAccess: boolean; isActive: boolean }
   ) => {
-    if (busyUserIdsRef.current.has(person.user_id)) return;
+    if (busyUserIdsRef.current.has(person.user_id) || isUserScopeBusy(person.user_id)) return;
     busyUserIdsRef.current.add(person.user_id);
     setBusyUserActions((prev) => ({ ...prev, [person.user_id]: action }));
     setUserFeedback((prev) => ({ ...prev, [person.user_id]: null }));
@@ -401,7 +405,7 @@ export function TeamManager({
   };
 
   const handleDeleteSubAdmin = async (person: AdminProfile) => {
-    if (busyUserIdsRef.current.has(person.user_id)) return;
+    if (busyUserIdsRef.current.has(person.user_id) || isUserScopeBusy(person.user_id)) return;
     if (
       !window.confirm(
         `Permanently remove sub-admin "${person.full_name}" (${person.email})? They will lose access immediately. Already-published live posts remain intact.`
@@ -442,7 +446,7 @@ export function TeamManager({
   };
 
   const handleRemoveScope = async (person: AdminProfile, sc: AdminScope) => {
-    if (busyScopeIdsRef.current.has(sc.id)) return;
+    if (busyScopeIdsRef.current.has(sc.id) || busyUserIdsRef.current.has(person.user_id) || assigningScopeRef.current) return;
     const branchLabel = sc.branch?.short_label ?? "Any / All Branches";
     const semLabel = sc.semester?.label ?? "Any Semester";
     const subjLabel = sc.subject?.short_name ?? "Any Subject";
@@ -579,6 +583,7 @@ export function TeamManager({
             {editingScope && (
               <button
                 type="button"
+                disabled={assigningScope}
                 onClick={resetScopeForm}
                 className="btn-secondary px-2.5 py-1 text-xs"
               >
@@ -906,11 +911,16 @@ export function TeamManager({
                   </p>
                 </div>
 
-                {person.role === "sub_admin" && (
+                {person.role === "sub_admin" && (() => {
+                  const hasBusyScopeForUser = personScopes.some((sc) => Boolean(busyScopeIds[sc.id]));
+                  const isScopeAssigningForUser =
+                    assigningScope && (scopeUser === person.user_id || editingScope?.user_id === person.user_id);
+                  const isUserLocked = isAnyUserBusy || hasBusyScopeForUser || isScopeAssigningForUser;
+                  return (
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      disabled={isAnyUserBusy}
+                      disabled={isUserLocked}
                       onClick={() =>
                         handleUpdateUserFlags(person, "flags", {
                           hasAllAccess: !person.has_all_access,
@@ -924,7 +934,7 @@ export function TeamManager({
                     </button>
                     <button
                       type="button"
-                      disabled={isAnyUserBusy}
+                      disabled={isUserLocked}
                       onClick={() =>
                         handleUpdateUserFlags(person, "status", {
                           hasAllAccess: person.has_all_access,
@@ -938,7 +948,7 @@ export function TeamManager({
                     </button>
                     <button
                       type="button"
-                      disabled={isAnyUserBusy}
+                      disabled={isUserLocked}
                       onClick={() => {
                         setResetTarget(person);
                         setResetPasswordValue("");
@@ -952,7 +962,7 @@ export function TeamManager({
                     </button>
                     <button
                       type="button"
-                      disabled={isAnyUserBusy}
+                      disabled={isUserLocked}
                       onClick={() => handleDeleteSubAdmin(person)}
                       className="btn-danger px-2.5 py-1 text-xs"
                     >
@@ -964,7 +974,8 @@ export function TeamManager({
                       {isDeleteBusy ? "Removing…" : "Remove"}
                     </button>
                   </div>
-                )}
+                  );
+                })()}
               </div>
 
               {cardFeedback && (
@@ -1048,7 +1059,7 @@ export function TeamManager({
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={isDeletingThis || isAnyUserBusy}
+                                  disabled={isDeletingThis || assigningScope || isAnyUserBusy}
                                   onClick={() => handleRemoveScope(person, sc)}
                                   aria-label="Remove scope"
                                   title="Remove scope rule"

@@ -44,8 +44,11 @@ function supportsTopLayerExit(): boolean {
   );
 }
 
-async function closeTopLayer(dialog: HTMLDialogElement) {
-  if (!dialog.open) return;
+async function closeTopLayer(
+  dialog: HTMLDialogElement,
+  options?: { shouldAbort?: () => boolean; onBeforeClose?: () => void }
+) {
+  if (!dialog.open || options?.shouldAbort?.()) return;
   if (!supportsTopLayerExit()) {
     dialog.setAttribute("data-closing", "");
     const animations = dialog.getAnimations({ subtree: true });
@@ -57,7 +60,9 @@ async function closeTopLayer(dialog: HTMLDialogElement) {
     }
     if (!dialog.hasAttribute("data-closing")) return;
     dialog.removeAttribute("data-closing");
+    if (!dialog.open || options?.shouldAbort?.()) return;
   }
+  options?.onBeforeClose?.();
   dialog.close();
 }
 
@@ -78,7 +83,7 @@ export function ModalDialog({
   const pressedOutsideRef = useRef(false);
   const onCloseRef = useRef(onClose);
   const preventCloseRef = useRef(preventClose);
-  const programmaticCloseRef = useRef(false);
+  const programmaticCloseCountRef = useRef(0);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -92,14 +97,16 @@ export function ModalDialog({
     const dialog = ref.current;
     if (!dialog) return;
     if (open) {
-      programmaticCloseRef.current = false;
       dialog.removeAttribute("data-closing");
       if (!dialog.open) {
         dialog.showModal();
       }
     } else if (dialog.open) {
-      programmaticCloseRef.current = true;
-      void closeTopLayer(dialog);
+      void closeTopLayer(dialog, {
+        onBeforeClose: () => {
+          programmaticCloseCountRef.current += 1;
+        },
+      });
     }
   }, [open]);
 
@@ -108,13 +115,15 @@ export function ModalDialog({
     if (!dialog) return;
 
     const handleClose = () => {
-      dialog.returnValue = "";
-      dialog.removeAttribute("data-closing");
-      const wasProgrammatic = programmaticCloseRef.current;
-      programmaticCloseRef.current = false;
-      if (!wasProgrammatic) {
-        onCloseRef.current();
+      if (!dialog.open) {
+        dialog.returnValue = "";
+        dialog.removeAttribute("data-closing");
       }
+      if (programmaticCloseCountRef.current > 0) {
+        programmaticCloseCountRef.current -= 1;
+        return;
+      }
+      onCloseRef.current();
     };
 
     const handleCancel = (e: Event) => {
@@ -124,7 +133,9 @@ export function ModalDialog({
       }
       if (!supportsTopLayerExit()) {
         e.preventDefault();
-        void closeTopLayer(dialog);
+        void closeTopLayer(dialog, {
+          shouldAbort: () => preventCloseRef.current,
+        });
       }
     };
 
@@ -150,7 +161,9 @@ export function ModalDialog({
         isOutside(e) &&
         !("closedBy" in HTMLDialogElement.prototype)
       ) {
-        void closeTopLayer(dialog);
+        void closeTopLayer(dialog, {
+          shouldAbort: () => preventCloseRef.current,
+        });
       }
       pressedOutsideRef.current = false;
     };

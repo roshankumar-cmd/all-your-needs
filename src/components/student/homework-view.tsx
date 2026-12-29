@@ -19,7 +19,6 @@ export function HomeworkView({
 }: {
   updates: DailyUpdate[];
   subjects: Subject[];
-  basePath?: string;
   renderedAt?: string;
 }) {
   const [tab, setTab] = useState<TabKey>("tomorrow");

@@ -24,36 +24,31 @@ async function getActiveSitemapTargets(): Promise<{
   semesters: number[];
   supportEnabled: boolean;
 }> {
-  try {
-    const [{ session, branches: branchRows, semesters: semRows, isPreviewMode }, supportEnabled] =
-      await Promise.all([getDirectoryOverview(), getSupportEnabled()]);
+  const [{ session, branches: branchRows, semesters: semRows, isPreviewMode }, supportEnabled] =
+    await Promise.all([
+      getDirectoryOverview(),
+      getSupportEnabled().catch(() => false),
+    ]);
 
-    if (isPreviewMode || !session || !session.is_current) {
-      return {
-        branches: [],
-        semesters: [],
-        supportEnabled,
-      };
-    }
-
-    const branches = branchRows.map((b) => String(b.code).toLowerCase());
-    const activeSems = semRows
-      .filter((s) => s.is_active)
-      .map((s) => Number(s.number))
-      .filter((n) => Number.isFinite(n));
-
-    return {
-      branches,
-      semesters: activeSems,
-      supportEnabled,
-    };
-  } catch {
+  if (isPreviewMode || !session || !session.is_current) {
     return {
       branches: [],
       semesters: [],
-      supportEnabled: false,
+      supportEnabled,
     };
   }
+
+  const branches = branchRows.map((b) => String(b.code).toLowerCase());
+  const activeSems = semRows
+    .filter((s) => s.is_active)
+    .map((s) => Number(s.number))
+    .filter((n) => Number.isFinite(n));
+
+  return {
+    branches,
+    semesters: activeSems,
+    supportEnabled,
+  };
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {

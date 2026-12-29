@@ -14,7 +14,6 @@ export function QuestionsView({
 }: {
   questions: ImportantQuestion[];
   subjects: Subject[];
-  basePath?: string;
 }) {
   const [subjectId, setSubjectId] = useState("all");
   const [onlyProfMarked, setOnlyProfMarked] = useState(false);

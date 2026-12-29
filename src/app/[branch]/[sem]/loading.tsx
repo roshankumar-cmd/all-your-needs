@@ -1,6 +1,6 @@
 export default function StudentLoading() {
   return (
-    <div className="space-y-6" aria-busy="true" aria-label="Loading page">
+    <div role="status" className="space-y-6" aria-busy="true" aria-label="Loading page">
       <div className="space-y-2 border-b pb-5" style={{ borderColor: "var(--border)" }}>
         <div className="skeleton h-3.5 w-44" />
         <div className="skeleton h-8 w-64" />

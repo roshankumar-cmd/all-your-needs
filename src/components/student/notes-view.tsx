@@ -21,7 +21,6 @@ export function NotesView({
   notes: ClassNote[];
   subjects: Subject[];
   unitTitleByKey?: Record<string, string>;
-  basePath?: string;
   renderedAt?: string;
 }) {
   const getUnitLabel = (note: ClassNote) => {

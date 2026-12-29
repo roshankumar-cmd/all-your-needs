@@ -157,6 +157,7 @@ export function PdfUploader({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef(true);
   const uploadGenRef = useRef(0);
+  const uploadingRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -174,20 +175,32 @@ export function PdfUploader({
 
   const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
-    if (!fileList || fileList.length === 0) return;
+    if (!fileList || fileList.length === 0 || uploadingRef.current) return;
 
     const gen = ++uploadGenRef.current;
     const isStale = () => !mountedRef.current || uploadGenRef.current !== gen;
 
+    uploadingRef.current = true;
     setError(null);
     setUploadingState(true);
     const supabase = createClient();
     const nextFiles: PendingFileMeta[] = [...uploadedFiles];
+    const batchUploadedPaths: string[] = [];
     const errors: string[] = [];
+    const cleanupBatchUploads = (extraPath?: string) => {
+      const toRemove = extraPath ? [...batchUploadedPaths, extraPath] : [...batchUploadedPaths];
+      if (toRemove.length > 0) {
+        void supabase.storage.from(bucket).remove(toRemove).catch(() => {});
+        for (const p of toRemove) sessionPathsRef.current.delete(p);
+      }
+    };
 
     try {
       for (const rawFile of Array.from(fileList)) {
-        if (isStale()) return;
+        if (isStale()) {
+          cleanupBatchUploads();
+          return;
+        }
         if (!ALLOWED_SET.has(rawFile.type)) {
           errors.push(
             `"${rawFile.name}" skipped — only PDF, JPG, PNG, WebP, and GIF files are allowed.`
@@ -205,7 +218,10 @@ export function PdfUploader({
           continue;
         }
         const validSignature = await verifyMagicBytes(rawFile);
-        if (isStale()) return;
+        if (isStale()) {
+          cleanupBatchUploads();
+          return;
+        }
         if (!validSignature) {
           errors.push(
             `"${rawFile.name}" skipped — file contents do not match its declared format.`
@@ -214,7 +230,10 @@ export function PdfUploader({
         }
 
         const file = await compressImageIfNeeded(rawFile);
-        if (isStale()) return;
+        if (isStale()) {
+          cleanupBatchUploads();
+          return;
+        }
         if (file.size > MAX_PDF_BYTES) {
           errors.push(`"${file.name}" exceeds the 20 MB limit.`);
           continue;
@@ -235,9 +254,7 @@ export function PdfUploader({
           });
 
         if (isStale()) {
-          if (!uploadErr) {
-            void supabase.storage.from(bucket).remove([path]).catch(() => {});
-          }
+          cleanupBatchUploads(!uploadErr ? path : undefined);
           return;
         }
 
@@ -246,6 +263,7 @@ export function PdfUploader({
           continue;
         }
 
+        batchUploadedPaths.push(path);
         sessionPathsRef.current.add(path);
         nextFiles.push({
           bucket,
@@ -255,7 +273,10 @@ export function PdfUploader({
           size_bytes: file.size,
         });
       }
-      if (isStale()) return;
+      if (isStale()) {
+        cleanupBatchUploads();
+        return;
+      }
       if (errors.length > 0) {
         setError(errors.join(" "));
       }
@@ -265,6 +286,7 @@ export function PdfUploader({
         setError("Network error while uploading files. Please try again.");
       }
     } finally {
+      uploadingRef.current = false;
       if (!isStale()) {
         setUploadingState(false);
       }

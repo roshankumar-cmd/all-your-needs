@@ -213,7 +213,7 @@ function NavigationProgressInner() {
     const onHashChange = () => finish();
 
     window.addEventListener("ayn:nav-start", onNavStart);
-    document.addEventListener("click", onClick, true);
+    document.addEventListener("click", onClick);
     window.addEventListener("popstate", onPopState);
     window.addEventListener("pageshow", onPageShow);
     window.addEventListener("pagehide", onPageHide);
@@ -222,7 +222,7 @@ function NavigationProgressInner() {
     return () => {
       clearNavTimers();
       window.removeEventListener("ayn:nav-start", onNavStart);
-      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("click", onClick);
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("pagehide", onPageHide);

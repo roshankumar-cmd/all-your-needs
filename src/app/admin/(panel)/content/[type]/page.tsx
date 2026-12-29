@@ -44,9 +44,10 @@ export default async function AdminContentPage({
     entityType === "class_notes" && resolvedSearch.tab === "chapters" ? "chapters" : "daily";
 
   const rawPage = Number(resolvedSearch.page ?? "1");
+  const maxSafePage = Math.floor(Number.MAX_SAFE_INTEGER / PAGE_SIZE);
   const currentPage =
     Number.isFinite(rawPage) && rawPage >= 1
-      ? Math.min(Math.floor(rawPage), Number.MAX_SAFE_INTEGER)
+      ? Math.min(Math.floor(rawPage), maxSafePage)
       : 1;
   const rangeFrom = (currentPage - 1) * PAGE_SIZE;
   const rangeTo = rangeFrom + PAGE_SIZE - 1;
@@ -126,7 +127,7 @@ export default async function AdminContentPage({
       .range(rangeFrom, rangeTo);
     if (res.error) {
       if (res.error.code === "PGRST103") {
-        const safeTotalPages = Math.max(1, Math.ceil((res.count ?? totalCount) / PAGE_SIZE));
+        const safeTotalPages = Math.max(1, currentPage - 1);
         redirect(`/admin/content/${entityType}?page=${safeTotalPages}&tab=${notesTab}`);
       }
       console.error("[AdminContentPage:class_notes]", res.error);
@@ -160,7 +161,7 @@ export default async function AdminContentPage({
       .range(rangeFrom, rangeTo);
     if (res.error) {
       if (res.error.code === "PGRST103") {
-        const safeTotalPages = Math.max(1, Math.ceil((res.count ?? totalCount) / PAGE_SIZE));
+        const safeTotalPages = Math.max(1, currentPage - 1);
         redirect(`/admin/content/${entityType}?page=${safeTotalPages}`);
       }
       console.error(`[AdminContentPage:${entityType}]`, res.error);

@@ -16,7 +16,7 @@ export default function RouteError({
   }, [error]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-16">
+    <main className="flex min-h-screen items-center justify-center px-4 py-16">
       <div className="surface-card page-enter max-w-md p-8 text-center">
         <span
           className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl"
@@ -42,6 +42,6 @@ export default function RouteError({
           </Link>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

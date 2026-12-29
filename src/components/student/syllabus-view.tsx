@@ -91,12 +91,13 @@ export function SyllabusView({
   }, [topics, subjects]);
 
   const statsByUnit = useMemo(() => {
-    const map = new Map<string, { total: number; completed: number }>();
+    const map = new Map<string, { total: number; completed: number; ongoing: number }>();
     for (const t of topics) {
       const key = `${t.subject_id}::${t.unit_number}::${t.unit_title.trim().toLowerCase()}`;
-      const entry = map.get(key) ?? { total: 0, completed: 0 };
+      const entry = map.get(key) ?? { total: 0, completed: 0, ongoing: 0 };
       entry.total += 1;
       if (t.status === "completed") entry.completed += 1;
+      if (t.status === "ongoing") entry.ongoing += 1;
       map.set(key, entry);
     }
     return map;
@@ -384,7 +385,7 @@ export function SyllabusView({
                             {isUnitCompleted ? (
                               <Badge tone="success">Completed</Badge>
                             ) : (
-                              ongoingCount > 0 && (
+                              (fullUnitStats ? fullUnitStats.ongoing : ongoingCount) > 0 && (
                                 <Badge tone="warn">Ongoing</Badge>
                               )
                             )}

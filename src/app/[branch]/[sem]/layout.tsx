@@ -13,8 +13,8 @@ export const dynamicParams = true;
 
 export async function generateStaticParams() {
   try {
-    const { branches, semesters, isPreviewMode } = await getDirectoryOverview();
-    if (isPreviewMode) return [];
+    const { branches, semesters, session, isPreviewMode } = await getDirectoryOverview();
+    if (isPreviewMode || !session || !session.is_current) return [];
     const activeSemesters = semesters.filter((s) => s.is_active);
     const params: { branch: string; sem: string }[] = [];
     for (const branch of branches) {
@@ -48,7 +48,8 @@ export default async function StudentLayout({
   ] = await Promise.all([getStudentShellData(ctx), getSupportEnabled()]);
 
   // Track latest created_at per tab for items posted within the last 24 hours
-  const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+  const nowMs = Date.now();
+  const cutoffMs = nowMs - 24 * 60 * 60 * 1000;
   const pickFresh = (rows: { created_at?: string; updated_at?: string }[]): string | null => {
     let newest: number | null = null;
     for (const r of rows) {
@@ -61,13 +62,14 @@ export default async function StudentLayout({
   };
 
   const today = getTodayISO();
-  const nowMs = Date.now();
   const activeAnnouncements = announcements.filter(
     (a) => !a.expires_on || a.expires_on >= today
   );
   const openOpportunities = opportunities.filter((o) => {
     if (!o.registration_deadline) return true;
-    const deadlineMs = Date.parse(o.registration_deadline);
+    const raw = o.registration_deadline.trim();
+    const normalized = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T23:59:59+05:30` : raw;
+    const deadlineMs = Date.parse(normalized);
     return Number.isNaN(deadlineMs) || deadlineMs >= nowMs;
   });
 

@@ -25,7 +25,6 @@ export function OpportunitiesView({
   renderedAt,
 }: {
   opportunities: Opportunity[];
-  basePath?: string;
   renderedAt?: string;
 }) {
   const [typeFilter, setTypeFilter] = useState<"all" | OpportunityType>("all");

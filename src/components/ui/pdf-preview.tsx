@@ -14,11 +14,13 @@ export function AttachmentList({
   documents: DocumentAttachment[] | undefined;
 }) {
   const [activeDoc, setActiveDoc] = useState<DocumentAttachment | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   if (!documents || documents.length === 0) return null;
 
   const openPreview = (doc: DocumentAttachment) => {
     setActiveDoc(doc);
+    setPreviewOpen(true);
   };
 
   const images = documents.filter(
@@ -167,8 +169,8 @@ export function AttachmentList({
       )}
 
       <ModalDialog
-        open={Boolean(activeDoc)}
-        onClose={() => setActiveDoc(null)}
+        open={previewOpen && Boolean(activeDoc)}
+        onClose={() => setPreviewOpen(false)}
         title={activeDoc?.file_name ?? "Attachment Preview"}
         description={activeDoc ? formatFileSize(activeDoc.size_bytes) : undefined}
         maxWidthClass="max-w-4xl"

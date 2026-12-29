@@ -13,35 +13,52 @@ export default async function AdminTeamPage() {
     getCachedReferenceData(),
   ]);
 
-  const [profilesRes, scopesRes] = await Promise.all([
-    supabase
+  const PAGE_SIZE = 500;
+  const profiles: AdminProfile[] = [];
+  let profileFrom = 0;
+  while (true) {
+    const { data, error } = await supabase
       .from("admin_profiles")
-      .select("*", { count: "exact" })
+      .select("*")
       .order("role")
       .order("full_name")
       .order("user_id")
-      .limit(200),
-    supabase
-      .from("admin_scopes")
-      .select("*, branch:branches(*), semester:semesters(*), subject:subjects(*)", {
-        count: "exact",
-      })
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: true })
-      .limit(500),
-  ]);
-
-  if (profilesRes.error || scopesRes.error) {
-    console.error("[AdminTeamPage]", profilesRes.error ?? scopesRes.error);
-    throw new Error("Failed to load team members and permissions.");
+      .range(profileFrom, profileFrom + PAGE_SIZE - 1);
+    if (error) {
+      if (error.code === "PGRST103" && profileFrom > 0) break;
+      console.error("[AdminTeamPage:profiles]", error);
+      throw new Error("Failed to load team members and permissions.");
+    }
+    if (!data || data.length === 0) break;
+    profiles.push(...(data as AdminProfile[]));
+    if (data.length < PAGE_SIZE) break;
+    profileFrom += PAGE_SIZE;
   }
 
-  const profiles = (profilesRes.data ?? []) as AdminProfile[];
-  const scopes = (scopesRes.data ?? []) as AdminScope[];
-  const totalProfiles = profilesRes.count ?? profiles.length;
-  const totalScopes = scopesRes.count ?? scopes.length;
-  const profilesTruncated = totalProfiles > profiles.length;
-  const scopesTruncated = totalScopes > scopes.length;
+  const scopes: AdminScope[] = [];
+  let scopeFrom = 0;
+  while (true) {
+    const { data, error } = await supabase
+      .from("admin_scopes")
+      .select("*, branch:branches(*), semester:semesters(*), subject:subjects(*)")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(scopeFrom, scopeFrom + PAGE_SIZE - 1);
+    if (error) {
+      if (error.code === "PGRST103" && scopeFrom > 0) break;
+      console.error("[AdminTeamPage:scopes]", error);
+      throw new Error("Failed to load team members and permissions.");
+    }
+    if (!data || data.length === 0) break;
+    scopes.push(...(data as AdminScope[]));
+    if (data.length < PAGE_SIZE) break;
+    scopeFrom += PAGE_SIZE;
+  }
+
+  const totalProfiles = profiles.length;
+  const totalScopes = scopes.length;
+  const profilesTruncated = false;
+  const scopesTruncated = false;
 
   return (
     <div className="space-y-6">

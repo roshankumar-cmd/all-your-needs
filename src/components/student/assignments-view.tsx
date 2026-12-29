@@ -72,7 +72,6 @@ export function AssignmentsView({
 }: {
   assignments: Assignment[];
   subjects: Subject[];
-  basePath?: string;
   renderedAt?: string;
 }) {
   const [subjectId, setSubjectId] = useState("all");

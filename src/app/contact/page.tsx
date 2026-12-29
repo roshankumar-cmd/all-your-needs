@@ -27,12 +27,14 @@ export default async function ContactPage() {
   const settings = await getSiteSettings();
   const safeTelHref =
     settings.contact_phone &&
-    /^\+?(?=(?:[^\d]*\d){7,15})[0-9\s().-]{7,25}$/.test(settings.contact_phone.trim())
+    /^\+?(?=(?:\D*\d){7,15}\D*$)[0-9\s().-]{7,25}$/.test(settings.contact_phone.trim())
       ? `tel:${settings.contact_phone.replace(/[^\d+]/g, "")}`
       : null;
   const safeEmail =
     settings.contact_email &&
-    /^[^\s@?&#,;]+@[^\s@?&#,;]+\.[^\s@?&#,;]+$/.test(settings.contact_email.trim())
+    /^[^\s\x00-\x1f\x7f@?&#,;]+@[^\s\x00-\x1f\x7f@?&#,;]+\.[^\s\x00-\x1f\x7f@?&#,;]+$/.test(
+      settings.contact_email.trim()
+    )
       ? settings.contact_email.trim()
       : null;
 

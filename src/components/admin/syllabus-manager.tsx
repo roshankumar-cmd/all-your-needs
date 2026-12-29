@@ -110,6 +110,7 @@ export function SyllabusManager({
 
   // Inline quick-add per unit key (`subjectId::unitNumber`)
   const [inlineUnitKey, setInlineUnitKey] = useState<string | null>(null);
+  const inlineUnitKeyRef = useRef<string | null>(null);
   const [inlineTitle, setInlineTitle] = useState("");
   const [inlineNotes, setInlineNotes] = useState("");
   const [inlineStatus, setInlineStatus] = useState<SyllabusStatus>("upcoming");
@@ -242,7 +243,7 @@ export function SyllabusManager({
 
   const bulkLineCount = bulkState.topics_text
     .split(/\r?\n/)
-    .map((l) => l.replace(/^[-*•\d.)\s]+/, "").trim())
+    .map((l) => l.replace(/^(?:[-*•]\s*|\d+[.)]\s+)/, "").trim())
     .filter(Boolean).length;
 
   const getBranchIdsFromItem = (item: TopicRow | null): string[] => {
@@ -257,7 +258,20 @@ export function SyllabusManager({
   };
 
   const selectableSubjectIds = new Set(selectableSubjects.map((s) => s.id));
+  const selectableSemesterIds = new Set(selectableSemesters.map((s) => s.id));
+  const selectableBranchIdSet = new Set(selectableBranchIds);
   const isSubjectManageable = (subjectId: string) => selectableSubjectIds.has(subjectId);
+  const canManageUnit = (
+    subjectId: string,
+    unit: { semester_id: string; branch_ids: string[] | null }
+  ) => {
+    if (!selectableSubjectIds.has(subjectId)) return false;
+    if (!selectableSemesterIds.has(unit.semester_id)) return false;
+    if (unit.branch_ids && unit.branch_ids.length > 0) {
+      return unit.branch_ids.some((id) => selectableBranchIdSet.has(id));
+    }
+    return selectableBranchIds.length > 0;
+  };
 
   const openCreateModal = (preset?: {
     subject_id?: string;
@@ -322,10 +336,14 @@ export function SyllabusManager({
     session_id?: string;
     branch_ids?: string[] | null;
   }) => {
+    const intersectedPresetBranches =
+      preset?.branch_ids && preset.branch_ids.length > 0
+        ? preset.branch_ids.filter((id) => selectableBranchIdSet.has(id))
+        : [];
     const resolvedBranches =
       preset && "branch_ids" in preset
-        ? preset.branch_ids && preset.branch_ids.length > 0
-          ? preset.branch_ids
+        ? intersectedPresetBranches.length > 0
+          ? intersectedPresetBranches
           : selectableBranchIds
         : selectedBranchId !== "all" && selectableBranchIds.includes(selectedBranchId)
           ? [selectedBranchId]
@@ -336,12 +354,17 @@ export function SyllabusManager({
       preferredSubjId && selectableSubjectIds.has(preferredSubjId)
         ? preferredSubjId
         : selectableSubjects[0]?.id ?? "";
+    const preferredSemId =
+      preset?.semester_id ??
+      (selectedSemesterId !== "all" ? selectedSemesterId : defaultSem?.id ?? "");
+    const resolvedSemId =
+      preferredSemId && selectableSemesterIds.has(preferredSemId)
+        ? preferredSemId
+        : defaultSem?.id ?? "";
     setFeedback(null);
     setBulkState({
       session_id: preset?.session_id ?? currentSession?.id ?? "",
-      semester_id:
-        preset?.semester_id ??
-        (selectedSemesterId !== "all" ? selectedSemesterId : defaultSem?.id ?? ""),
+      semester_id: resolvedSemId,
       branch_ids: resolvedBranches,
       subject_id: resolvedSubjectId,
       unit_number: preset?.unit_number ?? 1,
@@ -449,13 +472,10 @@ export function SyllabusManager({
       });
       setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
       if (res.ok) {
-        setInlineUnitKey((current) => {
-          if (current === submittedUnitKey) {
-            setInlineTitle("");
-            setInlineNotes("");
-          }
-          return current;
-        });
+        if (inlineUnitKeyRef.current === submittedUnitKey) {
+          setInlineTitle("");
+          setInlineNotes("");
+        }
         router.refresh();
       }
     } catch {
@@ -593,7 +613,7 @@ export function SyllabusManager({
         </div>
       </div>
 
-      {feedback && (
+      {feedback && !modalOpen && !bulkOpen && (
         <div
           role={feedback.tone === "danger" ? "alert" : "status"}
           className="rounded-lg border px-4 py-2.5 text-sm font-medium"
@@ -909,11 +929,13 @@ export function SyllabusManager({
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
-                                disabled={!isSubjectManageable(subject.id) || inlineSaving}
-                                title={!isSubjectManageable(subject.id) ? "Outside your assigned scope" : undefined}
+                                disabled={!canManageUnit(subject.id, unit) || inlineSaving}
+                                title={!canManageUnit(subject.id, unit) ? "Outside your assigned scope" : undefined}
                                 onClick={() => {
                                   if (inlineSavingRef.current) return;
-                                  setInlineUnitKey(isInlineOpen ? null : unit.key);
+                                  const nextKey = isInlineOpen ? null : unit.key;
+                                  inlineUnitKeyRef.current = nextKey;
+                                  setInlineUnitKey(nextKey);
                                   setInlineTitle("");
                                   setInlineNotes("");
                                   setInlineStatus("upcoming");
@@ -934,8 +956,8 @@ export function SyllabusManager({
                               </button>
                               <button
                                 type="button"
-                                disabled={!isSubjectManageable(subject.id)}
-                                title={!isSubjectManageable(subject.id) ? "Outside your assigned scope" : undefined}
+                                disabled={!canManageUnit(subject.id, unit)}
+                                title={!canManageUnit(subject.id, unit) ? "Outside your assigned scope" : undefined}
                                 onClick={() =>
                                   openBulkModal({
                                     subject_id: subject.id,
@@ -1433,7 +1455,12 @@ export function SyllabusManager({
           <div className="flex flex-wrap justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setModalOpen(false)}
+              disabled={saving}
+              onClick={() => {
+                if (saving) return;
+                setModalOpen(false);
+                setFeedback(null);
+              }}
               className="btn-secondary text-xs"
             >
               Cancel
@@ -1659,7 +1686,12 @@ export function SyllabusManager({
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setBulkOpen(false)}
+              disabled={bulkSaving}
+              onClick={() => {
+                if (bulkSaving) return;
+                setBulkOpen(false);
+                setFeedback(null);
+              }}
               className="btn-secondary text-xs"
             >
               Cancel

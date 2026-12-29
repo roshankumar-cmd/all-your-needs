@@ -30,9 +30,12 @@ export function NavDrawer({
   const onCloseRef = useRef(onClose);
   const openRef = useRef(open);
   const programmaticCloseRef = useRef(false);
+  const programmaticCloseCountRef = useRef(0);
+  const openGenRef = useRef(0);
   const hasBeenVisibleRef = useRef(false);
   const isOpeningRef = useRef(false);
   const closeRequestedRef = useRef(false);
+  const pressedOutsideRef = useRef(false);
   const closeFallbackRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -50,6 +53,15 @@ export function NavDrawer({
     }
   }, []);
 
+  const closeDialog = useCallback((programmatic: boolean) => {
+    const dialog = dialogRef.current;
+    if (!dialog || !dialog.open) return;
+    if (programmatic) {
+      programmaticCloseCountRef.current += 1;
+    }
+    dialog.close();
+  }, []);
+
   const triggerCloseScroll = useCallback(
     (programmatic = false) => {
       const scroller = scrollerRef.current;
@@ -59,7 +71,7 @@ export function NavDrawer({
       closeRequestedRef.current = true;
       programmaticCloseRef.current = programmatic;
       if (!scroller || !sheet) {
-        dialog.close();
+        closeDialog(programmatic);
         return;
       }
       scroller.scrollTo({ left: sheet.offsetWidth, behavior: "auto" });
@@ -67,11 +79,11 @@ export function NavDrawer({
       closeFallbackRef.current = window.setTimeout(() => {
         closeFallbackRef.current = null;
         if (dialog.open && !isOpeningRef.current && !(programmatic && openRef.current)) {
-          dialog.close();
+          closeDialog(programmatic);
         }
       }, 350);
     },
-    [clearCloseFallback]
+    [clearCloseFallback, closeDialog]
   );
 
   useEffect(() => {
@@ -83,6 +95,7 @@ export function NavDrawer({
     let cancelled = false;
 
     const openAnimated = async () => {
+      const gen = ++openGenRef.current;
       clearCloseFallback();
       closeRequestedRef.current = false;
       programmaticCloseRef.current = false;
@@ -92,9 +105,10 @@ export function NavDrawer({
         await new Promise((r) =>
           requestAnimationFrame(() => requestAnimationFrame(r))
         );
-        if (cancelled || closeRequestedRef.current) {
+        if (cancelled || gen !== openGenRef.current) return;
+        if (closeRequestedRef.current) {
           isOpeningRef.current = false;
-          if (closeRequestedRef.current && dialog.open) {
+          if (dialog.open) {
             triggerCloseScroll(programmaticCloseRef.current);
           }
           return;
@@ -116,9 +130,10 @@ export function NavDrawer({
           requestAnimationFrame(() => requestAnimationFrame(r))
         );
       }
-      if (cancelled || closeRequestedRef.current) {
+      if (cancelled || gen !== openGenRef.current) return;
+      if (closeRequestedRef.current) {
         isOpeningRef.current = false;
-        if (closeRequestedRef.current && dialog.open) {
+        if (dialog.open) {
           triggerCloseScroll(programmaticCloseRef.current);
         }
         return;
@@ -130,6 +145,7 @@ export function NavDrawer({
     if (open) {
       void openAnimated();
     } else if (dialog.open) {
+      openGenRef.current += 1;
       isOpeningRef.current = false;
       triggerCloseScroll(true);
     }
@@ -156,7 +172,7 @@ export function NavDrawer({
         } else if (dialog.open && hasBeenVisibleRef.current) {
           hasBeenVisibleRef.current = false;
           clearCloseFallback();
-          dialog.close();
+          closeDialog(programmaticCloseRef.current);
         }
       },
       { root: dialog, threshold: [visibleThreshold, 1] }
@@ -185,25 +201,36 @@ export function NavDrawer({
       }
     };
 
+    const handlePointerDown = (e: PointerEvent) => {
+      pressedOutsideRef.current = !sheet.contains(e.target as Node);
+    };
+
     const handleBackdropClick = (e: MouseEvent) => {
-      if (!sheet.contains(e.target as Node)) {
+      const wasOutside = pressedOutsideRef.current;
+      pressedOutsideRef.current = false;
+      if (wasOutside && !sheet.contains(e.target as Node)) {
         triggerCloseScroll();
       }
     };
 
     const handleDialogClose = () => {
-      clearCloseFallback();
-      hasBeenVisibleRef.current = false;
-      isOpeningRef.current = false;
-      closeRequestedRef.current = false;
-      const wasProgrammatic = programmaticCloseRef.current;
-      programmaticCloseRef.current = false;
-      if (!wasProgrammatic) {
-        onCloseRef.current();
+      if (!dialog.open) {
+        clearCloseFallback();
+        hasBeenVisibleRef.current = false;
+        isOpeningRef.current = false;
+        closeRequestedRef.current = false;
+        pressedOutsideRef.current = false;
+        programmaticCloseRef.current = false;
       }
+      if (programmaticCloseCountRef.current > 0) {
+        programmaticCloseCountRef.current -= 1;
+        return;
+      }
+      onCloseRef.current();
     };
 
     dialog.addEventListener("cancel", handleCancel);
+    dialog.addEventListener("pointerdown", handlePointerDown);
     dialog.addEventListener("click", handleBackdropClick);
     dialog.addEventListener("close", handleDialogClose);
 
@@ -214,10 +241,11 @@ export function NavDrawer({
         scroller.removeEventListener("scroll", handleScroll);
       }
       dialog.removeEventListener("cancel", handleCancel);
+      dialog.removeEventListener("pointerdown", handlePointerDown);
       dialog.removeEventListener("click", handleBackdropClick);
       dialog.removeEventListener("close", handleDialogClose);
     };
-  }, [triggerCloseScroll, clearCloseFallback]);
+  }, [triggerCloseScroll, clearCloseFallback, closeDialog]);
 
   return (
     <dialog ref={dialogRef} className="nav-drawer" aria-label={title}>

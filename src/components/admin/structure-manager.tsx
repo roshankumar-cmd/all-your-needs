@@ -197,7 +197,12 @@ export function StructureManager({
             </p>
           </div>
           {editingId && (
-            <button type="button" onClick={resetForm} className="btn-secondary px-2.5 py-1 text-xs">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={resetForm}
+              className="btn-secondary px-2.5 py-1 text-xs"
+            >
               <X className="h-3.5 w-3.5" />
               Cancel edit
             </button>
