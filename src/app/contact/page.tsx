@@ -61,7 +61,7 @@ export default async function ContactPage() {
       <PublicSiteHeader supportEnabled={settings.support_enabled} />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
-        <div>
+        <div className="page-enter">
           <div className="max-w-2xl">
             <p
               className="font-mono text-xs font-medium tracking-wider uppercase"
