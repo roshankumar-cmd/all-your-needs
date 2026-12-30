@@ -127,24 +127,50 @@ export function PublicSiteHeader({
   );
 }
 
-export function PublicSiteFooter() {
+export function PublicSiteFooter({
+  quickLinks = [],
+}: {
+  quickLinks?: { label: string; href: string }[];
+} = {}) {
   return (
     <footer
       className="mt-12 border-t py-6 text-xs"
       style={{ borderColor: "var(--border)", color: "var(--fg-muted)" }}
     >
-      <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-3 px-4 sm:flex-row sm:px-6">
-        <span>All Your Needs · UCET Hazaribagh</span>
-        <div className="flex items-center gap-4">
-          <Link href="/" className="underline-offset-4 hover:underline">
-            Home
-          </Link>
-          <Link href="/about" className="underline-offset-4 hover:underline">
-            About
-          </Link>
-          <Link href="/contact" className="underline-offset-4 hover:underline">
-            Contact
-          </Link>
+      <div className="mx-auto max-w-5xl px-4 sm:px-6">
+        {quickLinks.length > 0 && (
+          <nav
+            aria-label="Direct batch links"
+            className="mb-3.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b pb-3.5 text-[11px] sm:justify-start"
+            style={{ borderColor: "var(--border)" }}
+          >
+            <span className="font-mono text-[10px] tracking-wider uppercase opacity-80">
+              Batches:
+            </span>
+            {quickLinks.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="font-medium underline-offset-4 transition-colors hover:text-[var(--accent)] hover:underline"
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+        )}
+        <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
+          <span>All Your Needs · UCET Hazaribagh</span>
+          <div className="flex items-center gap-4">
+            <Link href="/" className="underline-offset-4 hover:underline">
+              Home
+            </Link>
+            <Link href="/about" className="underline-offset-4 hover:underline">
+              About
+            </Link>
+            <Link href="/contact" className="underline-offset-4 hover:underline">
+              Contact
+            </Link>
+          </div>
         </div>
       </div>
     </footer>

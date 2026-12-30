@@ -5,8 +5,9 @@ import {
   PublicSiteHeader,
 } from "@/components/student/public-site-shell";
 import { getDirectoryOverview } from "@/lib/queries/student";
-import { getSupportEnabled } from "@/lib/queries/site";
+import { getPublicHomepageUpdates, getSupportEnabled } from "@/lib/queries/site";
 import { buildPublicPageMetadata } from "@/lib/seo";
+import { buildStudentHref } from "@/lib/utils";
 
 export const revalidate = 300;
 
@@ -18,8 +19,20 @@ export const metadata: Metadata = buildPublicPageMetadata({
 });
 
 export default async function HomePage() {
-  const [{ branches, semesters, session, isPreviewMode }, supportEnabled] =
-    await Promise.all([getDirectoryOverview(), getSupportEnabled()]);
+  const [{ branches, semesters, session, isPreviewMode }, supportEnabled, homepageUpdates] =
+    await Promise.all([
+      getDirectoryOverview(),
+      getSupportEnabled(),
+      getPublicHomepageUpdates(3),
+    ]);
+
+  const activeSemesters = semesters.filter((s) => s.is_active);
+  const footerQuickLinks = branches.flatMap((branch) =>
+    activeSemesters.map((sem) => ({
+      label: `${branch.short_label} Sem ${sem.number}`,
+      href: buildStudentHref(branch.code, sem.number),
+    }))
+  );
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -64,11 +77,12 @@ export default async function HomePage() {
             branches={branches}
             semesters={semesters}
             sessionLabel={session.label}
+            updates={homepageUpdates}
           />
         </div>
       </main>
 
-      <PublicSiteFooter />
+      <PublicSiteFooter quickLinks={footerQuickLinks} />
     </div>
   );
 }

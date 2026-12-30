@@ -2,7 +2,12 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { createPublicSupabaseClient, createServerSupabaseClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import type { ContactMessage, SiteSettings, TeamMember } from "@/types/database";
+import type {
+  ContactMessage,
+  HomepageUpdate,
+  SiteSettings,
+  TeamMember,
+} from "@/types/database";
 
 const REVALIDATE_SECONDS = 300;
 
@@ -184,4 +189,49 @@ export async function getContactMessages(): Promise<ContactMessage[]> {
     .limit(200);
 
   return (data ?? []) as ContactMessage[];
+}
+
+const fetchPublicHomepageUpdatesCached = unstable_cache(
+  async (limit: number): Promise<HomepageUpdate[]> => {
+    const supabase = createPublicSupabaseClient();
+    const todayIst = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+    }).format(new Date());
+
+    const { data, error } = await supabase
+      .from("homepage_updates")
+      .select("*")
+      .eq("is_active", true)
+      .or(`expires_on.is.null,expires_on.gte.${todayIst}`)
+      .order("is_pinned", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (error || !data) return [];
+    return data as HomepageUpdate[];
+  },
+  ["homepage-updates"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["homepage-updates"] }
+);
+
+export const getPublicHomepageUpdates = cache(
+  async (limit = 3): Promise<HomepageUpdate[]> => {
+    if (!isSupabaseConfigured()) return [];
+    return fetchPublicHomepageUpdatesCached(limit);
+  }
+);
+
+export async function getAllHomepageUpdates(): Promise<HomepageUpdate[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const supabase = await createServerSupabaseClient();
+  const { data, error } = await supabase
+    .from("homepage_updates")
+    .select("*")
+    .order("is_pinned", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (error || !data) return [];
+  return data as HomepageUpdate[];
 }

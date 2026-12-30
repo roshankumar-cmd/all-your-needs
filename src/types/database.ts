@@ -432,4 +432,25 @@ export interface DeletedItem {
   deleted_at: string;
 }
 
+export type HomepageUpdateBadge =
+  | "NEW UPLOAD"
+  | "SITE UPDATE"
+  | "PROMO"
+  | "NOTICE";
+
+export interface HomepageUpdate {
+  id: string;
+  badge: HomepageUpdateBadge;
+  message: string;
+  cta_label: string | null;
+  cta_url: string | null;
+  is_pinned: boolean;
+  is_active: boolean;
+  expires_on: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+
 

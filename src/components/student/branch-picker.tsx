@@ -2,10 +2,50 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, BookOpen } from "lucide-react";
+import { ArrowRight, ArrowUpRight, BookOpen } from "lucide-react";
 import { startNavigationProgress } from "@/components/ui/navigation-progress";
 import { buildStudentHref, cn } from "@/lib/utils";
-import type { Branch, Semester } from "@/types/database";
+import type { Branch, HomepageUpdate, HomepageUpdateBadge, Semester } from "@/types/database";
+
+function getUpdateBadgeStyle(badge: HomepageUpdateBadge): React.CSSProperties {
+  if (badge === "PROMO") {
+    return {
+      backgroundColor: "var(--status-warn-bg)",
+      color: "var(--status-warn)",
+      border: "1px solid color-mix(in srgb, var(--status-warn) 28%, transparent)",
+    };
+  }
+  if (badge === "SITE UPDATE") {
+    return {
+      backgroundColor: "var(--status-success-bg)",
+      color: "var(--status-success)",
+      border: "1px solid color-mix(in srgb, var(--status-success) 28%, transparent)",
+    };
+  }
+  if (badge === "NOTICE") {
+    return {
+      backgroundColor: "var(--surface-muted)",
+      color: "var(--fg-muted)",
+      border: "1px solid var(--border)",
+    };
+  }
+  return {
+    backgroundColor: "var(--accent-soft)",
+    color: "var(--accent)",
+    border: "1px solid var(--accent-border)",
+  };
+}
+
+function formatShortUpdateDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const diffDays = Math.floor((now.getTime() - d.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays <= 0) return "Today";
+  if (diffDays === 1) return "Yesterday";
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
 
 const LAST_PICK_KEY = "ayn:last-selection";
 
@@ -13,10 +53,12 @@ export function BranchPicker({
   branches,
   semesters,
   sessionLabel,
+  updates = [],
 }: {
   branches: Branch[];
   semesters: Semester[];
   sessionLabel: string;
+  updates?: HomepageUpdate[];
 }) {
   const defaultBranch = branches[0]?.code ?? "cse";
   const activeSemesters = semesters.filter((s) => s.is_active);
@@ -174,28 +216,95 @@ export function BranchPicker({
         </Link>
       </div>
 
-      {branches.length > 0 && activeSemesters.length > 0 && (
-        <nav
-          aria-label="Direct batch links"
-          className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t pt-4 text-xs"
-          style={{ borderColor: "var(--border)", color: "var(--fg-muted)" }}
+      {updates.length > 0 && (
+        <section
+          aria-label="Latest updates"
+          className="mt-5 space-y-2 border-t pt-4"
+          style={{ borderColor: "var(--border)" }}
         >
-          <span className="font-mono text-[10px] tracking-wider uppercase">
-            Quick links:
-          </span>
-          {branches.flatMap((branch) =>
-            activeSemesters.map((sem) => (
-              <Link
-                key={`${branch.id}-${sem.id}`}
-                href={buildStudentHref(branch.code, sem.number)}
-                onClick={() => rememberSelection(branch.code, sem.number)}
-                className="font-medium underline-offset-4 transition-colors hover:text-[var(--accent)] hover:underline"
+          {updates.slice(0, 3).map((item) => {
+            const ctaUrl = item.cta_url?.trim() || null;
+            const ctaLabel = item.cta_label?.trim() || "Click here";
+            const isExternal = ctaUrl ? /^https?:\/\//i.test(ctaUrl) : false;
+            const dateLabel = item.is_pinned
+              ? "Pinned"
+              : formatShortUpdateDate(item.created_at);
+
+            return (
+              <div
+                key={item.id}
+                className="rounded-xl border px-3 py-2.5 transition-colors"
+                style={{
+                  backgroundColor: "var(--bg)",
+                  borderColor: item.is_pinned ? "var(--accent-border)" : "var(--border)",
+                }}
               >
-                {branch.short_label} Sem {sem.number}
-              </Link>
-            ))
-          )}
-        </nav>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span
+                      className="rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tracking-wider uppercase"
+                      style={getUpdateBadgeStyle(item.badge)}
+                    >
+                      {item.badge}
+                    </span>
+                    {dateLabel && (
+                      <span
+                        className={cn(
+                          "text-[10px]",
+                          item.is_pinned && "font-mono font-medium"
+                        )}
+                        style={{
+                          color: item.is_pinned ? "var(--accent)" : "var(--fg-muted)",
+                        }}
+                      >
+                        · {dateLabel}
+                      </span>
+                    )}
+                  </div>
+
+                  {ctaUrl &&
+                    (isExternal ? (
+                      <a
+                        href={ctaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-[7px] border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-fg)]"
+                        style={{
+                          backgroundColor: "var(--accent-soft)",
+                          color: "var(--accent)",
+                          borderColor: "var(--accent-border)",
+                        }}
+                      >
+                        <span>{ctaLabel}</span>
+                        <ArrowUpRight className="h-3 w-3" />
+                      </a>
+                    ) : (
+                      <Link
+                        href={ctaUrl}
+                        onClick={() => startNavigationProgress()}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-[7px] border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-fg)]"
+                        style={{
+                          backgroundColor: "var(--accent-soft)",
+                          color: "var(--accent)",
+                          borderColor: "var(--accent-border)",
+                        }}
+                      >
+                        <span>{ctaLabel}</span>
+                        <ArrowRight className="h-3 w-3" />
+                      </Link>
+                    ))}
+                </div>
+
+                <p
+                  className="mt-1.5 text-xs leading-snug sm:text-[13px]"
+                  style={{ color: "var(--fg)" }}
+                >
+                  {item.message}
+                </p>
+              </div>
+            );
+          })}
+        </section>
       )}
     </div>
   );

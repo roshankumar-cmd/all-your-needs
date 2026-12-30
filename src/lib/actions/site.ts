@@ -500,3 +500,222 @@ export async function deleteContactMessageAction(
   revalidatePath("/admin", "layout");
   return { ok: true, message: "Message deleted." };
 }
+
+// ----------------------------------------------------------------------------
+// Homepage "What's New" Mini Feed (Main Admin)
+// ----------------------------------------------------------------------------
+function isSafeHomepageCtaUrl(url: string): boolean {
+  if (url.startsWith("/")) {
+    return (
+      !url.startsWith("//") &&
+      !url.includes("\\") &&
+      !/[\x00-\x1f\x7f]/.test(url) &&
+      url.length <= 500
+    );
+  }
+  return isSafeHttpUrl(url);
+}
+
+const homepageUpdateSchema = z.object({
+  badge: z.enum(["NEW UPLOAD", "SITE UPDATE", "PROMO", "NOTICE"]),
+  message: z
+    .string()
+    .trim()
+    .min(3, "Please write at least a short update message.")
+    .max(220, "Keep the message concise (max 220 characters)."),
+  cta_label: optionalText(32),
+  cta_url: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null))
+    .refine(
+      (v) => v === null || isSafeHomepageCtaUrl(v),
+      "Link must be an internal path starting with / (e.g. /cse/1/notes) or a valid https:// URL."
+    ),
+  is_pinned: z.boolean().default(false),
+  is_active: z.boolean().default(true),
+  expires_on: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null))
+    .refine(
+      (v) => v === null || /^\d{4}-\d{2}-\d{2}$/.test(v),
+      "Expiry date must be in YYYY-MM-DD format."
+    ),
+});
+
+export type HomepageUpdateInput = {
+  badge: "NEW UPLOAD" | "SITE UPDATE" | "PROMO" | "NOTICE";
+  message: string;
+  cta_label?: string;
+  cta_url?: string;
+  is_pinned?: boolean;
+  is_active?: boolean;
+  expires_on?: string;
+};
+
+export async function createHomepageUpdateAction(
+  input: HomepageUpdateInput
+): Promise<{ ok: boolean; message: string }> {
+  const { profile } = await requireMainAdmin();
+  const parsed = homepageUpdateSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Please check the form fields.",
+    };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase.from("homepage_updates").insert({
+    badge: parsed.data.badge,
+    message: parsed.data.message,
+    cta_label: parsed.data.cta_url ? parsed.data.cta_label ?? "Click here" : null,
+    cta_url: parsed.data.cta_url,
+    is_pinned: parsed.data.is_pinned,
+    is_active: parsed.data.is_active,
+    expires_on: parsed.data.expires_on,
+    created_by: profile.user_id,
+  });
+
+  if (error) {
+    console.error("[createHomepageUpdateAction]", error);
+    return {
+      ok: false,
+      message:
+        error.code === "42P01"
+          ? "Homepage updates table not found. Please run migration 027 in Supabase first."
+          : "Could not save update.",
+    };
+  }
+
+  revalidateTag("homepage-updates");
+  revalidatePath("/");
+  revalidatePath("/admin/whats-new");
+  return { ok: true, message: "Update published to What's New." };
+}
+
+export async function updateHomepageUpdateAction(
+  id: string,
+  input: HomepageUpdateInput
+): Promise<{ ok: boolean; message: string }> {
+  await requireMainAdmin();
+  if (!isValidUuid(id)) {
+    return { ok: false, message: "Invalid update identifier." };
+  }
+
+  const parsed = homepageUpdateSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Please check the form fields.",
+    };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase
+    .from("homepage_updates")
+    .update({
+      badge: parsed.data.badge,
+      message: parsed.data.message,
+      cta_label: parsed.data.cta_url ? parsed.data.cta_label ?? "Click here" : null,
+      cta_url: parsed.data.cta_url,
+      is_pinned: parsed.data.is_pinned,
+      is_active: parsed.data.is_active,
+      expires_on: parsed.data.expires_on,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id);
+
+  if (error) {
+    console.error("[updateHomepageUpdateAction]", error);
+    return { ok: false, message: "Could not update item." };
+  }
+
+  revalidateTag("homepage-updates");
+  revalidatePath("/");
+  revalidatePath("/admin/whats-new");
+  return { ok: true, message: "Update saved." };
+}
+
+export async function toggleHomepageUpdatePinAction(
+  id: string,
+  isPinned: boolean
+): Promise<{ ok: boolean; message: string }> {
+  await requireMainAdmin();
+  if (!isValidUuid(id)) {
+    return { ok: false, message: "Invalid update identifier." };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase
+    .from("homepage_updates")
+    .update({ is_pinned: isPinned, updated_at: new Date().toISOString() })
+    .eq("id", id);
+
+  if (error) {
+    console.error("[toggleHomepageUpdatePinAction]", error);
+    return { ok: false, message: "Could not update pin state." };
+  }
+
+  revalidateTag("homepage-updates");
+  revalidatePath("/");
+  revalidatePath("/admin/whats-new");
+  return { ok: true, message: isPinned ? "Pinned to top." : "Unpinned." };
+}
+
+export async function toggleHomepageUpdateActiveAction(
+  id: string,
+  isActive: boolean
+): Promise<{ ok: boolean; message: string }> {
+  await requireMainAdmin();
+  if (!isValidUuid(id)) {
+    return { ok: false, message: "Invalid update identifier." };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase
+    .from("homepage_updates")
+    .update({ is_active: isActive, updated_at: new Date().toISOString() })
+    .eq("id", id);
+
+  if (error) {
+    console.error("[toggleHomepageUpdateActiveAction]", error);
+    return { ok: false, message: "Could not update visibility." };
+  }
+
+  revalidateTag("homepage-updates");
+  revalidatePath("/");
+  revalidatePath("/admin/whats-new");
+  return {
+    ok: true,
+    message: isActive ? "Visible on homepage." : "Hidden from homepage.",
+  };
+}
+
+export async function deleteHomepageUpdateAction(
+  id: string
+): Promise<{ ok: boolean; message: string }> {
+  await requireMainAdmin();
+  if (!isValidUuid(id)) {
+    return { ok: false, message: "Invalid update identifier." };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase
+    .from("homepage_updates")
+    .delete()
+    .eq("id", id);
+
+  if (error) {
+    console.error("[deleteHomepageUpdateAction]", error);
+    return { ok: false, message: "Could not delete update." };
+  }
+
+  revalidateTag("homepage-updates");
+  revalidatePath("/");
+  revalidatePath("/admin/whats-new");
+  return { ok: true, message: "Update deleted." };
+}

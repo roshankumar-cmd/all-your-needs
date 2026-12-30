@@ -20,6 +20,7 @@ import {
   Menu,
   NotebookPen,
   Send,
+  Sparkles,
   Trash2,
   Trophy,
   Users,
@@ -147,6 +148,12 @@ export function AdminShell({
           label: "Team & Permissions",
           href: "/admin/team",
           icon: Users,
+          show: isMain,
+        },
+        {
+          label: "What's New",
+          href: "/admin/whats-new",
+          icon: Sparkles,
           show: isMain,
         },
         {
