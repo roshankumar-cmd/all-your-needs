@@ -38,6 +38,13 @@ interface TopicRow extends SyllabusTopic {
   branch?: Branch | null;
 }
 
+export interface SubjectOfferingScope {
+  subject_id: string;
+  branch_id: string;
+  semester_id: string;
+  session_id: string;
+}
+
 export function SyllabusManager({
   role,
   items,
@@ -45,6 +52,7 @@ export function SyllabusManager({
   semesters,
   sessions,
   subjects,
+  offerings = [],
 }: {
   role: AdminRole;
   items: TopicRow[];
@@ -52,6 +60,7 @@ export function SyllabusManager({
   semesters: Semester[];
   sessions: AcademicSession[];
   subjects: Subject[];
+  offerings?: SubjectOfferingScope[];
 }) {
   const router = useRouter();
   const isMain = role === "main_admin";
@@ -154,6 +163,40 @@ export function SyllabusManager({
       .join(" · ");
   };
 
+  const hasOfferingRules = offerings.length > 0;
+
+  const getOfferedBranchIds = (
+    subjectId: string,
+    semesterId: string,
+    sessionId?: string
+  ): string[] => {
+    if (!hasOfferingRules) return allBranchIds;
+    const set = new Set<string>();
+    for (const o of offerings) {
+      if (o.subject_id !== subjectId) continue;
+      if (semesterId !== "all" && o.semester_id !== semesterId) continue;
+      if (sessionId && o.session_id !== sessionId) continue;
+      set.add(o.branch_id);
+    }
+    return branches.filter((b) => set.has(b.id)).map((b) => b.id);
+  };
+
+  const getOfferedSubjectsForScope = (
+    semesterId: string,
+    branchId: string,
+    sessionId?: string
+  ): Subject[] => {
+    if (!hasOfferingRules) return subjects;
+    const offeredIds = new Set<string>();
+    for (const o of offerings) {
+      if (sessionId && o.session_id !== sessionId) continue;
+      if (semesterId !== "all" && o.semester_id !== semesterId) continue;
+      if (branchId !== "all" && o.branch_id !== branchId) continue;
+      offeredIds.add(o.subject_id);
+    }
+    return subjects.filter((s) => offeredIds.has(s.id));
+  };
+
   // Pre-subject filtered pool so subject tab counts reflect semester/branch/status
   const baseFiltered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -186,21 +229,121 @@ export function SyllabusManager({
     return map;
   }, [baseFiltered, subjects]);
 
-  const visibleSubjects = useMemo(() => {
-    if (selectedSubjectId !== "all") {
-      return subjects.filter((s) => s.id === selectedSubjectId);
+  // Subjects offered for the current semester + branch filter (plus any with existing topics so nothing is hidden)
+  const filterSubjects = useMemo(() => {
+    if (!hasOfferingRules) return subjects;
+    const offeredIds = new Set<string>();
+    for (const o of offerings) {
+      if (currentSession?.id && o.session_id !== currentSession.id) continue;
+      if (selectedSemesterId !== "all" && o.semester_id !== selectedSemesterId) continue;
+      if (selectedBranchId !== "all" && o.branch_id !== selectedBranchId) continue;
+      offeredIds.add(o.subject_id);
     }
-    // Show subjects that have matching topics first, or all subjects when empty so user can click + New Unit
-    if (baseFiltered.length === 0) return subjects;
-    return subjects.filter((s) => (countsBySubject.get(s.id)?.total ?? 0) > 0);
-  }, [subjects, selectedSubjectId, baseFiltered.length, countsBySubject]);
+    return subjects.filter(
+      (s) => offeredIds.has(s.id) || (countsBySubject.get(s.id)?.total ?? 0) > 0
+    );
+  }, [
+    hasOfferingRules,
+    offerings,
+    currentSession?.id,
+    selectedSemesterId,
+    selectedBranchId,
+    subjects,
+    countsBySubject,
+  ]);
+
+  const effectiveSelectedSubjectId = useMemo(() => {
+    if (selectedSubjectId === "all") return "all";
+    return filterSubjects.some((s) => s.id === selectedSubjectId)
+      ? selectedSubjectId
+      : "all";
+  }, [selectedSubjectId, filterSubjects]);
+
+  const visibleSubjects = useMemo(() => {
+    if (effectiveSelectedSubjectId !== "all") {
+      return filterSubjects.filter((s) => s.id === effectiveSelectedSubjectId);
+    }
+    // Show offered subjects (with matching topics first) so empty offered subjects still have + Add Unit / Bulk Add
+    return [...filterSubjects].sort((a, b) => {
+      const countA = countsBySubject.get(a.id)?.total ?? 0;
+      const countB = countsBySubject.get(b.id)?.total ?? 0;
+      if (countA > 0 && countB === 0) return -1;
+      if (countA === 0 && countB > 0) return 1;
+      return 0;
+    });
+  }, [filterSubjects, effectiveSelectedSubjectId, countsBySubject]);
 
   const totalVisibleTopics = useMemo(
     () =>
       baseFiltered.filter(
-        (i) => selectedSubjectId === "all" || i.subject_id === selectedSubjectId
+        (i) =>
+          effectiveSelectedSubjectId === "all" ||
+          i.subject_id === effectiveSelectedSubjectId
       ).length,
-    [baseFiltered, selectedSubjectId]
+    [baseFiltered, effectiveSelectedSubjectId]
+  );
+
+  // Offering-scoped options for Create/Edit modal
+  const formOfferedSubjects = useMemo(() => {
+    const list = getOfferedSubjectsForScope(
+      formState.semester_id,
+      "all",
+      formState.session_id || currentSession?.id
+    );
+    if (
+      editingItem &&
+      editingItem.subject_id &&
+      !list.some((s) => s.id === editingItem.subject_id)
+    ) {
+      const existingSubj = subjects.find((s) => s.id === editingItem.subject_id);
+      if (existingSubj) return [...list, existingSubj];
+    }
+    return list;
+  }, [formState.semester_id, formState.session_id, currentSession?.id, editingItem, offerings, subjects]);
+
+  const formOfferedBranchIds = useMemo(
+    () =>
+      formState.subject_id
+        ? getOfferedBranchIds(
+            formState.subject_id,
+            formState.semester_id,
+            formState.session_id || currentSession?.id
+          )
+        : [],
+    [formState.subject_id, formState.semester_id, formState.session_id, currentSession?.id, offerings, branches]
+  );
+
+  const formOfferedBranches = useMemo(
+    () => branches.filter((b) => formOfferedBranchIds.includes(b.id)),
+    [branches, formOfferedBranchIds]
+  );
+
+  // Offering-scoped options for Bulk Add modal
+  const bulkOfferedSubjects = useMemo(
+    () =>
+      getOfferedSubjectsForScope(
+        bulkState.semester_id,
+        "all",
+        bulkState.session_id || currentSession?.id
+      ),
+    [bulkState.semester_id, bulkState.session_id, currentSession?.id, offerings, subjects]
+  );
+
+  const bulkOfferedBranchIds = useMemo(
+    () =>
+      bulkState.subject_id
+        ? getOfferedBranchIds(
+            bulkState.subject_id,
+            bulkState.semester_id,
+            bulkState.session_id || currentSession?.id
+          )
+        : [],
+    [bulkState.subject_id, bulkState.semester_id, bulkState.session_id, currentSession?.id, offerings, branches]
+  );
+
+  const bulkOfferedBranches = useMemo(
+    () => branches.filter((b) => bulkOfferedBranchIds.includes(b.id)),
+    [branches, bulkOfferedBranchIds]
   );
 
   const bulkLineCount = bulkState.topics_text
@@ -225,19 +368,31 @@ export function SyllabusManager({
     unit_title?: string;
     semester_id?: string;
   }) => {
+    const sessionId = currentSession?.id ?? "";
+    const semesterId =
+      preset?.semester_id ??
+      (selectedSemesterId !== "all" ? selectedSemesterId : defaultSem?.id ?? "");
+    const offeredForSem = getOfferedSubjectsForScope(semesterId, "all", sessionId);
+    const fallbackSubjId = offeredForSem[0]?.id ?? filterSubjects[0]?.id ?? "";
     const subjId =
       preset?.subject_id ??
-      (selectedSubjectId !== "all" ? selectedSubjectId : subjects[0]?.id ?? "");
+      (effectiveSelectedSubjectId !== "all" ? effectiveSelectedSubjectId : fallbackSubjId);
+    const offeredBranchesForSubj = subjId
+      ? getOfferedBranchIds(subjId, semesterId, sessionId)
+      : [];
+    const defaultBranches =
+      selectedBranchId !== "all" && offeredBranchesForSubj.includes(selectedBranchId)
+        ? [selectedBranchId]
+        : offeredBranchesForSubj;
+
     const existingForSubj = items.filter((i) => i.subject_id === subjId);
     const maxUnit = existingForSubj.reduce((m, i) => Math.max(m, i.unit_number), 0);
 
     setEditingItem(null);
     setFormState({
-      session_id: currentSession?.id ?? "",
-      semester_id:
-        preset?.semester_id ??
-        (selectedSemesterId !== "all" ? selectedSemesterId : defaultSem?.id ?? ""),
-      branch_ids: selectedBranchId !== "all" ? [selectedBranchId] : allBranchIds,
+      session_id: sessionId,
+      semester_id: semesterId,
+      branch_ids: defaultBranches,
       subject_id: subjId,
       unit_number: preset?.unit_number ?? (maxUnit > 0 ? maxUnit + 1 : 1),
       unit_title: preset?.unit_title ?? "",
@@ -250,11 +405,20 @@ export function SyllabusManager({
   };
 
   const openEditModal = (item: TopicRow) => {
+    const offeredForSubj = getOfferedBranchIds(
+      item.subject_id,
+      item.semester_id,
+      item.session_id
+    );
+    const rawBranches = getBranchIdsFromItem(item);
+    const validBranches = offeredForSubj.length > 0
+      ? rawBranches.filter((id) => offeredForSubj.includes(id))
+      : rawBranches;
     setEditingItem(item);
     setFormState({
       session_id: item.session_id,
       semester_id: item.semester_id,
-      branch_ids: getBranchIdsFromItem(item),
+      branch_ids: validBranches.length > 0 ? validBranches : offeredForSubj,
       subject_id: item.subject_id,
       unit_number: item.unit_number,
       unit_title: item.unit_title,
@@ -272,15 +436,28 @@ export function SyllabusManager({
     unit_title?: string;
     semester_id?: string;
   }) => {
+    const sessionId = currentSession?.id ?? "";
+    const semesterId =
+      preset?.semester_id ??
+      (selectedSemesterId !== "all" ? selectedSemesterId : defaultSem?.id ?? "");
+    const offeredForSem = getOfferedSubjectsForScope(semesterId, "all", sessionId);
+    const fallbackSubjId = offeredForSem[0]?.id ?? filterSubjects[0]?.id ?? "";
+    const subjId =
+      preset?.subject_id ??
+      (effectiveSelectedSubjectId !== "all" ? effectiveSelectedSubjectId : fallbackSubjId);
+    const offeredBranchesForSubj = subjId
+      ? getOfferedBranchIds(subjId, semesterId, sessionId)
+      : [];
+    const defaultBranches =
+      selectedBranchId !== "all" && offeredBranchesForSubj.includes(selectedBranchId)
+        ? [selectedBranchId]
+        : offeredBranchesForSubj;
+
     setBulkState({
-      session_id: currentSession?.id ?? "",
-      semester_id:
-        preset?.semester_id ??
-        (selectedSemesterId !== "all" ? selectedSemesterId : defaultSem?.id ?? ""),
-      branch_ids: selectedBranchId !== "all" ? [selectedBranchId] : allBranchIds,
-      subject_id:
-        preset?.subject_id ??
-        (selectedSubjectId !== "all" ? selectedSubjectId : subjects[0]?.id ?? ""),
+      session_id: sessionId,
+      semester_id: semesterId,
+      branch_ids: defaultBranches,
+      subject_id: subjId,
       unit_number: preset?.unit_number ?? 1,
       unit_title: preset?.unit_title ?? "",
       status: "upcoming",
@@ -520,25 +697,25 @@ export function SyllabusManager({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            aria-pressed={selectedSubjectId === "all"}
+            aria-pressed={effectiveSelectedSubjectId === "all"}
             onClick={() => setSelectedSubjectId("all")}
             className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors"
             style={{
               backgroundColor:
-                selectedSubjectId === "all" ? "var(--accent)" : "var(--surface)",
+                effectiveSelectedSubjectId === "all" ? "var(--accent)" : "var(--surface)",
               borderColor:
-                selectedSubjectId === "all" ? "var(--accent)" : "var(--border)",
+                effectiveSelectedSubjectId === "all" ? "var(--accent)" : "var(--border)",
               color:
-                selectedSubjectId === "all" ? "var(--accent-fg)" : "var(--fg)",
+                effectiveSelectedSubjectId === "all" ? "var(--accent-fg)" : "var(--fg)",
             }}
           >
             <span>All Subjects</span>
             <span className="font-mono opacity-80">({baseFiltered.length})</span>
           </button>
 
-          {subjects.map((subj) => {
+          {filterSubjects.map((subj) => {
             const count = countsBySubject.get(subj.id)?.total ?? 0;
-            const active = selectedSubjectId === subj.id;
+            const active = effectiveSelectedSubjectId === subj.id;
             return (
               <button
                 key={subj.id}
@@ -626,6 +803,13 @@ export function SyllabusManager({
           <p className="text-sm font-medium">No subjects added yet.</p>
           <p className="mt-1 text-xs" style={{ color: "var(--fg-muted)" }}>
             Add subjects first in Branches &amp; Subjects, then organize their syllabus here.
+          </p>
+        </div>
+      ) : visibleSubjects.length === 0 ? (
+        <div className="surface-card px-6 py-12 text-center">
+          <p className="text-sm font-medium">No subjects are offered for this filter.</p>
+          <p className="mt-1 text-xs" style={{ color: "var(--fg-muted)" }}>
+            Link subjects to this branch and semester in Branches &amp; Subjects first, or switch filters above.
           </p>
         </div>
       ) : (
@@ -1085,13 +1269,25 @@ export function SyllabusManager({
                 id="s-subject"
                 required
                 value={formState.subject_id}
-                onChange={(e) =>
-                  setFormState((p) => ({ ...p, subject_id: e.target.value }))
-                }
+                onChange={(e) => {
+                  const nextSubj = e.target.value;
+                  const nextOffered = nextSubj
+                    ? getOfferedBranchIds(
+                        nextSubj,
+                        formState.semester_id,
+                        formState.session_id || currentSession?.id
+                      )
+                    : [];
+                  setFormState((p) => ({
+                    ...p,
+                    subject_id: nextSubj,
+                    branch_ids: nextOffered,
+                  }));
+                }}
                 className="field-input"
               >
                 <option value="">Select subject</option>
-                {subjects.map((s) => (
+                {formOfferedSubjects.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.short_name}
                     {s.code ? ` (${s.code})` : ""}
@@ -1108,9 +1304,30 @@ export function SyllabusManager({
                 id="s-semester"
                 required
                 value={formState.semester_id}
-                onChange={(e) =>
-                  setFormState((p) => ({ ...p, semester_id: e.target.value }))
-                }
+                onChange={(e) => {
+                  const nextSem = e.target.value;
+                  const nextSubs = getOfferedSubjectsForScope(
+                    nextSem,
+                    "all",
+                    formState.session_id || currentSession?.id
+                  );
+                  const nextSubj = nextSubs.some((s) => s.id === formState.subject_id)
+                    ? formState.subject_id
+                    : nextSubs[0]?.id ?? "";
+                  const nextOffered = nextSubj
+                    ? getOfferedBranchIds(
+                        nextSubj,
+                        nextSem,
+                        formState.session_id || currentSession?.id
+                      )
+                    : [];
+                  setFormState((p) => ({
+                    ...p,
+                    semester_id: nextSem,
+                    subject_id: nextSubj,
+                    branch_ids: nextOffered,
+                  }));
+                }}
                 className="field-input"
               >
                 {semesters.map((s) => (
@@ -1125,51 +1342,61 @@ export function SyllabusManager({
           <fieldset>
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <legend className="text-xs font-medium">Applies To Branches *</legend>
-              <button
-                type="button"
-                onClick={() =>
-                  setFormState((p) => ({
-                    ...p,
-                    branch_ids:
-                      p.branch_ids.length === branches.length ? [] : allBranchIds,
-                  }))
-                }
-                className="text-[11px] font-medium hover:underline"
-                style={{ color: "var(--accent)" }}
-              >
-                {formState.branch_ids.length === branches.length
-                  ? "Clear all"
-                  : "Select all"}
-              </button>
+              {formOfferedBranchIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFormState((p) => ({
+                      ...p,
+                      branch_ids:
+                        p.branch_ids.length === formOfferedBranchIds.length
+                          ? []
+                          : formOfferedBranchIds,
+                    }))
+                  }
+                  className="text-[11px] font-medium hover:underline"
+                  style={{ color: "var(--accent)" }}
+                >
+                  {formState.branch_ids.length === formOfferedBranchIds.length
+                    ? "Clear all"
+                    : "Select all"}
+                </button>
+              )}
             </div>
-            <div className="flex flex-wrap gap-2">
-              {branches.map((b) => {
-                const selected = formState.branch_ids.includes(b.id);
-                return (
-                  <label
-                    key={b.id}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium"
-                    style={{
-                      borderColor: selected ? "var(--accent)" : "var(--border-strong)",
-                      backgroundColor: selected ? "var(--accent-soft)" : "var(--surface)",
-                      color: selected ? "var(--accent)" : "var(--fg)",
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selected}
-                      onChange={() =>
-                        toggleBranch(formState.branch_ids, b.id, (next) =>
-                          setFormState((p) => ({ ...p, branch_ids: next }))
-                        )
-                      }
-                      className="h-3.5 w-3.5"
-                    />
-                    {b.short_label}
-                  </label>
-                );
-              })}
-            </div>
+            {formOfferedBranches.length === 0 ? (
+              <p className="text-xs" style={{ color: "var(--status-warn)" }}>
+                No branches offer this subject in the selected semester. Link it in Branches &amp; Subjects first.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {formOfferedBranches.map((b) => {
+                  const selected = formState.branch_ids.includes(b.id);
+                  return (
+                    <label
+                      key={b.id}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium"
+                      style={{
+                        borderColor: selected ? "var(--accent)" : "var(--border-strong)",
+                        backgroundColor: selected ? "var(--accent-soft)" : "var(--surface)",
+                        color: selected ? "var(--accent)" : "var(--fg)",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() =>
+                          toggleBranch(formState.branch_ids, b.id, (next) =>
+                            setFormState((p) => ({ ...p, branch_ids: next }))
+                          )
+                        }
+                        className="h-3.5 w-3.5"
+                      />
+                      {b.short_label}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
           </fieldset>
 
           <div className="grid gap-3 sm:grid-cols-3">
@@ -1326,12 +1553,25 @@ export function SyllabusManager({
                 id="b-subject"
                 required
                 value={bulkState.subject_id}
-                onChange={(e) =>
-                  setBulkState((p) => ({ ...p, subject_id: e.target.value }))
-                }
+                onChange={(e) => {
+                  const nextSubj = e.target.value;
+                  const nextOffered = nextSubj
+                    ? getOfferedBranchIds(
+                        nextSubj,
+                        bulkState.semester_id,
+                        bulkState.session_id || currentSession?.id
+                      )
+                    : [];
+                  setBulkState((p) => ({
+                    ...p,
+                    subject_id: nextSubj,
+                    branch_ids: nextOffered,
+                  }));
+                }}
                 className="field-input"
               >
-                {subjects.map((s) => (
+                <option value="">Select subject</option>
+                {bulkOfferedSubjects.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.short_name}
                     {s.code ? ` (${s.code})` : ""}
@@ -1347,9 +1587,30 @@ export function SyllabusManager({
                 id="b-semester"
                 required
                 value={bulkState.semester_id}
-                onChange={(e) =>
-                  setBulkState((p) => ({ ...p, semester_id: e.target.value }))
-                }
+                onChange={(e) => {
+                  const nextSem = e.target.value;
+                  const nextSubs = getOfferedSubjectsForScope(
+                    nextSem,
+                    "all",
+                    bulkState.session_id || currentSession?.id
+                  );
+                  const nextSubj = nextSubs.some((s) => s.id === bulkState.subject_id)
+                    ? bulkState.subject_id
+                    : nextSubs[0]?.id ?? "";
+                  const nextOffered = nextSubj
+                    ? getOfferedBranchIds(
+                        nextSubj,
+                        nextSem,
+                        bulkState.session_id || currentSession?.id
+                      )
+                    : [];
+                  setBulkState((p) => ({
+                    ...p,
+                    semester_id: nextSem,
+                    subject_id: nextSubj,
+                    branch_ids: nextOffered,
+                  }));
+                }}
                 className="field-input"
               >
                 {semesters.map((s) => (
@@ -1363,34 +1624,40 @@ export function SyllabusManager({
 
           <fieldset>
             <legend className="mb-1.5 text-xs font-medium">Applies To Branches *</legend>
-            <div className="flex flex-wrap gap-2">
-              {branches.map((b) => {
-                const selected = bulkState.branch_ids.includes(b.id);
-                return (
-                  <label
-                    key={b.id}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium"
-                    style={{
-                      borderColor: selected ? "var(--accent)" : "var(--border-strong)",
-                      backgroundColor: selected ? "var(--accent-soft)" : "var(--surface)",
-                      color: selected ? "var(--accent)" : "var(--fg)",
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selected}
-                      onChange={() =>
-                        toggleBranch(bulkState.branch_ids, b.id, (next) =>
-                          setBulkState((p) => ({ ...p, branch_ids: next }))
-                        )
-                      }
-                      className="h-3.5 w-3.5"
-                    />
-                    {b.short_label}
-                  </label>
-                );
-              })}
-            </div>
+            {bulkOfferedBranches.length === 0 ? (
+              <p className="text-xs" style={{ color: "var(--status-warn)" }}>
+                No branches offer this subject in the selected semester. Link it in Branches &amp; Subjects first.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {bulkOfferedBranches.map((b) => {
+                  const selected = bulkState.branch_ids.includes(b.id);
+                  return (
+                    <label
+                      key={b.id}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium"
+                      style={{
+                        borderColor: selected ? "var(--accent)" : "var(--border-strong)",
+                        backgroundColor: selected ? "var(--accent-soft)" : "var(--surface)",
+                        color: selected ? "var(--accent)" : "var(--fg)",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() =>
+                          toggleBranch(bulkState.branch_ids, b.id, (next) =>
+                            setBulkState((p) => ({ ...p, branch_ids: next }))
+                          )
+                        }
+                        className="h-3.5 w-3.5"
+                      />
+                      {b.short_label}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
           </fieldset>
 
           <div className="grid gap-3 sm:grid-cols-3">

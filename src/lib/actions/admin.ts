@@ -692,6 +692,53 @@ function normalizeScopeBranchIds(row: {
   return row.branch_id ? [row.branch_id] : null;
 }
 
+async function validateSyllabusSubjectOfferings(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  params: {
+    sessionId: string;
+    semesterId: string;
+    subjectId: string;
+    branchIds: string[] | null;
+  }
+): Promise<{ ok: boolean; message: string }> {
+  const { data, error } = await supabase
+    .from("subject_offerings")
+    .select("branch_id")
+    .eq("session_id", params.sessionId)
+    .eq("semester_id", params.semesterId)
+    .eq("subject_id", params.subjectId)
+    .eq("is_active", true);
+
+  if (error) {
+    return { ok: false, message: "Could not verify subject offerings for this syllabus item." };
+  }
+
+  const offeredBranchIds = new Set(
+    ((data ?? []) as Array<{ branch_id: string }>).map((row) => row.branch_id)
+  );
+
+  if (offeredBranchIds.size === 0) {
+    return {
+      ok: false,
+      message:
+        "This subject is not offered in the selected semester/session. Link it in Branches & Subjects first.",
+    };
+  }
+
+  if (params.branchIds && params.branchIds.length > 0) {
+    const invalidBranch = params.branchIds.find((branchId) => !offeredBranchIds.has(branchId));
+    if (invalidBranch) {
+      return {
+        ok: false,
+        message:
+          "One or more selected branches do not offer this subject in this semester. Update Branches & Subjects first.",
+      };
+    }
+  }
+
+  return { ok: true, message: "" };
+}
+
 export async function saveContentAction(input: {
   entityType: ContentEntityType;
   targetId?: string | null;
@@ -760,6 +807,19 @@ export async function saveContentAction(input: {
     }
 
     const supabase = await createServerSupabaseClient();
+
+    // Ensure syllabus topics match active subject_offerings so orphaned topics cannot be created
+    if (input.entityType === "syllabus_topics" && parsed.subject_id && parsed.semester_id && parsed.session_id) {
+      const offeringCheck = await validateSyllabusSubjectOfferings(supabase, {
+        sessionId: parsed.session_id,
+        semesterId: parsed.semester_id,
+        subjectId: parsed.subject_id,
+        branchIds: normalizedBranchIds,
+      });
+      if (!offeringCheck.ok) {
+        return { ok: false, message: offeringCheck.message };
+      }
+    }
 
     // If updating an existing live item, verify permission on the EXISTING row's scope too
     if (input.targetId && admin.profile.role !== "main_admin") {
@@ -2842,6 +2902,16 @@ export async function bulkCreateSyllabusTopicsAction(input: {
   }
 
   const supabase = await createServerSupabaseClient();
+  const offeringCheck = await validateSyllabusSubjectOfferings(supabase, {
+    sessionId: parsed.data.session_id,
+    semesterId: parsed.data.semester_id,
+    subjectId: parsed.data.subject_id,
+    branchIds: normalizedBranchIds,
+  });
+  if (!offeringCheck.ok) {
+    return { ok: false, message: offeringCheck.message };
+  }
+
   let existingQuery = supabase
     .from("syllabus_topics")
     .select("sort_order")

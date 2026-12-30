@@ -65,15 +65,28 @@ export default async function AdminContentPage({
 
   let items: unknown[] | null = null;
   let totalCount = 0;
+  let subjectOfferings: Array<{
+    subject_id: string;
+    branch_id: string;
+    semester_id: string;
+    session_id: string;
+  }> = [];
 
   if (entityType === "syllabus_topics") {
-    const res = await supabase
-      .from(entityType)
-      .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)")
-      .order("unit_number", { ascending: true })
-      .limit(500);
+    const [res, offeringsRes] = await Promise.all([
+      supabase
+        .from(entityType)
+        .select("*, subject:subjects(*), branch:branches(*), semester:semesters(*)")
+        .order("unit_number", { ascending: true })
+        .limit(500),
+      supabase
+        .from("subject_offerings")
+        .select("subject_id, branch_id, semester_id, session_id")
+        .eq("is_active", true),
+    ]);
     items = res.data;
     totalCount = res.data?.length ?? 0;
+    subjectOfferings = (offeringsRes.data ?? []) as typeof subjectOfferings;
   } else {
     const res = await supabase
       .from(entityType)
@@ -121,6 +134,7 @@ export default async function AdminContentPage({
         semesters={refData.semesters}
         sessions={refData.sessions}
         subjects={refData.subjects}
+        offerings={subjectOfferings}
       />
     );
   }
