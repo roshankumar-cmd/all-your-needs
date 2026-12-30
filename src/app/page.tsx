@@ -55,16 +55,16 @@ export default async function HomePage() {
 
         <div className="max-w-2xl">
           <p
-            className="stagger-1 font-mono text-[11px] font-medium tracking-wider uppercase sm:text-xs"
+            className="font-mono text-[11px] font-medium tracking-wider uppercase sm:text-xs"
             style={{ color: "var(--accent)" }}
           >
             UCET Hazaribagh · B.Tech Academic Hub
           </p>
-          <h1 className="stagger-2 mt-1.5 text-2xl font-semibold tracking-tight sm:mt-3 sm:text-4xl">
+          <h1 className="mt-1.5 text-2xl font-semibold tracking-tight sm:mt-3 sm:text-4xl">
             Your UCET semester, all in one place.
           </h1>
           <p
-            className="stagger-3 mt-1.5 text-xs leading-snug sm:mt-3 sm:text-base sm:leading-relaxed"
+            className="mt-1.5 text-xs leading-snug sm:mt-3 sm:text-base sm:leading-relaxed"
             style={{ color: "var(--fg-muted)" }}
           >
             Daily class overviews, notes &amp; PDFs, homework, assignments, syllabus progress,
@@ -72,7 +72,7 @@ export default async function HomePage() {
           </p>
         </div>
 
-        <div className="stagger-4 mt-4 sm:mt-8">
+        <div className="mt-4 sm:mt-8">
           <BranchPicker
             branches={branches}
             semesters={semesters}
