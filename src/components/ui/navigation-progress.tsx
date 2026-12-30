@@ -34,6 +34,7 @@ function NavigationProgressInner() {
   const reconnectTimerRef = useRef<number | null>(null);
   const activeRef = useRef(false);
   const stalledRef = useRef(false);
+  const lastBeginAtRef = useRef(0);
   const currentUrlRef = useRef("");
 
   const clearNavTimers = () => {
@@ -82,6 +83,9 @@ function NavigationProgressInner() {
   };
 
   const begin = () => {
+    const now = Date.now();
+    if (activeRef.current && now - lastBeginAtRef.current < 150) return;
+    lastBeginAtRef.current = now;
     clearNavTimers();
     activeRef.current = true;
     stalledRef.current = false;

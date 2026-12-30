@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowRight, ArrowUpRight, BookOpen } from "lucide-react";
-import { startNavigationProgress } from "@/components/ui/navigation-progress";
 import { buildStudentHref, cn } from "@/lib/utils";
 import type { Branch, HomepageUpdate, HomepageUpdateBadge, Semester } from "@/types/database";
 
@@ -97,7 +96,6 @@ export function BranchPicker({
     } catch {
       // Ignore
     }
-    startNavigationProgress();
   };
 
   const activeBranchObj = branches.find((b) => b.code === selectedBranch);
@@ -281,7 +279,6 @@ export function BranchPicker({
                     ) : (
                       <Link
                         href={ctaUrl}
-                        onClick={() => startNavigationProgress()}
                         className="inline-flex shrink-0 items-center gap-1 rounded-[7px] border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-fg)]"
                         style={{
                           backgroundColor: "var(--accent-soft)",

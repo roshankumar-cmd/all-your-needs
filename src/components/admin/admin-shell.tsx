@@ -390,7 +390,7 @@ export function AdminShell({
         </header>
 
         <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-          <div key={pathname} className="mx-auto max-w-5xl page-enter">
+          <div className="mx-auto max-w-5xl">
             {children}
           </div>
         </main>
