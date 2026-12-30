@@ -3142,7 +3142,7 @@ export async function importSyllabusFromBranchAction(input: {
   }
 
   // Optionally skip topics that already exist in any target branch for the target semester
-  let existingTargetKeys = new Set<string>();
+  const existingTargetKeys = new Set<string>();
   if (parsed.data.skip_duplicates) {
     const { data: targetCandidates } = await supabase
       .from("syllabus_topics")
