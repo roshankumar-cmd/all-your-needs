@@ -55,6 +55,7 @@ export function SyllabusManager({
   sessions,
   subjects,
   offerings = [],
+  hasAllBranchesAccess = true,
 }: {
   role: AdminRole;
   items: TopicRow[];
@@ -63,6 +64,7 @@ export function SyllabusManager({
   sessions: AcademicSession[];
   subjects: Subject[];
   offerings?: SubjectOfferingScope[];
+  hasAllBranchesAccess?: boolean;
 }) {
   const router = useRouter();
   const isMain = role === "main_admin";
@@ -179,7 +181,7 @@ export function SyllabusManager({
         : item.branch_id
           ? [item.branch_id]
           : null;
-    if (!ids || ids.length === 0 || ids.length === branches.length) {
+    if (!ids || ids.length === 0 || (hasAllBranchesAccess && ids.length === branches.length)) {
       return null; // All branches — keep row clean
     }
     return ids
@@ -677,7 +679,9 @@ export function SyllabusManager({
     setFeedback(null);
     try {
       const isAllSelected =
-        branches.length > 0 && formState.branch_ids.length === branches.length;
+        hasAllBranchesAccess &&
+        branches.length > 0 &&
+        formState.branch_ids.length === branches.length;
       const res = await saveContentAction({
         entityType: "syllabus_topics",
         targetId: editingItem?.id ?? null,
@@ -765,7 +769,9 @@ export function SyllabusManager({
     setFeedback(null);
     try {
       const isAllSelected =
-        branches.length > 0 && bulkState.branch_ids.length === branches.length;
+        hasAllBranchesAccess &&
+        branches.length > 0 &&
+        bulkState.branch_ids.length === branches.length;
       const res = await bulkCreateSyllabusTopicsAction({
         session_id: bulkState.session_id,
         semester_id: bulkState.semester_id,

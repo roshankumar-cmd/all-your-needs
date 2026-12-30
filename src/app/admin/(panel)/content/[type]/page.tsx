@@ -2,7 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ContentManager } from "@/components/admin/content-manager";
 import { SyllabusManager } from "@/components/admin/syllabus-manager";
-import { canAdminSeeEntitySection, requireAdmin } from "@/lib/auth";
+import {
+  canAdminSeeEntitySection,
+  canAdminViewContentRow,
+  filterAdminScopeOptions,
+  isUnrestrictedAdmin,
+  requireAdmin,
+} from "@/lib/auth";
 import { ENTITY_LABELS } from "@/lib/constants";
 import { getCachedReferenceData } from "@/lib/queries/student";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -63,6 +69,11 @@ export default async function AdminContentPage({
     getCachedReferenceData(),
   ]);
 
+  const unrestricted = isUnrestrictedAdmin(admin);
+  const needsOfferings =
+    entityType === "syllabus_topics" ||
+    (!unrestricted && entityType !== "opportunities" && entityType !== "announcements");
+
   let items: unknown[] | null = null;
   let totalCount = 0;
   let subjectOfferings: Array<{
@@ -87,7 +98,7 @@ export default async function AdminContentPage({
     items = res.data;
     totalCount = res.data?.length ?? 0;
     subjectOfferings = (offeringsRes.data ?? []) as typeof subjectOfferings;
-  } else {
+  } else if (unrestricted) {
     const res = await supabase
       .from(entityType)
       .select(
@@ -101,9 +112,43 @@ export default async function AdminContentPage({
       .range(rangeFrom, rangeTo);
     items = res.data;
     totalCount = res.count ?? res.data?.length ?? 0;
+  } else {
+    const [res, offeringsRes] = await Promise.all([
+      supabase
+        .from(entityType)
+        .select(
+          entityType === "opportunities" || entityType === "announcements"
+            ? "*, branch:branches(*), semester:semesters(*)"
+            : "*, subject:subjects(*), branch:branches(*), semester:semesters(*)"
+        )
+        .order("sort_order", { ascending: true, nullsFirst: true })
+        .order("created_at", { ascending: false })
+        .limit(500),
+      needsOfferings
+        ? supabase
+            .from("subject_offerings")
+            .select("subject_id, branch_id, semester_id, session_id")
+            .eq("is_active", true)
+        : Promise.resolve({ data: [] }),
+    ]);
+    const scopedAll = ((res.data ?? []) as any[]).filter((row) =>
+      canAdminViewContentRow(admin, entityType, row)
+    );
+    totalCount = scopedAll.length;
+    items = scopedAll.slice(rangeFrom, rangeTo + 1);
+    subjectOfferings = (offeringsRes.data ?? []) as typeof subjectOfferings;
   }
 
-  let hydratedItems = (items ?? []) as any[];
+  const scopedOptions = filterAdminScopeOptions(admin, entityType, {
+    branches: refData.branches,
+    semesters: refData.semesters,
+    subjects: refData.subjects,
+    offerings: subjectOfferings,
+  });
+
+  let hydratedItems = ((items ?? []) as any[]).filter((row) =>
+    unrestricted ? true : canAdminViewContentRow(admin, entityType, row)
+  );
   if (entityType !== "syllabus_topics" && hydratedItems.length > 0) {
     const { data: docs } = await supabase
       .from("documents")
@@ -130,11 +175,12 @@ export default async function AdminContentPage({
       <SyllabusManager
         role={admin.profile.role}
         items={hydratedItems}
-        branches={refData.branches}
-        semesters={refData.semesters}
+        branches={scopedOptions.branches}
+        semesters={scopedOptions.semesters}
         sessions={refData.sessions}
-        subjects={refData.subjects}
-        offerings={subjectOfferings}
+        subjects={scopedOptions.subjects}
+        offerings={scopedOptions.offerings}
+        hasAllBranchesAccess={scopedOptions.hasAllBranchesAccess}
       />
     );
   }
@@ -145,7 +191,7 @@ export default async function AdminContentPage({
   if (entityType === "class_notes" || entityType === "daily_updates") {
     const { data: syllabusRows } = await supabase
       .from("syllabus_topics")
-      .select("subject_id, unit_number, unit_title")
+      .select("subject_id, unit_number, unit_title, branch_id, branch_ids, semester_id")
       .order("unit_number", { ascending: true })
       .limit(1000);
 
@@ -167,7 +213,11 @@ export default async function AdminContentPage({
       subject_id: string;
       unit_number: number;
       unit_title: string | null;
+      branch_id: string | null;
+      branch_ids: string[] | null;
+      semester_id: string | null;
     }>) {
+      if (!unrestricted && !canAdminViewContentRow(admin, entityType, row)) continue;
       addSuggestion(row.subject_id, row.unit_title);
       const key = `${row.subject_id}:${row.unit_number}`;
       const title = row.unit_title?.trim();
@@ -197,10 +247,11 @@ export default async function AdminContentPage({
         userId={admin.userId}
         items={hydratedItems}
         reorderOffset={rangeFrom}
-        branches={refData.branches}
-        semesters={refData.semesters}
+        branches={scopedOptions.branches}
+        semesters={scopedOptions.semesters}
         sessions={refData.sessions}
-        subjects={refData.subjects}
+        subjects={scopedOptions.subjects}
+        hasAllBranchesAccess={scopedOptions.hasAllBranchesAccess}
         unitSuggestionsBySubject={unitSuggestionsBySubject}
         unitTitleByKey={unitTitleByKey}
       />

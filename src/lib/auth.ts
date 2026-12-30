@@ -198,13 +198,15 @@ export function canAdminManageBranches(
   );
 }
 
-export function canAdminSeeEntitySection(
+export function isUnrestrictedAdmin(admin: AuthenticatedAdmin): boolean {
+  return admin.profile.role === "main_admin" || admin.profile.has_all_access;
+}
+
+export function getEntityScopes(
   admin: AuthenticatedAdmin,
   entityType: ContentEntityType
-): boolean {
-  if (admin.profile.role === "main_admin") return true;
-  if (admin.profile.has_all_access) return true;
-  return admin.scopes.some((scope) => {
+): AdminScope[] {
+  return admin.scopes.filter((scope) => {
     switch (entityType) {
       case "daily_updates":
         return scope.can_manage_daily;
@@ -224,5 +226,130 @@ export function canAdminSeeEntitySection(
         return scope.can_manage_announcements;
     }
   });
+}
+
+export function canAdminSeeEntitySection(
+  admin: AuthenticatedAdmin,
+  entityType: ContentEntityType
+): boolean {
+  if (isUnrestrictedAdmin(admin)) return true;
+  return getEntityScopes(admin, entityType).length > 0;
+}
+
+export function canAdminViewContentRow(
+  admin: AuthenticatedAdmin,
+  entityType: ContentEntityType,
+  row: {
+    branch_id?: string | null;
+    branch_ids?: string[] | null;
+    semester_id?: string | null;
+    subject_id?: string | null;
+  }
+): boolean {
+  if (isUnrestrictedAdmin(admin)) return true;
+  const scopes = getEntityScopes(admin, entityType);
+  if (scopes.length === 0) return false;
+
+  const rowBranchIds =
+    Array.isArray(row.branch_ids) && row.branch_ids.length > 0
+      ? row.branch_ids
+      : row.branch_id
+        ? [row.branch_id]
+        : null;
+
+  return scopes.some((scope) => {
+    const branchOk =
+      !scope.branch_id ||
+      rowBranchIds === null ||
+      rowBranchIds.includes(scope.branch_id);
+    const semOk =
+      !scope.semester_id ||
+      !row.semester_id ||
+      scope.semester_id === row.semester_id;
+    const subjOk =
+      entityType === "opportunities" ||
+      entityType === "announcements" ||
+      !scope.subject_id ||
+      !row.subject_id ||
+      scope.subject_id === row.subject_id;
+    return branchOk && semOk && subjOk;
+  });
+}
+
+export function filterAdminScopeOptions<
+  B extends { id: string },
+  Sem extends { id: string },
+  Subj extends { id: string },
+  Off extends { subject_id: string; branch_id: string; semester_id: string; session_id: string },
+>(
+  admin: AuthenticatedAdmin,
+  entityType: ContentEntityType,
+  data: {
+    branches: B[];
+    semesters: Sem[];
+    subjects: Subj[];
+    offerings: Off[];
+  }
+): {
+  branches: B[];
+  semesters: Sem[];
+  subjects: Subj[];
+  offerings: Off[];
+  hasAllBranchesAccess: boolean;
+} {
+  if (isUnrestrictedAdmin(admin)) {
+    return { ...data, hasAllBranchesAccess: true };
+  }
+
+  const scopes = getEntityScopes(admin, entityType);
+  const hasAllBranchesAccess = scopes.some((s) => !s.branch_id);
+  const hasAllSemesters = scopes.some((s) => !s.semester_id);
+  const hasAllSubjects =
+    entityType === "opportunities" ||
+    entityType === "announcements" ||
+    scopes.some((s) => !s.subject_id);
+
+  const allowedBranchIds = new Set(
+    scopes.map((s) => s.branch_id).filter((id): id is string => Boolean(id))
+  );
+  const allowedSemesterIds = new Set(
+    scopes.map((s) => s.semester_id).filter((id): id is string => Boolean(id))
+  );
+  const allowedSubjectIds = new Set(
+    scopes.map((s) => s.subject_id).filter((id): id is string => Boolean(id))
+  );
+
+  const branches = hasAllBranchesAccess
+    ? data.branches
+    : data.branches.filter((b) => allowedBranchIds.has(b.id));
+
+  const semesters = hasAllSemesters
+    ? data.semesters
+    : data.semesters.filter((s) => allowedSemesterIds.has(s.id));
+
+  const offerings = data.offerings.filter((o) =>
+    scopes.some(
+      (scope) =>
+        (!scope.branch_id || scope.branch_id === o.branch_id) &&
+        (!scope.semester_id || scope.semester_id === o.semester_id) &&
+        (!scope.subject_id || scope.subject_id === o.subject_id)
+    )
+  );
+
+  let subjects: Subj[];
+  if (!hasAllSubjects) {
+    subjects = data.subjects.filter((s) => allowedSubjectIds.has(s.id));
+  } else if (
+    entityType !== "opportunities" &&
+    entityType !== "announcements" &&
+    data.offerings.length > 0
+  ) {
+    const offeredSubjectIds = new Set(offerings.map((o) => o.subject_id));
+    subjects = data.subjects.filter((s) => offeredSubjectIds.has(s.id));
+  } else {
+    subjects = data.subjects;
+  }
+
+  return { branches, semesters, subjects, offerings, hasAllBranchesAccess };
 }
 

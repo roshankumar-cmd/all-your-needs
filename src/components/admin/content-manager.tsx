@@ -90,6 +90,7 @@ export function ContentManager({
   semesters,
   sessions,
   subjects,
+  hasAllBranchesAccess = true,
   unitSuggestionsBySubject,
   unitTitleByKey,
 }: {
@@ -102,6 +103,7 @@ export function ContentManager({
   semesters: Semester[];
   sessions: AcademicSession[];
   subjects: Subject[];
+  hasAllBranchesAccess?: boolean;
   unitSuggestionsBySubject?: Record<string, string[]>;
   unitTitleByKey?: Record<string, string>;
 }) {
@@ -430,7 +432,9 @@ export function ContentManager({
     setFeedback(null);
     try {
       const isAllSelected =
-        branches.length > 0 && bulkState.branch_ids.length === branches.length;
+        hasAllBranchesAccess &&
+        branches.length > 0 &&
+        bulkState.branch_ids.length === branches.length;
       const res = await bulkCreateSyllabusTopicsAction({
         session_id: bulkState.session_id,
         semester_id: bulkState.semester_id,
@@ -462,7 +466,7 @@ export function ContentManager({
         : item.branch_id
           ? [item.branch_id]
           : null;
-    if (!ids || ids.length === 0 || ids.length === branches.length) {
+    if (!ids || ids.length === 0 || (hasAllBranchesAccess && ids.length === branches.length)) {
       return "All branches";
     }
     return ids
@@ -605,7 +609,9 @@ export function ContentManager({
     try {
       const payload = { ...formState };
       const isAllSelected =
-        branches.length > 0 && selectedBranches.length === branches.length;
+        hasAllBranchesAccess &&
+        branches.length > 0 &&
+        selectedBranches.length === branches.length;
       payload.branch_ids = isAllSelected ? null : selectedBranches;
       payload.branch_id =
         !isAllSelected && selectedBranches.length === 1 ? selectedBranches[0] : null;
