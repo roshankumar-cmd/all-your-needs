@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Circle,
   Clock,
+  Copy,
   FolderPlus,
   ListPlus,
   Loader2,
@@ -20,6 +21,7 @@ import { ModalDialog } from "@/components/ui/dialog";
 import {
   bulkCreateSyllabusTopicsAction,
   deleteOrRequestDeleteAction,
+  importSyllabusFromBranchAction,
   quickUpdateSyllabusStatusAction,
   saveContentAction,
 } from "@/lib/actions/admin";
@@ -136,6 +138,29 @@ export function SyllabusManager({
     unit_title: "",
     status: "upcoming",
     topics_text: "",
+  });
+
+  // Import from another branch modal state
+  const [importOpen, setImportOpen] = useState(false);
+  const [importSaving, setImportSaving] = useState(false);
+  const [importState, setImportState] = useState<{
+    session_id: string;
+    subject_id: string;
+    source_semester_id: string;
+    source_branch_id: string;
+    target_semester_id: string;
+    target_branch_ids: string[];
+    reset_status: boolean;
+    skip_duplicates: boolean;
+  }>({
+    session_id: currentSession?.id ?? "",
+    subject_id: subjects[0]?.id ?? "",
+    source_semester_id: defaultSem?.id ?? "",
+    source_branch_id: branches[0]?.id ?? "",
+    target_semester_id: defaultSem?.id ?? "",
+    target_branch_ids: [],
+    reset_status: true,
+    skip_duplicates: true,
   });
 
   const itemMatchesBranch = (item: TopicRow, branchId: string): boolean => {
@@ -351,6 +376,112 @@ export function SyllabusManager({
     .map((l) => l.replace(/^[-*•\d.)\s]+/, "").trim())
     .filter(Boolean).length;
 
+  // Derived helpers for Import from Another Branch modal
+  const getDedupedTopicsForBranch = (
+    sessionId: string,
+    semesterId: string,
+    subjectId: string,
+    branchId: string
+  ): TopicRow[] => {
+    if (!subjectId || !semesterId || !branchId) return [];
+    const seen = new Set<string>();
+    const result: TopicRow[] = [];
+    for (const item of items) {
+      if (item.subject_id !== subjectId) continue;
+      if (item.semester_id !== semesterId) continue;
+      if (sessionId && item.session_id !== sessionId) continue;
+      if (!itemMatchesBranch(item, branchId)) continue;
+      const key = `${item.unit_number}::${item.topic_title.trim().toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(item);
+    }
+    return result;
+  };
+
+  const importSourceBranchOptions = useMemo(() => {
+    return branches.map((b) => ({
+      branch: b,
+      count: getDedupedTopicsForBranch(
+        importState.session_id,
+        importState.source_semester_id,
+        importState.subject_id,
+        b.id
+      ).length,
+    }));
+  }, [
+    branches,
+    items,
+    importState.session_id,
+    importState.source_semester_id,
+    importState.subject_id,
+  ]);
+
+  const importTargetOfferedBranches = useMemo(() => {
+    if (!importState.subject_id || !importState.target_semester_id) return [];
+    const offeredIds = getOfferedBranchIds(
+      importState.subject_id,
+      importState.target_semester_id,
+      importState.session_id || currentSession?.id
+    );
+    const sameSem = importState.source_semester_id === importState.target_semester_id;
+    return branches.filter(
+      (b) =>
+        offeredIds.includes(b.id) &&
+        (!sameSem || b.id !== importState.source_branch_id)
+    );
+  }, [
+    branches,
+    offerings,
+    currentSession?.id,
+    importState.subject_id,
+    importState.target_semester_id,
+    importState.source_semester_id,
+    importState.source_branch_id,
+    importState.session_id,
+  ]);
+
+  const importPreview = useMemo(() => {
+    const sourceTopics = getDedupedTopicsForBranch(
+      importState.session_id,
+      importState.source_semester_id,
+      importState.subject_id,
+      importState.source_branch_id
+    );
+    const unitNumbers = new Set(sourceTopics.map((t) => t.unit_number));
+    if (!importState.skip_duplicates || importState.target_branch_ids.length === 0) {
+      return {
+        totalSource: sourceTopics.length,
+        unitCount: unitNumbers.size,
+        newCount: sourceTopics.length,
+        duplicateCount: 0,
+      };
+    }
+    const existingTargetKeys = new Set<string>();
+    for (const item of items) {
+      if (item.subject_id !== importState.subject_id) continue;
+      if (item.semester_id !== importState.target_semester_id) continue;
+      if (importState.session_id && item.session_id !== importState.session_id) continue;
+      if (importState.target_branch_ids.some((bid) => itemMatchesBranch(item, bid))) {
+        existingTargetKeys.add(
+          `${item.unit_number}::${item.topic_title.trim().toLowerCase()}`
+        );
+      }
+    }
+    const newTopics = sourceTopics.filter(
+      (t) =>
+        !existingTargetKeys.has(
+          `${t.unit_number}::${t.topic_title.trim().toLowerCase()}`
+        )
+    );
+    return {
+      totalSource: sourceTopics.length,
+      unitCount: unitNumbers.size,
+      newCount: newTopics.length,
+      duplicateCount: sourceTopics.length - newTopics.length,
+    };
+  }, [items, importState]);
+
   const getBranchIdsFromItem = (item: TopicRow | null): string[] => {
     if (!item) {
       return selectedBranchId !== "all" ? [selectedBranchId] : allBranchIds;
@@ -464,6 +595,65 @@ export function SyllabusManager({
       topics_text: "",
     });
     setBulkOpen(true);
+  };
+
+  const openImportModal = (preset?: { subject_id?: string }) => {
+    const sessionId = currentSession?.id ?? "";
+    const targetSemId =
+      selectedSemesterId !== "all" ? selectedSemesterId : defaultSem?.id ?? "";
+    const subjId =
+      preset?.subject_id ??
+      (effectiveSelectedSubjectId !== "all"
+        ? effectiveSelectedSubjectId
+        : filterSubjects[0]?.id ?? subjects[0]?.id ?? "");
+
+    // Find best source semester + branch that already has topics for this subject
+    let sourceSemId = targetSemId;
+    let sourceBranchId = "";
+    const findBranchWithTopics = (semId: string) =>
+      branches.find(
+        (b) =>
+          (selectedBranchId === "all" || b.id !== selectedBranchId || semId !== targetSemId) &&
+          getDedupedTopicsForBranch(sessionId, semId, subjId, b.id).length > 0
+      )?.id ?? "";
+
+    sourceBranchId = findBranchWithTopics(targetSemId);
+    if (!sourceBranchId) {
+      for (const sem of semesters) {
+        const match = findBranchWithTopics(sem.id);
+        if (match) {
+          sourceSemId = sem.id;
+          sourceBranchId = match;
+          break;
+        }
+      }
+    }
+    if (!sourceBranchId) {
+      sourceBranchId =
+        branches.find((b) => b.id !== selectedBranchId)?.id ?? branches[0]?.id ?? "";
+    }
+
+    const offeredTargetIds = subjId
+      ? getOfferedBranchIds(subjId, targetSemId, sessionId).filter(
+          (id) => sourceSemId !== targetSemId || id !== sourceBranchId
+        )
+      : [];
+    const defaultTargetIds =
+      selectedBranchId !== "all" && offeredTargetIds.includes(selectedBranchId)
+        ? [selectedBranchId]
+        : offeredTargetIds.slice(0, 1);
+
+    setImportState({
+      session_id: sessionId,
+      subject_id: subjId,
+      source_semester_id: sourceSemId,
+      source_branch_id: sourceBranchId,
+      target_semester_id: targetSemId,
+      target_branch_ids: defaultTargetIds,
+      reset_status: true,
+      skip_duplicates: true,
+    });
+    setImportOpen(true);
   };
 
   const toggleBranch = (
@@ -597,6 +787,35 @@ export function SyllabusManager({
     }
   };
 
+  const handleImportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (importState.target_branch_ids.length === 0) {
+      setFeedback({ tone: "danger", text: "Select at least one target branch." });
+      return;
+    }
+    setImportSaving(true);
+    setFeedback(null);
+    try {
+      const res = await importSyllabusFromBranchAction({
+        session_id: importState.session_id,
+        subject_id: importState.subject_id,
+        source_semester_id: importState.source_semester_id,
+        source_branch_id: importState.source_branch_id,
+        target_semester_id: importState.target_semester_id,
+        target_branch_ids: importState.target_branch_ids,
+        reset_status: importState.reset_status,
+        skip_duplicates: importState.skip_duplicates,
+      });
+      setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+      if (res.ok) {
+        setImportOpen(false);
+        router.refresh();
+      }
+    } finally {
+      setImportSaving(false);
+    }
+  };
+
   const handleQuickStatus = async (topicId: string, status: SyllabusStatus) => {
     setStatusBusyId(topicId);
     setFeedback(null);
@@ -650,6 +869,14 @@ export function SyllabusManager({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openImportModal()}
+            className="btn-secondary text-xs"
+          >
+            <Copy className="h-4 w-4" />
+            Import from Branch
+          </button>
           <button
             type="button"
             onClick={() => openBulkModal()}
@@ -927,6 +1154,14 @@ export function SyllabusManager({
                   </div>
 
                   <div className="flex shrink-0 flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openImportModal({ subject_id: subject.id })}
+                      className="btn-secondary px-2.5 py-1.5 text-xs"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      Import
+                    </button>
                     <button
                       type="button"
                       onClick={() => openBulkModal({ subject_id: subject.id })}
@@ -1779,6 +2014,324 @@ export function SyllabusManager({
               {bulkSaving
                 ? "Adding…"
                 : `Add ${bulkLineCount || ""} Topic${bulkLineCount === 1 ? "" : "s"}`}
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Import Syllabus from Another Branch Modal */}
+      <ModalDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title="Import Syllabus from Another Branch"
+        description="Copy units and topics of a subject from one branch to another without sharing completion progress."
+        maxWidthClass="max-w-xl"
+      >
+        <form onSubmit={handleImportSubmit} className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="imp-subject" className="mb-1 block text-xs font-medium">
+                Subject *
+              </label>
+              <select
+                id="imp-subject"
+                required
+                value={importState.subject_id}
+                onChange={(e) => {
+                  const nextSubj = e.target.value;
+                  const offeredTargets = nextSubj
+                    ? getOfferedBranchIds(
+                        nextSubj,
+                        importState.target_semester_id,
+                        importState.session_id || currentSession?.id
+                      ).filter(
+                        (id) =>
+                          importState.source_semester_id !== importState.target_semester_id ||
+                          id !== importState.source_branch_id
+                      )
+                    : [];
+                  setImportState((p) => ({
+                    ...p,
+                    subject_id: nextSubj,
+                    target_branch_ids: offeredTargets.slice(0, 1),
+                  }));
+                }}
+                className="field-input"
+              >
+                <option value="">Select subject</option>
+                {subjects.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.short_name}
+                    {s.code ? ` (${s.code})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="imp-session" className="mb-1 block text-xs font-medium">
+                Academic Session *
+              </label>
+              <select
+                id="imp-session"
+                required
+                value={importState.session_id}
+                onChange={(e) =>
+                  setImportState((p) => ({ ...p, session_id: e.target.value }))
+                }
+                className="field-input"
+              >
+                {sessions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                    {s.is_current ? " (Current)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Source section */}
+          <div
+            className="space-y-3 rounded-lg border p-3.5"
+            style={{
+              backgroundColor: "var(--surface-muted)",
+              borderColor: "var(--border)",
+            }}
+          >
+            <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--fg-muted)" }}>
+              Copy From (Source)
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="imp-src-sem" className="mb-1 block text-xs font-medium">
+                  Source Semester *
+                </label>
+                <select
+                  id="imp-src-sem"
+                  required
+                  value={importState.source_semester_id}
+                  onChange={(e) => {
+                    const nextSrcSem = e.target.value;
+                    setImportState((p) => ({
+                      ...p,
+                      source_semester_id: nextSrcSem,
+                      target_branch_ids:
+                        nextSrcSem === p.target_semester_id
+                          ? p.target_branch_ids.filter((id) => id !== p.source_branch_id)
+                          : p.target_branch_ids,
+                    }));
+                  }}
+                  className="field-input"
+                >
+                  {semesters.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="imp-src-branch" className="mb-1 block text-xs font-medium">
+                  Source Branch *
+                </label>
+                <select
+                  id="imp-src-branch"
+                  required
+                  value={importState.source_branch_id}
+                  onChange={(e) => {
+                    const nextSrcBranch = e.target.value;
+                    setImportState((p) => ({
+                      ...p,
+                      source_branch_id: nextSrcBranch,
+                      target_branch_ids:
+                        p.source_semester_id === p.target_semester_id
+                          ? p.target_branch_ids.filter((id) => id !== nextSrcBranch)
+                          : p.target_branch_ids,
+                    }));
+                  }}
+                  className="field-input"
+                >
+                  {importSourceBranchOptions.map(({ branch, count }) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.short_label} ({count} topic{count === 1 ? "" : "s"})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Target section */}
+          <div
+            className="space-y-3 rounded-lg border p-3.5"
+            style={{
+              backgroundColor: "var(--surface-muted)",
+              borderColor: "var(--border)",
+            }}
+          >
+            <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--fg-muted)" }}>
+              Import Into (Target)
+            </p>
+            <div>
+              <label htmlFor="imp-tgt-sem" className="mb-1 block text-xs font-medium">
+                Target Semester *
+              </label>
+              <select
+                id="imp-tgt-sem"
+                required
+                value={importState.target_semester_id}
+                onChange={(e) => {
+                  const nextTgtSem = e.target.value;
+                  const offered = importState.subject_id
+                    ? getOfferedBranchIds(
+                        importState.subject_id,
+                        nextTgtSem,
+                        importState.session_id || currentSession?.id
+                      ).filter(
+                        (id) =>
+                          importState.source_semester_id !== nextTgtSem ||
+                          id !== importState.source_branch_id
+                      )
+                    : [];
+                  setImportState((p) => ({
+                    ...p,
+                    target_semester_id: nextTgtSem,
+                    target_branch_ids: p.target_branch_ids.filter((id) =>
+                      offered.includes(id)
+                    ),
+                  }));
+                }}
+                className="field-input"
+              >
+                {semesters.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <fieldset>
+              <legend className="mb-1.5 text-xs font-medium">Target Branch(es) *</legend>
+              {importTargetOfferedBranches.length === 0 ? (
+                <p className="text-xs" style={{ color: "var(--status-warn)" }}>
+                  No other branches offer this subject in the selected target semester. Link it in Branches &amp; Subjects first.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {importTargetOfferedBranches.map((b) => {
+                    const selected = importState.target_branch_ids.includes(b.id);
+                    return (
+                      <label
+                        key={b.id}
+                        className="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium"
+                        style={{
+                          borderColor: selected ? "var(--accent)" : "var(--border-strong)",
+                          backgroundColor: selected ? "var(--accent-soft)" : "var(--surface)",
+                          color: selected ? "var(--accent)" : "var(--fg)",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selected}
+                          onChange={() =>
+                            toggleBranch(importState.target_branch_ids, b.id, (next) =>
+                              setImportState((p) => ({ ...p, target_branch_ids: next }))
+                            )
+                          }
+                          className="h-3.5 w-3.5"
+                        />
+                        {b.short_label}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </fieldset>
+          </div>
+
+          {/* Options */}
+          <div className="space-y-2">
+            <label className="flex cursor-pointer items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={importState.reset_status}
+                onChange={(e) =>
+                  setImportState((p) => ({ ...p, reset_status: e.target.checked }))
+                }
+                className="h-3.5 w-3.5"
+              />
+              <span>Reset imported topics to &ldquo;Soon&rdquo; (Upcoming)</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={importState.skip_duplicates}
+                onChange={(e) =>
+                  setImportState((p) => ({ ...p, skip_duplicates: e.target.checked }))
+                }
+                className="h-3.5 w-3.5"
+              />
+              <span>Skip topics that already exist in the target branch</span>
+            </label>
+          </div>
+
+          {/* Live preview summary */}
+          <div
+            className="rounded-lg border px-3.5 py-2.5 text-xs"
+            style={{
+              backgroundColor:
+                importPreview.newCount > 0 ? "var(--accent-soft)" : "var(--surface-muted)",
+              borderColor:
+                importPreview.newCount > 0 ? "var(--accent-border)" : "var(--border)",
+              color: importPreview.newCount > 0 ? "var(--fg)" : "var(--fg-muted)",
+            }}
+          >
+            {importPreview.totalSource === 0 ? (
+              <span>No topics found in the selected source branch and semester.</span>
+            ) : importPreview.newCount === 0 ? (
+              <span>
+                All {importPreview.totalSource} topic{importPreview.totalSource === 1 ? "" : "s"} already exist in the selected target branch.
+              </span>
+            ) : (
+              <span>
+                Ready to import <strong>{importPreview.newCount}</strong> topic
+                {importPreview.newCount === 1 ? "" : "s"} across{" "}
+                <strong>{importPreview.unitCount}</strong> unit
+                {importPreview.unitCount === 1 ? "" : "s"}
+                {importPreview.duplicateCount > 0
+                  ? ` (${importPreview.duplicateCount} duplicate${importPreview.duplicateCount === 1 ? "" : "s"} will be skipped)`
+                  : ""}
+                .
+              </span>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setImportOpen(false)}
+              className="btn-secondary text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={
+                importSaving ||
+                importPreview.newCount === 0 ||
+                importState.target_branch_ids.length === 0
+              }
+              className="btn-primary text-xs"
+            >
+              {importSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {importSaving
+                ? "Importing…"
+                : isMain
+                  ? `Import ${importPreview.newCount || ""} Topic${importPreview.newCount === 1 ? "" : "s"}`
+                  : `Submit ${importPreview.newCount || ""} Topic${importPreview.newCount === 1 ? "" : "s"}`}
             </button>
           </div>
         </form>

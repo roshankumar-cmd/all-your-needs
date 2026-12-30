@@ -3010,6 +3010,276 @@ export async function bulkCreateSyllabusTopicsAction(input: {
   };
 }
 
+export async function importSyllabusFromBranchAction(input: {
+  session_id: string;
+  subject_id: string;
+  source_semester_id: string;
+  source_branch_id: string;
+  target_semester_id: string;
+  target_branch_ids: string[];
+  reset_status: boolean;
+  skip_duplicates: boolean;
+}): Promise<{ ok: boolean; message: string; importedCount?: number; skippedCount?: number }> {
+  const admin = await requireAdmin();
+
+  const schema = z.object({
+    session_id: z.string().uuid("Select an academic session."),
+    subject_id: z.string().uuid("Select a subject."),
+    source_semester_id: z.string().uuid("Select a source semester."),
+    source_branch_id: z.string().uuid("Select a source branch."),
+    target_semester_id: z.string().uuid("Select a target semester."),
+    target_branch_ids: z
+      .array(z.string().uuid())
+      .min(1, "Select at least one target branch."),
+    reset_status: z.boolean(),
+    skip_duplicates: z.boolean(),
+  });
+
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  const targetBranchIds = Array.from(new Set(parsed.data.target_branch_ids));
+
+  if (
+    parsed.data.source_semester_id === parsed.data.target_semester_id &&
+    targetBranchIds.includes(parsed.data.source_branch_id)
+  ) {
+    return {
+      ok: false,
+      message: "Source and target cannot be the same branch in the same semester.",
+    };
+  }
+
+  if (
+    !canAdminManageBranches(
+      admin,
+      "syllabus_topics",
+      targetBranchIds,
+      parsed.data.target_semester_id,
+      parsed.data.subject_id
+    )
+  ) {
+    return {
+      ok: false,
+      message: "You do not have permission to import syllabus into the selected target branch/semester.",
+    };
+  }
+
+  const supabase = await createServerSupabaseClient();
+
+  const offeringCheck = await validateSyllabusSubjectOfferings(supabase, {
+    sessionId: parsed.data.session_id,
+    semesterId: parsed.data.target_semester_id,
+    subjectId: parsed.data.subject_id,
+    branchIds: targetBranchIds,
+  });
+  if (!offeringCheck.ok) {
+    return { ok: false, message: offeringCheck.message };
+  }
+
+  const { data: sourceCandidates, error: sourceError } = await supabase
+    .from("syllabus_topics")
+    .select(
+      "id, unit_number, unit_title, topic_title, notes, status, sort_order, branch_id, branch_ids, created_at"
+    )
+    .eq("session_id", parsed.data.session_id)
+    .eq("semester_id", parsed.data.source_semester_id)
+    .eq("subject_id", parsed.data.subject_id)
+    .order("unit_number", { ascending: true })
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: true });
+
+  if (sourceError) {
+    console.error("[importSyllabusFromBranchAction:source]", sourceError);
+    return { ok: false, message: "Could not load syllabus topics from the source branch." };
+  }
+
+  const matchesBranch = (
+    row: { branch_id: string | null; branch_ids: string[] | null },
+    branchId: string
+  ) => {
+    if (Array.isArray(row.branch_ids) && row.branch_ids.length > 0) {
+      return row.branch_ids.includes(branchId);
+    }
+    if (row.branch_id) return row.branch_id === branchId;
+    return true;
+  };
+
+  type SourceRow = {
+    id: string;
+    unit_number: number;
+    unit_title: string;
+    topic_title: string;
+    notes: string | null;
+    status: "upcoming" | "ongoing" | "completed";
+    sort_order: number;
+    branch_id: string | null;
+    branch_ids: string[] | null;
+    created_at: string;
+  };
+
+  const sourceTopics = ((sourceCandidates ?? []) as SourceRow[]).filter((row) =>
+    matchesBranch(row, parsed.data.source_branch_id)
+  );
+
+  if (sourceTopics.length === 0) {
+    return {
+      ok: false,
+      message: "No syllabus topics found in the selected source branch and semester.",
+    };
+  }
+
+  // Deduplicate source topics by unit_number + normalized topic_title in case source has overlaps
+  const dedupedSource: SourceRow[] = [];
+  const seenSourceKeys = new Set<string>();
+  for (const row of sourceTopics) {
+    const key = `${row.unit_number}::${row.topic_title.trim().toLowerCase()}`;
+    if (seenSourceKeys.has(key)) continue;
+    seenSourceKeys.add(key);
+    dedupedSource.push(row);
+  }
+
+  // Optionally skip topics that already exist in any target branch for the target semester
+  let existingTargetKeys = new Set<string>();
+  if (parsed.data.skip_duplicates) {
+    const { data: targetCandidates } = await supabase
+      .from("syllabus_topics")
+      .select("unit_number, topic_title, branch_id, branch_ids")
+      .eq("session_id", parsed.data.session_id)
+      .eq("semester_id", parsed.data.target_semester_id)
+      .eq("subject_id", parsed.data.subject_id);
+
+    for (const row of (targetCandidates ?? []) as Array<{
+      unit_number: number;
+      topic_title: string;
+      branch_id: string | null;
+      branch_ids: string[] | null;
+    }>) {
+      const overlapsTarget = targetBranchIds.some((bid) => matchesBranch(row, bid));
+      if (overlapsTarget) {
+        existingTargetKeys.add(`${row.unit_number}::${row.topic_title.trim().toLowerCase()}`);
+      }
+    }
+  }
+
+  const topicsToImport = parsed.data.skip_duplicates
+    ? dedupedSource.filter(
+        (row) =>
+          !existingTargetKeys.has(`${row.unit_number}::${row.topic_title.trim().toLowerCase()}`)
+      )
+    : dedupedSource;
+
+  const skippedCount = dedupedSource.length - topicsToImport.length;
+
+  if (topicsToImport.length === 0) {
+    return {
+      ok: false,
+      message: `All ${dedupedSource.length} topic(s) already exist in the target branch.`,
+      importedCount: 0,
+      skippedCount,
+    };
+  }
+
+  const singleBranchId = targetBranchIds.length === 1 ? targetBranchIds[0] : null;
+
+  if (admin.profile.role === "main_admin") {
+    const rows = topicsToImport.map((topic, idx) => ({
+      session_id: parsed.data.session_id,
+      semester_id: parsed.data.target_semester_id,
+      branch_id: singleBranchId,
+      branch_ids: targetBranchIds,
+      subject_id: parsed.data.subject_id,
+      unit_number: topic.unit_number,
+      unit_title: topic.unit_title,
+      topic_title: topic.topic_title.slice(0, 240),
+      notes: topic.notes,
+      status: parsed.data.reset_status ? "upcoming" : topic.status,
+      sort_order: topic.sort_order ?? idx + 1,
+      published_by: admin.userId,
+      approved_by: admin.userId,
+    }));
+
+    const { error } = await supabase.from("syllabus_topics").insert(rows);
+    if (error) {
+      console.error("[importSyllabusFromBranchAction:insert]", error);
+      return { ok: false, message: "Could not import syllabus topics." };
+    }
+
+    await writeAuditLog({
+      actor_id: admin.userId,
+      actor_email: admin.email,
+      action: "syllabus_import_branch",
+      entity_type: "syllabus_topics",
+      metadata: {
+        subject_id: parsed.data.subject_id,
+        source_branch_id: parsed.data.source_branch_id,
+        source_semester_id: parsed.data.source_semester_id,
+        target_branch_ids: targetBranchIds,
+        target_semester_id: parsed.data.target_semester_id,
+        imported_count: rows.length,
+        skipped_count: skippedCount,
+      },
+    });
+
+    revalidateContentEntity("syllabus_topics");
+    const skipNote = skippedCount > 0 ? ` (${skippedCount} duplicate(s) skipped)` : "";
+    return {
+      ok: true,
+      message: `Imported ${rows.length} syllabus topic(s)${skipNote}.`,
+      importedCount: rows.length,
+      skippedCount,
+    };
+  }
+
+  const pendingRows = topicsToImport.map((topic, idx) => ({
+    entity_type: "syllabus_topics",
+    action: "create",
+    target_id: null,
+    session_id: parsed.data.session_id,
+    semester_id: parsed.data.target_semester_id,
+    branch_id: singleBranchId,
+    branch_ids: targetBranchIds,
+    subject_id: parsed.data.subject_id,
+    payload: {
+      session_id: parsed.data.session_id,
+      semester_id: parsed.data.target_semester_id,
+      branch_id: singleBranchId,
+      branch_ids: targetBranchIds,
+      subject_id: parsed.data.subject_id,
+      unit_number: topic.unit_number,
+      unit_title: topic.unit_title,
+      topic_title: topic.topic_title.slice(0, 240),
+      notes: topic.notes,
+      status: parsed.data.reset_status ? "upcoming" : topic.status,
+      sort_order: topic.sort_order ?? idx + 1,
+    },
+    pending_files: [],
+    removed_document_ids: [],
+    summary_note: `Import Unit ${topic.unit_number}: ${topic.topic_title.slice(0, 110)}`,
+    status: "pending",
+    submitted_by: admin.userId,
+    submitted_at: new Date().toISOString(),
+  }));
+
+  const { error } = await supabase.from("pending_edits").insert(pendingRows);
+  if (error) {
+    console.error("[importSyllabusFromBranchAction:pending]", error);
+    return { ok: false, message: "Could not submit imported syllabus topics." };
+  }
+
+  revalidateTag("admin-badges");
+  revalidatePath("/admin", "layout");
+  const skipNote = skippedCount > 0 ? ` (${skippedCount} duplicate(s) skipped)` : "";
+  return {
+    ok: true,
+    message: `Submitted ${pendingRows.length} imported topic(s) for Main Admin approval${skipNote}.`,
+    importedCount: pendingRows.length,
+    skippedCount,
+  };
+}
+
 // ----------------------------------------------------------------------------
 // Custom Tile Reordering (Main Admin only)
 // ----------------------------------------------------------------------------
