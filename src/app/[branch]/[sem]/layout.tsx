@@ -5,7 +5,7 @@ import {
   getStudentContext,
   getStudentShellData,
 } from "@/lib/queries/student";
-import { getSupportEnabled } from "@/lib/queries/site";
+import { getPublicHomepageUpdates, getSupportEnabled } from "@/lib/queries/site";
 
 export const revalidate = 300;
 export const dynamicParams = true;
@@ -44,7 +44,12 @@ export default async function StudentLayout({
   const [
     { daily, notes, assignments, opportunities, announcements, syllabus, questions, exams },
     supportEnabled,
-  ] = await Promise.all([getStudentShellData(ctx), getSupportEnabled()]);
+    homepageUpdates,
+  ] = await Promise.all([
+    getStudentShellData(ctx),
+    getSupportEnabled(),
+    getPublicHomepageUpdates(10),
+  ]);
 
   // Track latest created_at per tab for items posted within the last 24 hours
   const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
@@ -79,6 +84,7 @@ export default async function StudentLayout({
       ctx={ctx}
       freshByTab={freshByTab}
       supportEnabled={supportEnabled}
+      updates={homepageUpdates}
     >
       {children}
     </StudentShell>

@@ -5,8 +5,10 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Heart, Home, Info, Lock, Mail, Menu } from "lucide-react";
 import { BrandLogo } from "@/components/ui/brand-logo";
+import { NotificationBell } from "@/components/ui/notification-bell";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { NavDrawer } from "@/components/ui/nav-drawer";
+import type { HomepageUpdate } from "@/types/database";
 
 const PUBLIC_LINKS = [
   { href: "/", label: "Home", icon: Home },
@@ -17,8 +19,10 @@ const PUBLIC_LINKS = [
 
 export function PublicSiteHeader({
   supportEnabled = false,
+  updates = [],
 }: {
   supportEnabled?: boolean;
+  updates?: HomepageUpdate[];
 } = {}) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -64,6 +68,7 @@ export function PublicSiteHeader({
           </div>
 
           <div className="flex items-center gap-2">
+            <NotificationBell updates={updates} />
             <ThemeToggle />
           </div>
         </div>

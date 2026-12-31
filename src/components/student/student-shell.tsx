@@ -24,13 +24,14 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { STUDENT_NAV_ITEMS } from "@/lib/constants";
 import { buildStudentHref, cn } from "@/lib/utils";
+import { NotificationBell } from "@/components/ui/notification-bell";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { NavDrawer } from "@/components/ui/nav-drawer";
 import { startNavigationProgress } from "@/components/ui/navigation-progress";
 import { GlobalSearchModal } from "@/components/student/global-search";
-import type { StudentContextData } from "@/types/database";
+import type { HomepageUpdate, StudentContextData } from "@/types/database";
 
 type StudentNavKey = (typeof STUDENT_NAV_ITEMS)[number]["key"];
 
@@ -67,11 +68,13 @@ export function StudentShell({
   ctx,
   freshByTab = {},
   supportEnabled = true,
+  updates = [],
   children,
 }: {
   ctx: StudentContextData;
   freshByTab?: Record<string, string>;
   supportEnabled?: boolean;
+  updates?: HomepageUpdate[];
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -444,6 +447,8 @@ export function StudentShell({
                     ⌘K
                   </kbd>
                 </button>
+
+                <NotificationBell updates={updates} />
 
                 <ThemeToggle />
               </div>
