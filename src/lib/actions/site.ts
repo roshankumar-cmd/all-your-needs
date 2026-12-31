@@ -719,3 +719,242 @@ export async function deleteHomepageUpdateAction(
   revalidatePath("/admin/whats-new");
   return { ok: true, message: "Update deleted." };
 }
+
+// ============================================================================
+// Custom Targeted Notifications (100% Manual — Bell + Future Web Push)
+// ============================================================================
+
+const customNotificationSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(2, "Headline must be at least 2 characters.")
+    .max(120, "Headline must be under 120 characters."),
+  message: z
+    .string()
+    .trim()
+    .max(300, "Message must be under 300 characters.")
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  badge: z.enum(["URGENT", "EXAM", "NOTES", "NOTICE", "UPDATE", "EVENT"]),
+  branch_ids: z
+    .array(z.string().uuid())
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  semester_id: z
+    .string()
+    .trim()
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null))
+    .refine(
+      (v) => v === null || isValidUuid(v),
+      "Invalid semester selected."
+    ),
+  link_url: z
+    .string()
+    .trim()
+    .max(500, "Link URL is too long.")
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null))
+    .refine(
+      (v) =>
+        v === null ||
+        v.startsWith("/") ||
+        v.startsWith("https://") ||
+        v.startsWith("http://"),
+      "Link must start with /, https://, or http://"
+    ),
+  is_pinned: z.boolean().optional().default(false),
+  is_active: z.boolean().optional().default(true),
+  expires_on: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null))
+    .refine(
+      (v) => v === null || /^\d{4}-\d{2}-\d{2}$/.test(v),
+      "Expiry date must be in YYYY-MM-DD format."
+    ),
+});
+
+export type CustomNotificationInput = {
+  title: string;
+  message?: string;
+  badge: "URGENT" | "EXAM" | "NOTES" | "NOTICE" | "UPDATE" | "EVENT";
+  branch_ids?: string[] | null;
+  semester_id?: string | null;
+  link_url?: string;
+  is_pinned?: boolean;
+  is_active?: boolean;
+  expires_on?: string;
+};
+
+export async function createNotificationAction(
+  input: CustomNotificationInput
+): Promise<{ ok: boolean; message: string }> {
+  const { profile } = await requireMainAdmin();
+  const parsed = customNotificationSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Please check the form fields.",
+    };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase.from("notifications").insert({
+    title: parsed.data.title,
+    message: parsed.data.message,
+    badge: parsed.data.badge,
+    branch_ids: parsed.data.branch_ids,
+    semester_id: parsed.data.semester_id,
+    link_url: parsed.data.link_url,
+    is_pinned: parsed.data.is_pinned,
+    is_active: parsed.data.is_active,
+    expires_on: parsed.data.expires_on,
+    created_by: profile.user_id,
+  });
+
+  if (error) {
+    console.error("[createNotificationAction]", error);
+    return {
+      ok: false,
+      message:
+        error.code === "42P01"
+          ? "Notifications table not found. Please run migration 029 in Supabase first."
+          : "Could not publish notification.",
+    };
+  }
+
+  revalidateTag("custom-notifications");
+  revalidatePath("/");
+  revalidatePath("/admin/notifications");
+  return { ok: true, message: "Notification published." };
+}
+
+export async function updateNotificationAction(
+  id: string,
+  input: CustomNotificationInput
+): Promise<{ ok: boolean; message: string }> {
+  await requireMainAdmin();
+  if (!isValidUuid(id)) {
+    return { ok: false, message: "Invalid notification identifier." };
+  }
+
+  const parsed = customNotificationSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "Please check the form fields.",
+    };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase
+    .from("notifications")
+    .update({
+      title: parsed.data.title,
+      message: parsed.data.message,
+      badge: parsed.data.badge,
+      branch_ids: parsed.data.branch_ids,
+      semester_id: parsed.data.semester_id,
+      link_url: parsed.data.link_url,
+      is_pinned: parsed.data.is_pinned,
+      is_active: parsed.data.is_active,
+      expires_on: parsed.data.expires_on,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id);
+
+  if (error) {
+    console.error("[updateNotificationAction]", error);
+    return { ok: false, message: "Could not update notification." };
+  }
+
+  revalidateTag("custom-notifications");
+  revalidatePath("/");
+  revalidatePath("/admin/notifications");
+  return { ok: true, message: "Notification updated." };
+}
+
+export async function toggleNotificationPinAction(
+  id: string,
+  isPinned: boolean
+): Promise<{ ok: boolean; message: string }> {
+  await requireMainAdmin();
+  if (!isValidUuid(id)) {
+    return { ok: false, message: "Invalid notification identifier." };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase
+    .from("notifications")
+    .update({ is_pinned: isPinned, updated_at: new Date().toISOString() })
+    .eq("id", id);
+
+  if (error) {
+    console.error("[toggleNotificationPinAction]", error);
+    return { ok: false, message: "Could not update pin state." };
+  }
+
+  revalidateTag("custom-notifications");
+  revalidatePath("/");
+  revalidatePath("/admin/notifications");
+  return { ok: true, message: isPinned ? "Pinned to top." : "Unpinned." };
+}
+
+export async function toggleNotificationActiveAction(
+  id: string,
+  isActive: boolean
+): Promise<{ ok: boolean; message: string }> {
+  await requireMainAdmin();
+  if (!isValidUuid(id)) {
+    return { ok: false, message: "Invalid notification identifier." };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase
+    .from("notifications")
+    .update({ is_active: isActive, updated_at: new Date().toISOString() })
+    .eq("id", id);
+
+  if (error) {
+    console.error("[toggleNotificationActiveAction]", error);
+    return { ok: false, message: "Could not update visibility." };
+  }
+
+  revalidateTag("custom-notifications");
+  revalidatePath("/");
+  revalidatePath("/admin/notifications");
+  return {
+    ok: true,
+    message: isActive ? "Notification active." : "Notification hidden.",
+  };
+}
+
+export async function deleteNotificationAction(
+  id: string
+): Promise<{ ok: boolean; message: string }> {
+  await requireMainAdmin();
+  if (!isValidUuid(id)) {
+    return { ok: false, message: "Invalid notification identifier." };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { error } = await supabase
+    .from("notifications")
+    .delete()
+    .eq("id", id);
+
+  if (error) {
+    console.error("[deleteNotificationAction]", error);
+    return { ok: false, message: "Could not delete notification." };
+  }
+
+  revalidateTag("custom-notifications");
+  revalidatePath("/");
+  revalidatePath("/admin/notifications");
+  return { ok: true, message: "Notification deleted." };
+}

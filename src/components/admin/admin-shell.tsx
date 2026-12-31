@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
+  Bell,
   BookOpen,
   CalendarDays,
   CheckSquare,
@@ -148,6 +149,12 @@ export function AdminShell({
           label: "Team & Permissions",
           href: "/admin/team",
           icon: Users,
+          show: isMain,
+        },
+        {
+          label: "Notifications",
+          href: "/admin/notifications",
+          icon: Bell,
           show: isMain,
         },
         {

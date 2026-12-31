@@ -4,6 +4,7 @@ import { createPublicSupabaseClient, createServerSupabaseClient } from "@/lib/su
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import type {
   ContactMessage,
+  CustomNotification,
   HomepageUpdate,
   SiteSettings,
   TeamMember,
@@ -234,4 +235,49 @@ export async function getAllHomepageUpdates(): Promise<HomepageUpdate[]> {
 
   if (error || !data) return [];
   return data as HomepageUpdate[];
+}
+
+const fetchPublicNotificationsCached = unstable_cache(
+  async (limit: number): Promise<CustomNotification[]> => {
+    const supabase = createPublicSupabaseClient();
+    const todayIst = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+    }).format(new Date());
+
+    const { data, error } = await supabase
+      .from("notifications")
+      .select("*")
+      .eq("is_active", true)
+      .or(`expires_on.is.null,expires_on.gte.${todayIst}`)
+      .order("is_pinned", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (error || !data) return [];
+    return data as CustomNotification[];
+  },
+  ["custom-notifications"],
+  { revalidate: REVALIDATE_SECONDS, tags: ["custom-notifications"] }
+);
+
+export const getPublicNotifications = cache(
+  async (limit = 30): Promise<CustomNotification[]> => {
+    if (!isSupabaseConfigured()) return [];
+    return fetchPublicNotificationsCached(limit);
+  }
+);
+
+export async function getAllNotifications(): Promise<CustomNotification[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const supabase = await createServerSupabaseClient();
+  const { data, error } = await supabase
+    .from("notifications")
+    .select("*")
+    .order("is_pinned", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (error || !data) return [];
+  return data as CustomNotification[];
 }

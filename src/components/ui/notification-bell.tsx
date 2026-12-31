@@ -3,28 +3,47 @@
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, CheckCheck, X } from "lucide-react";
+import { ArrowUpRight, Bell, CheckCheck, Pin, X } from "lucide-react";
 import { triggerDeepLinkFocus } from "@/components/student/deep-link-focus";
+import type { CustomNotificationBadge } from "@/types/database";
 
 export interface NotificationItem {
   id: string;
-  category:
-    | "Overview"
-    | "Announcement"
-    | "Exam"
-    | "Assignment"
-    | "Note"
-    | "Question"
-    | "Opportunity";
+  badge: CustomNotificationBadge;
   title: string;
-  subtitle?: string | null;
-  href: string;
+  message?: string | null;
+  href?: string | null;
+  branchCodes: string[] | null;
+  semesterNumber: number | null;
+  audienceLabel: string;
+  isPinned?: boolean;
   createdAt: string;
-  isUrgent?: boolean;
 }
 
-const DEFAULT_STORAGE_KEY = "ayn:notifications-seen-v1";
+const DEFAULT_STORAGE_KEY = "ayn:custom-notifications-seen-v1";
+const LAST_PICK_KEY = "ayn:last-selection";
+export const SELECTION_CHANGE_EVENT = "ayn:selection-change";
 const CLOSE_ANIMATION_MS = 190;
+
+interface SavedBatch {
+  branch: string;
+  sem: number;
+}
+
+function readSavedBatch(): SavedBatch | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(LAST_PICK_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { branch?: unknown; sem?: unknown };
+    if (typeof parsed.branch === "string" && typeof parsed.sem === "number") {
+      return { branch: parsed.branch.toLowerCase(), sem: parsed.sem };
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
 
 function readSeenIds(storageKey: string): Set<string> {
   if (typeof window === "undefined") return new Set();
@@ -70,17 +89,16 @@ function formatRelativeTime(iso: string): string {
   }).format(new Date(ts));
 }
 
-function getCategoryStyle(
-  category: NotificationItem["category"],
-  isUrgent?: boolean
+function getBadgeStyle(
+  badge: CustomNotificationBadge
 ): { backgroundColor: string; color: string } {
-  if (isUrgent || category === "Exam") {
+  if (badge === "URGENT" || badge === "EXAM") {
     return {
       backgroundColor: "var(--status-warn-bg)",
       color: "var(--status-warn)",
     };
   }
-  if (category === "Overview") {
+  if (badge === "UPDATE") {
     return {
       backgroundColor: "var(--status-success-bg)",
       color: "var(--status-success)",
@@ -90,6 +108,18 @@ function getCategoryStyle(
     backgroundColor: "var(--accent-soft)",
     color: "var(--accent)",
   };
+}
+
+function matchesBatch(item: NotificationItem, batch: SavedBatch | null): boolean {
+  if (!batch) {
+    // First-time visitor without a saved batch: show All-Students alerts only
+    return item.branchCodes === null && item.semesterNumber === null;
+  }
+  const branchMatch =
+    item.branchCodes === null || item.branchCodes.includes(batch.branch);
+  const semMatch =
+    item.semesterNumber === null || item.semesterNumber === batch.sem;
+  return branchMatch && semMatch;
 }
 
 interface PanelPos {
@@ -111,6 +141,8 @@ export function NotificationBell({
   const [ringKey, setRingKey] = useState(0);
   const [hydrated, setHydrated] = useState(false);
   const [seenIds, setSeenIds] = useState<Set<string>>(() => new Set());
+  const [savedBatch, setSavedBatch] = useState<SavedBatch | null>(null);
+  const [showAllBatches, setShowAllBatches] = useState(false);
   const [panelPos, setPanelPos] = useState<PanelPos>({
     top: 68,
     right: 12,
@@ -123,16 +155,33 @@ export function NotificationBell({
 
   useEffect(() => {
     setSeenIds(readSeenIds(storageKey));
+    setSavedBatch(readSavedBatch());
     setHydrated(true);
 
     const onStorage = (e: StorageEvent) => {
       if (e.key === storageKey) {
         setSeenIds(readSeenIds(storageKey));
       }
+      if (e.key === LAST_PICK_KEY) {
+        setSavedBatch(readSavedBatch());
+      }
+    };
+    const onSelectionChange = () => {
+      setSavedBatch(readSavedBatch());
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    window.addEventListener(SELECTION_CHANGE_EVENT, onSelectionChange);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(SELECTION_CHANGE_EVENT, onSelectionChange);
+    };
   }, [storageKey]);
+
+  const targetedItems = useMemo(() => {
+    if (!hydrated) return items;
+    if (showAllBatches) return items;
+    return items.filter((item) => matchesBatch(item, savedBatch));
+  }, [hydrated, items, savedBatch, showAllBatches]);
 
   const computePanelPos = useCallback((): PanelPos | null => {
     const btn = buttonRef.current;
@@ -231,8 +280,9 @@ export function NotificationBell({
 
   const unreadCount = useMemo(() => {
     if (!hydrated) return 0;
-    return items.filter((item) => !seenIds.has(item.id)).length;
-  }, [hydrated, items, seenIds]);
+    const batchItems = items.filter((item) => matchesBatch(item, savedBatch));
+    return batchItems.filter((item) => !seenIds.has(item.id)).length;
+  }, [hydrated, items, savedBatch, seenIds]);
 
   const markOneRead = useCallback(
     (id: string) => {
@@ -250,13 +300,17 @@ export function NotificationBell({
   const markAllRead = useCallback(() => {
     setSeenIds((prev) => {
       const next = new Set(prev);
-      for (const item of items) {
+      for (const item of targetedItems) {
         next.add(item.id);
       }
       writeSeenIds(storageKey, next);
       return next;
     });
-  }, [items, storageKey]);
+  }, [targetedItems, storageKey]);
+
+  const hasTargetedOnlyItems = items.some(
+    (item) => item.branchCodes !== null || item.semesterNumber !== null
+  );
 
   const popover =
     mounted && hydrated
@@ -276,13 +330,13 @@ export function NotificationBell({
 
             <div
               role="dialog"
-              aria-label="Academic notifications"
+              aria-label="Notifications"
               className="fixed z-10 flex flex-col rounded-xl border will-change-[transform,opacity]"
               style={{
                 top: `${panelPos.top}px`,
                 right: `${panelPos.right}px`,
                 width: `${panelPos.width}px`,
-                maxHeight: `min(21rem, calc(100dvh - ${panelPos.top + 20}px))`,
+                maxHeight: `min(22rem, calc(100dvh - ${panelPos.top + 20}px))`,
                 backgroundColor: "var(--surface)",
                 borderColor: "var(--accent-border)",
                 boxShadow:
@@ -309,66 +363,94 @@ export function NotificationBell({
               />
 
               <div
-                className="relative flex shrink-0 items-center justify-between gap-2 rounded-t-xl border-b px-3 py-2.5"
+                className="relative flex shrink-0 flex-col gap-2 rounded-t-xl border-b px-3 py-2.5"
                 style={{
                   borderColor: "var(--border)",
                   backgroundColor: "var(--surface-muted)",
                 }}
               >
-                <div className="flex items-center gap-1.5">
-                  <Bell
-                    className="h-3.5 w-3.5"
-                    style={{ color: "var(--accent)" }}
-                  />
-                  <span className="text-xs font-semibold tracking-tight">
-                    Notifications
-                  </span>
-                  {unreadCount > 0 && (
-                    <span
-                      className="rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold"
-                      style={{
-                        backgroundColor: "var(--accent-soft)",
-                        color: "var(--accent)",
-                      }}
-                    >
-                      {unreadCount}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Bell
+                      className="h-3.5 w-3.5"
+                      style={{ color: "var(--accent)" }}
+                    />
+                    <span className="text-xs font-semibold tracking-tight">
+                      Notifications
                     </span>
-                  )}
-                </div>
+                    {unreadCount > 0 && (
+                      <span
+                        className="rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                        style={{
+                          backgroundColor: "var(--accent-soft)",
+                          color: "var(--accent)",
+                        }}
+                      >
+                        {unreadCount}
+                      </span>
+                    )}
+                  </div>
 
-                <div className="flex items-center gap-2">
-                  {unreadCount > 0 && (
+                  <div className="flex items-center gap-2">
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllRead}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium hover:underline"
+                        style={{ color: "var(--accent)" }}
+                      >
+                        <CheckCheck className="h-3 w-3" />
+                        Mark read
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={markAllRead}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium hover:underline"
+                      onClick={closePopover}
+                      aria-label="Close notifications"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--surface)]"
+                      style={{ color: "var(--fg-muted)" }}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {hasTargetedOnlyItems && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="truncate font-mono text-[10px]"
+                      style={{ color: "var(--fg-muted)" }}
+                    >
+                      {showAllBatches
+                        ? "Showing all batches"
+                        : savedBatch
+                          ? `For ${savedBatch.branch.toUpperCase()} · Sem ${savedBatch.sem}`
+                          : "General notices"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllBatches((prev) => !prev)}
+                      className="shrink-0 font-mono text-[10px] font-medium hover:underline"
                       style={{ color: "var(--accent)" }}
                     >
-                      <CheckCheck className="h-3 w-3" />
-                      Mark read
+                      {showAllBatches ? "My batch" : "Show all"}
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={closePopover}
-                    aria-label="Close notifications"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--surface)]"
-                    style={{ color: "var(--fg-muted)" }}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                  </div>
+                )}
               </div>
 
-              {items.length === 0 ? (
+              {targetedItems.length === 0 ? (
                 <div className="px-3.5 py-6 text-center">
                   <p className="text-xs font-medium">You&apos;re all caught up.</p>
                   <p
                     className="mt-1 text-[11px]"
                     style={{ color: "var(--fg-muted)" }}
                   >
-                    New daily overviews, notes, exams, assignments, and
-                    announcements will appear here automatically.
+                    No notifications for{" "}
+                    {savedBatch
+                      ? `${savedBatch.branch.toUpperCase()} · Sem ${savedBatch.sem}`
+                      : "now"}
+                    .
                   </p>
                 </div>
               ) : (
@@ -379,15 +461,84 @@ export function NotificationBell({
                     WebkitOverflowScrolling: "touch",
                   }}
                 >
-                  {items.map((item, idx) => {
+                  {targetedItems.map((item, idx) => {
                     const isUnread = hydrated && !seenIds.has(item.id);
-                    const badgeStyle = getCategoryStyle(
-                      item.category,
-                      item.isUrgent
-                    );
+                    const badgeStyle = getBadgeStyle(item.badge);
+                    const href = item.href?.trim() || null;
+                    const isInternal = href ? href.startsWith("/") : false;
                     const itemBg = isUnread
                       ? "color-mix(in srgb, var(--accent-soft) 55%, var(--surface))"
                       : undefined;
+
+                    const content = (
+                      <div className="flex items-start gap-2">
+                        <span
+                          aria-hidden="true"
+                          className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor: isUnread
+                              ? "var(--accent)"
+                              : "transparent",
+                          }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tracking-wider uppercase"
+                                style={badgeStyle}
+                              >
+                                {item.badge}
+                              </span>
+                              {item.isPinned && (
+                                <Pin
+                                  className="h-2.5 w-2.5"
+                                  style={{ color: "var(--fg-muted)" }}
+                                  aria-label="Pinned"
+                                />
+                              )}
+                            </div>
+                            <span
+                              className="shrink-0 font-mono text-[10px]"
+                              style={{ color: "var(--fg-muted)" }}
+                            >
+                              {formatRelativeTime(item.createdAt)}
+                            </span>
+                          </div>
+
+                          <p className="mt-1 text-xs leading-snug font-semibold">
+                            {item.title}
+                          </p>
+
+                          {item.message && (
+                            <p
+                              className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed"
+                              style={{ color: "var(--fg-muted)" }}
+                            >
+                              {item.message}
+                            </p>
+                          )}
+
+                          <div className="mt-1 flex items-center justify-between gap-2">
+                            <span
+                              className="truncate font-mono text-[10px]"
+                              style={{ color: "var(--fg-muted)" }}
+                            >
+                              {item.audienceLabel}
+                            </span>
+                            {href && (
+                              <span
+                                className="inline-flex shrink-0 items-center gap-0.5 text-[10.5px] font-medium"
+                                style={{ color: "var(--accent)" }}
+                              >
+                                Open
+                                <ArrowUpRight className="h-2.5 w-2.5" />
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
 
                     return (
                       <li
@@ -403,56 +554,42 @@ export function NotificationBell({
                             : "opacity 120ms ease-in",
                         }}
                       >
-                        <Link
-                          href={item.href}
-                          onClick={() => {
-                            markOneRead(item.id);
-                            triggerDeepLinkFocus(item.href);
-                            closePopover();
-                          }}
-                          className="block px-3 py-2.5 transition-colors hover:bg-[var(--surface-muted)]"
-                        >
-                          <div className="flex items-start gap-2">
-                            <span
-                              aria-hidden="true"
-                              className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
-                              style={{
-                                backgroundColor: isUnread
-                                  ? "var(--accent)"
-                                  : "transparent",
+                        {href ? (
+                          isInternal ? (
+                            <Link
+                              href={href}
+                              onClick={() => {
+                                markOneRead(item.id);
+                                triggerDeepLinkFocus(href);
+                                closePopover();
                               }}
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <span
-                                  className="rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tracking-wider uppercase"
-                                  style={badgeStyle}
-                                >
-                                  {item.category}
-                                </span>
-                                <span
-                                  className="shrink-0 font-mono text-[10px]"
-                                  style={{ color: "var(--fg-muted)" }}
-                                >
-                                  {formatRelativeTime(item.createdAt)}
-                                </span>
-                              </div>
-
-                              <p className="mt-1 line-clamp-2 text-xs leading-snug font-medium">
-                                {item.title}
-                              </p>
-
-                              {item.subtitle && (
-                                <p
-                                  className="mt-0.5 truncate text-[10.5px]"
-                                  style={{ color: "var(--fg-muted)" }}
-                                >
-                                  {item.subtitle}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                        </Link>
+                              className="block px-3 py-2.5 transition-colors hover:bg-[var(--surface-muted)]"
+                            >
+                              {content}
+                            </Link>
+                          ) : (
+                            <a
+                              href={href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => {
+                                markOneRead(item.id);
+                                closePopover();
+                              }}
+                              className="block px-3 py-2.5 transition-colors hover:bg-[var(--surface-muted)]"
+                            >
+                              {content}
+                            </a>
+                          )
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => markOneRead(item.id)}
+                            className="block w-full px-3 py-2.5 text-left transition-colors hover:bg-[var(--surface-muted)]"
+                          >
+                            {content}
+                          </button>
+                        )}
                       </li>
                     );
                   })}

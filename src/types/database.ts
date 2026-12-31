@@ -453,5 +453,31 @@ export interface HomepageUpdate {
   updated_at: string;
 }
 
+export type CustomNotificationBadge =
+  | "URGENT"
+  | "EXAM"
+  | "NOTES"
+  | "NOTICE"
+  | "UPDATE"
+  | "EVENT";
+
+export interface CustomNotification {
+  id: string;
+  title: string;
+  message: string | null;
+  badge: CustomNotificationBadge;
+  branch_ids: string[] | null;
+  semester_id: string | null;
+  link_url: string | null;
+  is_pinned: boolean;
+  is_active: boolean;
+  expires_on: string | null;
+  push_sent_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+
 
 

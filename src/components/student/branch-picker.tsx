@@ -93,6 +93,7 @@ export function BranchPicker({
         LAST_PICK_KEY,
         JSON.stringify({ branch: branchCode, sem: semNum })
       );
+      window.dispatchEvent(new Event("ayn:selection-change"));
     } catch {
       // Ignore
     }
