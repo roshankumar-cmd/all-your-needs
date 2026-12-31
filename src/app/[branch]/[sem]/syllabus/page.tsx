@@ -32,10 +32,12 @@ export default async function SyllabusPage({
   const topics = await getSyllabusTopics(ctx);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-5">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Syllabus Tracker</h1>
-        <p className="mt-1 text-sm" style={{ color: "var(--fg-muted)" }}>
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
+          Syllabus Tracker
+        </h1>
+        <p className="mt-0.5 text-xs sm:text-sm" style={{ color: "var(--fg-muted)" }}>
           Track ongoing, completed, and upcoming topics across every subject.
         </p>
       </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, ChevronDown, Circle, Clock, Search } from "lucide-react";
+import { CheckCircle2, ChevronDown, Circle, Clock, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { UpdateNote } from "@/components/ui/update-note";
 import {
@@ -20,9 +20,11 @@ export function SyllabusView({
 }) {
   const [statusTab, setStatusTab] = useState<"all" | SyllabusStatus>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [openSubjectId, setOpenSubjectId] = useState<string | null>(null);
   const [manualUnitToggle, setManualUnitToggle] = useState<Record<string, boolean>>({});
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const mobileSearchRef = useRef<HTMLInputElement>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
 
@@ -151,51 +153,108 @@ export function SyllabusView({
     setOpenSubjectId((prev) => (prev === subjectId ? null : subjectId));
   };
 
+  const showMobileSearchInput = mobileSearchOpen || searchQuery.length > 0;
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       <DeepLinkFocus param="item" onTarget={focusTopic} />
 
       {/* Filter tabs & search at top */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div
-          className="inline-flex flex-wrap rounded-lg border p-1"
-          style={{
-            backgroundColor: "var(--surface-muted)",
-            borderColor: "var(--border)",
-          }}
-        >
-          {(
-            [
-              ["all", "All Topics"],
-              ["ongoing", "Ongoing"],
-              ["completed", "Completed"],
-              ["upcoming", "Upcoming"],
-            ] as const
-          ).map(([key, label]) => {
-            const active = statusTab === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  setStatusTab(key);
-                  setManualUnitToggle({});
-                }}
-                className="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
-                style={{
-                  backgroundColor: active ? "var(--surface)" : "transparent",
-                  color: active ? "var(--accent)" : "var(--fg-muted)",
-                  boxShadow: active ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
+      <div className="space-y-2.5 sm:flex sm:items-center sm:justify-between sm:gap-3 sm:space-y-0">
+        <div className="flex items-center gap-2">
+          <div
+            className="inline-flex min-w-0 flex-1 items-center rounded-lg border p-0.5 sm:flex-none sm:p-1"
+            style={{
+              backgroundColor: "var(--surface-muted)",
+              borderColor: "var(--border)",
+            }}
+          >
+            {(
+              [
+                ["all", "All", "All Topics"],
+                ["ongoing", "Ongoing", "Ongoing"],
+                ["completed", "Completed", "Completed"],
+                ["upcoming", "Upcoming", "Upcoming"],
+              ] as const
+            ).map(([key, shortLabel, fullLabel]) => {
+              const active = statusTab === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setStatusTab(key);
+                    setManualUnitToggle({});
+                  }}
+                  className="flex-1 rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors sm:flex-none sm:px-3 sm:py-1.5 sm:text-xs"
+                  style={{
+                    backgroundColor: active ? "var(--surface)" : "transparent",
+                    color: active ? "var(--accent)" : "var(--fg-muted)",
+                    boxShadow: active ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+                  }}
+                >
+                  <span className="sm:hidden">{shortLabel}</span>
+                  <span className="hidden sm:inline">{fullLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Mobile Search Icon Button */}
+          <button
+            type="button"
+            aria-label={showMobileSearchInput ? "Close topic search" : "Search syllabus topics"}
+            aria-expanded={showMobileSearchInput}
+            onClick={() => {
+              if (showMobileSearchInput) {
+                setSearchQuery("");
+                setMobileSearchOpen(false);
+              } else {
+                setMobileSearchOpen(true);
+                requestAnimationFrame(() => mobileSearchRef.current?.focus());
+              }
+            }}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors hover:bg-[var(--surface-muted)] sm:hidden"
+            style={{
+              backgroundColor: showMobileSearchInput
+                ? "var(--accent-soft)"
+                : "var(--surface-muted)",
+              borderColor: showMobileSearchInput
+                ? "var(--accent-border)"
+                : "var(--border)",
+              color: showMobileSearchInput ? "var(--accent)" : "var(--fg-muted)",
+            }}
+          >
+            {showMobileSearchInput ? (
+              <X className="h-3.5 w-3.5" />
+            ) : (
+              <Search className="h-3.5 w-3.5" />
+            )}
+          </button>
         </div>
 
-        <div className="relative sm:w-60">
+        {/* Expandable Search Box on Mobile */}
+        {showMobileSearchInput && (
+          <div className="relative sm:hidden">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
+              style={{ color: "var(--fg-muted)" }}
+            />
+            <input
+              ref={mobileSearchRef}
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search topics…"
+              aria-label="Search syllabus topics"
+              className="field-input field-input-search"
+            />
+          </div>
+        )}
+
+        {/* Always-Visible Search Box on Tablet/Desktop */}
+        <div className="relative hidden sm:block sm:w-60">
           <Search
             className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
             style={{ color: "var(--fg-muted)" }}
