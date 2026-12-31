@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, CheckCheck } from "lucide-react";
+import { Bell, CheckCheck, X } from "lucide-react";
+import { triggerDeepLinkFocus } from "@/components/student/deep-link-focus";
 
 export interface NotificationItem {
   id: string;
@@ -92,7 +94,16 @@ export function NotificationBell({
   const [open, setOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [seenIds, setSeenIds] = useState<Set<string>>(() => new Set());
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [panelPos, setPanelPos] = useState<{
+    top: number;
+    right: number;
+    arrowRight: number;
+  }>({
+    top: 68,
+    right: 16,
+    arrowRight: 18,
+  });
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setSeenIds(readSeenIds(storageKey));
@@ -107,26 +118,46 @@ export function NotificationBell({
     return () => window.removeEventListener("storage", onStorage);
   }, [storageKey]);
 
+  const updatePanelPos = useCallback(() => {
+    const btn = buttonRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const right = Math.max(12, Math.round(window.innerWidth - rect.right));
+    const btnCenterFromRight = Math.round(
+      window.innerWidth - (rect.left + rect.width / 2)
+    );
+    const arrowRight = Math.max(14, btnCenterFromRight - right - 5);
+    setPanelPos({
+      top: Math.round(rect.bottom + 10),
+      right,
+      arrowRight,
+    });
+  }, []);
+
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
-      ) {
-        setOpen(false);
-      }
-    };
+
+    updatePanelPos();
+
+    // Lock background page scroll so scrolling the notification list never scrolls the homepage
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
-    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("resize", updatePanelPos);
     document.addEventListener("keydown", onKeyDown);
+
     return () => {
-      document.removeEventListener("mousedown", onPointerDown);
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+      window.removeEventListener("resize", updatePanelPos);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [open]);
+  }, [open, updatePanelPos]);
 
   const unreadCount = useMemo(() => {
     if (!hydrated) return 0;
@@ -157,9 +188,191 @@ export function NotificationBell({
     });
   }, [items, storageKey]);
 
+  const popover =
+    open && hydrated
+      ? createPortal(
+          <>
+            {/* Dimmed backdrop — clicking anywhere outside closes the popover */}
+            <div
+              aria-hidden="true"
+              onClick={() => setOpen(false)}
+              className="fixed inset-0 z-40 bg-black/25 backdrop-blur-[1px] transition-opacity"
+            />
+
+            <div
+              role="dialog"
+              aria-label="Academic notifications"
+              className="fixed z-50 flex flex-col rounded-xl border"
+              style={{
+                top: `${panelPos.top}px`,
+                right: `${panelPos.right}px`,
+                width: "min(19.5rem, calc(100vw - 1.5rem))",
+                maxHeight: `min(21rem, calc(100dvh - ${panelPos.top + 20}px))`,
+                backgroundColor: "var(--surface)",
+                borderColor: "var(--accent-border)",
+                boxShadow:
+                  "0 18px 40px -12px rgba(0, 0, 0, 0.32), 0 4px 12px -2px rgba(0, 0, 0, 0.12)",
+              }}
+            >
+              {/* Small caret pointing directly to the bell icon */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-1.5 h-3 w-3 rotate-45 border-t border-l"
+                style={{
+                  right: `${panelPos.arrowRight}px`,
+                  backgroundColor: "var(--surface-muted)",
+                  borderColor: "var(--accent-border)",
+                }}
+              />
+
+              <div
+                className="relative flex shrink-0 items-center justify-between gap-2 rounded-t-xl border-b px-3 py-2.5"
+                style={{
+                  borderColor: "var(--border)",
+                  backgroundColor: "var(--surface-muted)",
+                }}
+              >
+                <div className="flex items-center gap-1.5">
+                  <Bell
+                    className="h-3.5 w-3.5"
+                    style={{ color: "var(--accent)" }}
+                  />
+                  <span className="text-xs font-semibold tracking-tight">
+                    Notifications
+                  </span>
+                  {unreadCount > 0 && (
+                    <span
+                      className="rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                      style={{
+                        backgroundColor: "var(--accent-soft)",
+                        color: "var(--accent)",
+                      }}
+                    >
+                      {unreadCount}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={markAllRead}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium hover:underline"
+                      style={{ color: "var(--accent)" }}
+                    >
+                      <CheckCheck className="h-3 w-3" />
+                      Mark read
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setOpen(false)}
+                    aria-label="Close notifications"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--surface)]"
+                    style={{ color: "var(--fg-muted)" }}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {items.length === 0 ? (
+                <div className="px-3.5 py-6 text-center">
+                  <p className="text-xs font-medium">You&apos;re all caught up.</p>
+                  <p
+                    className="mt-1 text-[11px]"
+                    style={{ color: "var(--fg-muted)" }}
+                  >
+                    New notes, exams, assignments, and announcements will appear
+                    here automatically.
+                  </p>
+                </div>
+              ) : (
+                <ul
+                  className="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain rounded-b-xl touch-pan-y"
+                  style={{
+                    borderColor: "var(--border)",
+                    WebkitOverflowScrolling: "touch",
+                  }}
+                >
+                  {items.map((item) => {
+                    const isUnread = hydrated && !seenIds.has(item.id);
+                    const badgeStyle = getCategoryStyle(
+                      item.category,
+                      item.isUrgent
+                    );
+                    const itemBg = isUnread
+                      ? "color-mix(in srgb, var(--accent-soft) 55%, var(--surface))"
+                      : undefined;
+
+                    return (
+                      <li key={item.id} style={{ backgroundColor: itemBg }}>
+                        <Link
+                          href={item.href}
+                          onClick={() => {
+                            markOneRead(item.id);
+                            triggerDeepLinkFocus(item.href);
+                            setOpen(false);
+                          }}
+                          className="block px-3 py-2.5 transition-colors hover:bg-[var(--surface-muted)]"
+                        >
+                          <div className="flex items-start gap-2">
+                            <span
+                              aria-hidden="true"
+                              className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{
+                                backgroundColor: isUnread
+                                  ? "var(--accent)"
+                                  : "transparent",
+                              }}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className="rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tracking-wider uppercase"
+                                  style={badgeStyle}
+                                >
+                                  {item.category}
+                                </span>
+                                <span
+                                  className="shrink-0 font-mono text-[10px]"
+                                  style={{ color: "var(--fg-muted)" }}
+                                >
+                                  {formatRelativeTime(item.createdAt)}
+                                </span>
+                              </div>
+
+                              <p className="mt-1 line-clamp-2 text-xs leading-snug font-medium">
+                                {item.title}
+                              </p>
+
+                              {item.subtitle && (
+                                <p
+                                  className="mt-0.5 truncate text-[10.5px]"
+                                  style={{ color: "var(--fg-muted)" }}
+                                >
+                                  {item.subtitle}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </>,
+          document.body
+        )
+      : null;
+
   return (
-    <div ref={containerRef} className="relative">
+    <div className="relative">
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-label={
@@ -191,137 +404,7 @@ export function NotificationBell({
         )}
       </button>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Academic notifications"
-          className="fixed inset-x-3 top-16 z-50 overflow-hidden rounded-xl border shadow-xl sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-96"
-          style={{
-            backgroundColor: "var(--surface)",
-            borderColor: "var(--border-strong)",
-          }}
-        >
-          <div
-            className="flex items-center justify-between gap-2 border-b px-4 py-3"
-            style={{
-              borderColor: "var(--border)",
-              backgroundColor: "var(--surface-muted)",
-            }}
-          >
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold tracking-tight">
-                Notifications
-              </span>
-              {unreadCount > 0 && (
-                <span
-                  className="rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold"
-                  style={{
-                    backgroundColor: "var(--accent-soft)",
-                    color: "var(--accent)",
-                  }}
-                >
-                  {unreadCount} new
-                </span>
-              )}
-            </div>
-
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={markAllRead}
-                className="inline-flex items-center gap-1 text-[11px] font-medium hover:underline"
-                style={{ color: "var(--accent)" }}
-              >
-                <CheckCheck className="h-3.5 w-3.5" />
-                Mark all read
-              </button>
-            )}
-          </div>
-
-          {items.length === 0 ? (
-            <div className="px-4 py-8 text-center">
-              <p className="text-xs font-medium">You&apos;re all caught up.</p>
-              <p
-                className="mt-1 text-[11px]"
-                style={{ color: "var(--fg-muted)" }}
-              >
-                New notes, exams, assignments, and announcements will appear
-                here automatically.
-              </p>
-            </div>
-          ) : (
-            <ul
-              className="max-h-[70vh] divide-y overflow-y-auto sm:max-h-96"
-              style={{ borderColor: "var(--border)" }}
-            >
-              {items.map((item) => {
-                const isUnread = hydrated && !seenIds.has(item.id);
-                const badgeStyle = getCategoryStyle(
-                  item.category,
-                  item.isUrgent
-                );
-                const itemBg = isUnread
-                  ? "color-mix(in srgb, var(--accent-soft) 55%, var(--surface))"
-                  : undefined;
-
-                return (
-                  <li key={item.id} style={{ backgroundColor: itemBg }}>
-                    <Link
-                      href={item.href}
-                      onClick={() => {
-                        markOneRead(item.id);
-                        setOpen(false);
-                      }}
-                      className="block px-3.5 py-3 transition-colors hover:bg-[var(--surface-muted)]"
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <span
-                          aria-hidden="true"
-                          className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
-                          style={{
-                            backgroundColor: isUnread
-                              ? "var(--accent)"
-                              : "transparent",
-                          }}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span
-                              className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider uppercase"
-                              style={badgeStyle}
-                            >
-                              {item.category}
-                            </span>
-                            <span
-                              className="shrink-0 font-mono text-[10px]"
-                              style={{ color: "var(--fg-muted)" }}
-                            >
-                              {formatRelativeTime(item.createdAt)}
-                            </span>
-                          </div>
-
-                          <p className="mt-1 line-clamp-2 text-xs leading-snug font-medium">
-                            {item.title}
-                          </p>
-
-                          {item.subtitle && (
-                            <p
-                              className="mt-0.5 truncate text-[11px]"
-                              style={{ color: "var(--fg-muted)" }}
-                            >
-                              {item.subtitle}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      )}
+      {popover}
     </div>
   );
 }

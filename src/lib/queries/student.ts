@@ -833,7 +833,11 @@ export const getHomepageAcademicNotifications = cache(
           category: "Announcement" as const,
           title: a.title,
           subtitle: scope.subtitle,
-          href: buildStudentHref(scope.branchCode, scope.semNum, "/announcements"),
+          href: buildStudentHref(
+            scope.branchCode,
+            scope.semNum,
+            `/announcements?item=${encodeURIComponent(a.id)}`
+          ),
           createdAt: a.created_at || a.updated_at || "",
           isUrgent: a.priority === "urgent",
         };
@@ -845,7 +849,11 @@ export const getHomepageAcademicNotifications = cache(
           category: "Exam" as const,
           title: e.title,
           subtitle: scope.subtitle,
-          href: buildStudentHref(scope.branchCode, scope.semNum, "/exams"),
+          href: buildStudentHref(
+            scope.branchCode,
+            scope.semNum,
+            `/exams?item=${encodeURIComponent(e.id)}`
+          ),
           createdAt: e.created_at || e.updated_at || "",
         };
       }),
@@ -856,7 +864,11 @@ export const getHomepageAcademicNotifications = cache(
           category: "Assignment" as const,
           title: a.title,
           subtitle: scope.subtitle,
-          href: buildStudentHref(scope.branchCode, scope.semNum, "/assignments"),
+          href: buildStudentHref(
+            scope.branchCode,
+            scope.semNum,
+            `/assignments?item=${encodeURIComponent(a.id)}`
+          ),
           createdAt: a.created_at || a.updated_at || "",
         };
       }),
@@ -867,7 +879,11 @@ export const getHomepageAcademicNotifications = cache(
           category: "Note" as const,
           title: n.title,
           subtitle: scope.subtitle,
-          href: buildStudentHref(scope.branchCode, scope.semNum, "/notes"),
+          href: buildStudentHref(
+            scope.branchCode,
+            scope.semNum,
+            `/notes?note=${encodeURIComponent(n.id)}`
+          ),
           createdAt: n.created_at || n.updated_at || "",
         };
       }),
@@ -878,7 +894,11 @@ export const getHomepageAcademicNotifications = cache(
           category: "Question" as const,
           title: q.question_text,
           subtitle: scope.subtitle,
-          href: buildStudentHref(scope.branchCode, scope.semNum, "/questions"),
+          href: buildStudentHref(
+            scope.branchCode,
+            scope.semNum,
+            `/questions?item=${encodeURIComponent(q.id)}`
+          ),
           createdAt: q.created_at || q.updated_at || "",
         };
       }),
@@ -889,7 +909,11 @@ export const getHomepageAcademicNotifications = cache(
           category: "Opportunity" as const,
           title: o.title,
           subtitle: scope.subtitle,
-          href: buildStudentHref(scope.branchCode, scope.semNum, "/opportunities"),
+          href: buildStudentHref(
+            scope.branchCode,
+            scope.semNum,
+            `/opportunities?item=${encodeURIComponent(o.id)}`
+          ),
           createdAt: o.created_at || o.updated_at || "",
         };
       }),
