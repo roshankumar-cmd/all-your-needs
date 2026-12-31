@@ -4,7 +4,10 @@ import {
   PublicSiteFooter,
   PublicSiteHeader,
 } from "@/components/student/public-site-shell";
-import { getDirectoryOverview } from "@/lib/queries/student";
+import {
+  getDirectoryOverview,
+  getHomepageAcademicNotifications,
+} from "@/lib/queries/student";
 import { getPublicHomepageUpdates, getSupportEnabled } from "@/lib/queries/site";
 import { buildPublicPageMetadata } from "@/lib/seo";
 import { buildStudentHref } from "@/lib/utils";
@@ -26,6 +29,13 @@ export default async function HomePage() {
       getPublicHomepageUpdates(3),
     ]);
 
+  const academicNotifications = await getHomepageAcademicNotifications(
+    session,
+    branches,
+    semesters,
+    isPreviewMode
+  );
+
   const activeSemesters = semesters.filter((s) => s.is_active);
   const footerQuickLinks = branches.flatMap((branch) =>
     activeSemesters.map((sem) => ({
@@ -36,7 +46,10 @@ export default async function HomePage() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <PublicSiteHeader supportEnabled={supportEnabled} />
+      <PublicSiteHeader
+        supportEnabled={supportEnabled}
+        notifications={academicNotifications}
+      />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-4 sm:px-6 sm:py-16">
         {isPreviewMode && (

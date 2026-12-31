@@ -5,6 +5,10 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Heart, Home, Info, Lock, Mail, Menu } from "lucide-react";
 import { BrandLogo } from "@/components/ui/brand-logo";
+import {
+  NotificationBell,
+  type NotificationItem,
+} from "@/components/ui/notification-bell";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { NavDrawer } from "@/components/ui/nav-drawer";
 
@@ -17,8 +21,10 @@ const PUBLIC_LINKS = [
 
 export function PublicSiteHeader({
   supportEnabled = false,
+  notifications,
 }: {
   supportEnabled?: boolean;
+  notifications?: NotificationItem[];
 } = {}) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -64,6 +70,9 @@ export function PublicSiteHeader({
           </div>
 
           <div className="flex items-center gap-2">
+            {notifications !== undefined && (
+              <NotificationBell items={notifications} />
+            )}
             <ThemeToggle />
           </div>
         </div>

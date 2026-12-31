@@ -24,10 +24,6 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { STUDENT_NAV_ITEMS } from "@/lib/constants";
 import { buildStudentHref, cn } from "@/lib/utils";
-import {
-  NotificationBell,
-  type NotificationItem,
-} from "@/components/ui/notification-bell";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { BrandLogo } from "@/components/ui/brand-logo";
@@ -71,13 +67,11 @@ export function StudentShell({
   ctx,
   freshByTab = {},
   supportEnabled = true,
-  notifications = [],
   children,
 }: {
   ctx: StudentContextData;
   freshByTab?: Record<string, string>;
   supportEnabled?: boolean;
-  notifications?: NotificationItem[];
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -450,11 +444,6 @@ export function StudentShell({
                     ⌘K
                   </kbd>
                 </button>
-
-                <NotificationBell
-                  items={notifications}
-                  storageKey={`ayn:notifications-seen:${ctx.branch.code}:sem-${ctx.semester.number}`}
-                />
 
                 <ThemeToggle />
               </div>

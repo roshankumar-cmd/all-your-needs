@@ -16,7 +16,8 @@ import {
   PREVIEW_SESSION,
   PREVIEW_SUBJECTS,
 } from "@/lib/preview-data";
-import { parseSemSlug } from "@/lib/utils";
+import { buildStudentHref, parseSemSlug } from "@/lib/utils";
+import type { NotificationItem } from "@/components/ui/notification-bell";
 import type {
   AcademicSession,
   Announcement,
@@ -682,3 +683,221 @@ export const getStudentShellData = cache(async (ctx: StudentContextData) => {
     announcements,
   };
 });
+
+function getJoinedShortName(subject: unknown): string | null {
+  if (!subject) return null;
+  if (Array.isArray(subject)) {
+    const first = subject[0] as { short_name?: string } | undefined;
+    return first?.short_name ?? null;
+  }
+  return (subject as { short_name?: string }).short_name ?? null;
+}
+
+const fetchHomepageAcademicRowsCached = unstable_cache(
+  async (sessionId: string) => {
+    const supabase = createPublicSupabaseClient();
+    const [
+      { data: announcements },
+      { data: exams },
+      { data: assignments },
+      { data: notes },
+      { data: questions },
+      { data: opportunities },
+    ] = await Promise.all([
+      supabase
+        .from("announcements")
+        .select("id, title, priority, branch_ids, semester_id, created_at, updated_at")
+        .eq("session_id", sessionId)
+        .order("created_at", { ascending: false })
+        .limit(8),
+      supabase
+        .from("exams")
+        .select("id, title, branch_ids, semester_id, created_at, updated_at, subject:subjects(short_name)")
+        .eq("session_id", sessionId)
+        .order("created_at", { ascending: false })
+        .limit(8),
+      supabase
+        .from("assignments")
+        .select("id, title, branch_ids, semester_id, created_at, updated_at, subject:subjects(short_name)")
+        .eq("session_id", sessionId)
+        .order("created_at", { ascending: false })
+        .limit(8),
+      supabase
+        .from("class_notes")
+        .select("id, title, branch_ids, semester_id, created_at, updated_at, subject:subjects(short_name)")
+        .eq("session_id", sessionId)
+        .order("created_at", { ascending: false })
+        .limit(8),
+      supabase
+        .from("important_questions")
+        .select("id, question_text, branch_ids, semester_id, created_at, updated_at, subject:subjects(short_name)")
+        .eq("session_id", sessionId)
+        .order("created_at", { ascending: false })
+        .limit(8),
+      supabase
+        .from("opportunities")
+        .select("id, title, organizer, branch_ids, semester_id, created_at, updated_at")
+        .eq("session_id", sessionId)
+        .order("created_at", { ascending: false })
+        .limit(8),
+    ]);
+
+    return {
+      announcements: (announcements ?? []) as any[],
+      exams: (exams ?? []) as any[],
+      assignments: (assignments ?? []) as any[],
+      notes: (notes ?? []) as any[],
+      questions: (questions ?? []) as any[],
+      opportunities: (opportunities ?? []) as any[],
+    };
+  },
+  ["homepage-academic-notifications"],
+  {
+    revalidate: REVALIDATE_SECONDS,
+    tags: [
+      "content:announcements",
+      "content:exams",
+      "content:assignments",
+      "content:class_notes",
+      "content:important_questions",
+      "content:opportunities",
+    ],
+  }
+);
+
+export const getHomepageAcademicNotifications = cache(
+  async (
+    session: AcademicSession,
+    branches: Branch[],
+    semesters: Semester[],
+    isPreviewMode: boolean
+  ): Promise<NotificationItem[]> => {
+    const activeSemesters = semesters.filter((s) => s.is_active);
+    const defaultBranch = branches[0]?.code ?? "cse";
+    const defaultSem =
+      activeSemesters.find((s) => s.is_default)?.number ??
+      activeSemesters[0]?.number ??
+      semesters[0]?.number ??
+      1;
+
+    const branchById = new Map(branches.map((b) => [b.id, b]));
+    const semById = new Map(semesters.map((s) => [s.id, s]));
+
+    const resolveScope = (
+      branchIds: string[] | null | undefined,
+      semesterId: string | null | undefined,
+      extra?: string | null
+    ): { branchCode: string; semNum: number; subtitle: string | null } => {
+      const matchedBranches = (branchIds ?? [])
+        .map((id) => branchById.get(id))
+        .filter((b): b is Branch => Boolean(b));
+      const branchCode = matchedBranches[0]?.code ?? defaultBranch;
+      const branchLabel =
+        matchedBranches.length === 0 || matchedBranches.length >= branches.length
+          ? "All Branches"
+          : matchedBranches.map((b) => b.short_label).join(", ");
+
+      const matchedSem = semesterId ? semById.get(semesterId) : undefined;
+      const semNum =
+        matchedSem && matchedSem.is_active ? matchedSem.number : defaultSem;
+      const semLabel = matchedSem ? `Sem ${matchedSem.number}` : null;
+
+      const parts = [branchLabel, semLabel, extra].filter(Boolean);
+      return {
+        branchCode,
+        semNum,
+        subtitle: parts.length > 0 ? parts.join(" · ") : null,
+      };
+    };
+
+    const rows = isPreviewMode
+      ? {
+          announcements: getPreviewAnnouncements(),
+          exams: getPreviewExams(),
+          assignments: getPreviewAssignments(),
+          notes: getPreviewNotes(),
+          questions: getPreviewQuestions(),
+          opportunities: getPreviewOpportunities(),
+        }
+      : await fetchHomepageAcademicRowsCached(session.id);
+
+    const items: NotificationItem[] = [
+      ...rows.announcements.map((a: any) => {
+        const scope = resolveScope(
+          a.branch_ids,
+          a.semester_id,
+          a.priority === "urgent" ? "Urgent notice" : null
+        );
+        return {
+          id: `announcement:${a.id}`,
+          category: "Announcement" as const,
+          title: a.title,
+          subtitle: scope.subtitle,
+          href: buildStudentHref(scope.branchCode, scope.semNum, "/announcements"),
+          createdAt: a.created_at || a.updated_at || "",
+          isUrgent: a.priority === "urgent",
+        };
+      }),
+      ...rows.exams.map((e: any) => {
+        const scope = resolveScope(e.branch_ids, e.semester_id, getJoinedShortName(e.subject));
+        return {
+          id: `exam:${e.id}`,
+          category: "Exam" as const,
+          title: e.title,
+          subtitle: scope.subtitle,
+          href: buildStudentHref(scope.branchCode, scope.semNum, "/exams"),
+          createdAt: e.created_at || e.updated_at || "",
+        };
+      }),
+      ...rows.assignments.map((a: any) => {
+        const scope = resolveScope(a.branch_ids, a.semester_id, getJoinedShortName(a.subject));
+        return {
+          id: `assignment:${a.id}`,
+          category: "Assignment" as const,
+          title: a.title,
+          subtitle: scope.subtitle,
+          href: buildStudentHref(scope.branchCode, scope.semNum, "/assignments"),
+          createdAt: a.created_at || a.updated_at || "",
+        };
+      }),
+      ...rows.notes.map((n: any) => {
+        const scope = resolveScope(n.branch_ids, n.semester_id, getJoinedShortName(n.subject));
+        return {
+          id: `note:${n.id}`,
+          category: "Note" as const,
+          title: n.title,
+          subtitle: scope.subtitle,
+          href: buildStudentHref(scope.branchCode, scope.semNum, "/notes"),
+          createdAt: n.created_at || n.updated_at || "",
+        };
+      }),
+      ...rows.questions.map((q: any) => {
+        const scope = resolveScope(q.branch_ids, q.semester_id, getJoinedShortName(q.subject));
+        return {
+          id: `question:${q.id}`,
+          category: "Question" as const,
+          title: q.question_text,
+          subtitle: scope.subtitle,
+          href: buildStudentHref(scope.branchCode, scope.semNum, "/questions"),
+          createdAt: q.created_at || q.updated_at || "",
+        };
+      }),
+      ...rows.opportunities.map((o: any) => {
+        const scope = resolveScope(o.branch_ids, o.semester_id, o.organizer || null);
+        return {
+          id: `opportunity:${o.id}`,
+          category: "Opportunity" as const,
+          title: o.title,
+          subtitle: scope.subtitle,
+          href: buildStudentHref(scope.branchCode, scope.semNum, "/opportunities"),
+          createdAt: o.created_at || o.updated_at || "",
+        };
+      }),
+    ];
+
+    return items
+      .filter((item) => Boolean(item.title) && !Number.isNaN(Date.parse(item.createdAt)))
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, 15);
+  }
+);
