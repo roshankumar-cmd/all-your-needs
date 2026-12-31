@@ -152,9 +152,10 @@ export function StudentShell({
     const suffix = pathname.startsWith(basePath)
       ? pathname.slice(basePath.length)
       : "";
+    const nextHref = buildStudentHref(nextBranch, nextSem, suffix);
     setDrawerOpen(false);
-    startNavigationProgress();
-    router.push(buildStudentHref(nextBranch, nextSem, suffix));
+    startNavigationProgress(nextHref);
+    router.push(nextHref);
   };
 
   const hasFreshUpdate = (key: StudentNavKey, active: boolean) => {

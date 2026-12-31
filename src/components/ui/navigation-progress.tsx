@@ -5,9 +5,9 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { Loader2, RefreshCw, Wifi, WifiOff, X } from "lucide-react";
 
 /** Trigger the top loading bar immediately before a programmatic router.push(). */
-export function startNavigationProgress() {
+export function startNavigationProgress(href?: string) {
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("ayn:nav-start"));
+    window.dispatchEvent(new CustomEvent("ayn:nav-start", { detail: { href } }));
   }
 }
 
@@ -36,6 +36,7 @@ function NavigationProgressInner() {
   const stalledRef = useRef(false);
   const lastBeginAtRef = useRef(0);
   const currentUrlRef = useRef("");
+  const pendingUrlRef = useRef<string | null>(null);
 
   const clearNavTimers = () => {
     if (popDelayRef.current !== null) {
@@ -72,6 +73,7 @@ function NavigationProgressInner() {
     if (!activeRef.current && !stalledRef.current) return;
     activeRef.current = false;
     stalledRef.current = false;
+    pendingUrlRef.current = null;
     clearNavTimers();
     setShowPill(false);
     setNavPhase("idle");
@@ -82,10 +84,16 @@ function NavigationProgressInner() {
     }, 220);
   };
 
-  const begin = () => {
+  const begin = (targetUrl?: string) => {
     const now = Date.now();
+    if (targetUrl) {
+      pendingUrlRef.current = targetUrl;
+    }
     if (activeRef.current && now - lastBeginAtRef.current < 150) return;
     lastBeginAtRef.current = now;
+    if (!targetUrl) {
+      pendingUrlRef.current = null;
+    }
     clearNavTimers();
     activeRef.current = true;
     stalledRef.current = false;
@@ -139,7 +147,10 @@ function NavigationProgressInner() {
 
   // Navigation event listeners
   useEffect(() => {
-    const onNavStart = () => begin();
+    const onNavStart = (e: Event) => {
+      const href = (e as CustomEvent<{ href?: string }>).detail?.href;
+      begin(href);
+    };
 
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0) return;
@@ -167,7 +178,7 @@ function NavigationProgressInner() {
         if (dest.origin !== window.location.origin) return;
         const destKey = `${dest.pathname}${dest.search}`;
         if (destKey === currentUrlRef.current) return;
-        begin();
+        begin(dest.href);
       } catch {
         // Ignore malformed URLs
       }
@@ -188,7 +199,7 @@ function NavigationProgressInner() {
         popDelayRef.current = null;
         const latestKey = `${window.location.pathname}${window.location.search}`;
         if (latestKey !== currentUrlRef.current) {
-          begin();
+          begin(window.location.href);
         }
       }, 120);
     };
@@ -345,7 +356,14 @@ function NavigationProgressInner() {
                   <span style={{ color: "var(--status-warn)" }}>Taking too long</span>
                   <button
                     type="button"
-                    onClick={() => window.location.reload()}
+                    onClick={() => {
+                      const target = pendingUrlRef.current;
+                      if (target) {
+                        window.location.assign(target);
+                      } else {
+                        window.location.reload();
+                      }
+                    }}
                     className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition-colors hover:bg-[var(--surface-muted)]"
                     style={{ color: "var(--accent)" }}
                   >
