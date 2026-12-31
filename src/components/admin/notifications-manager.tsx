@@ -345,7 +345,7 @@ export function NotificationsManager({
       )}
 
       {/* Create / Edit form */}
-      <form onSubmit={handleSubmit} className="surface-card space-y-4 p-5">
+      <form onSubmit={handleSubmit} className="surface-card space-y-4 p-4 sm:p-5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold tracking-tight">
             {editingId ? "Edit Notification" : "Create Custom Notification"}
@@ -375,7 +375,7 @@ export function NotificationsManager({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g., Mid-Sem Exam Timetable Released"
-              className="input-field"
+              className="field-input"
             />
           </div>
 
@@ -386,7 +386,7 @@ export function NotificationsManager({
               onChange={(e) =>
                 setBadge(e.target.value as CustomNotificationBadge)
               }
-              className="input-field"
+              className="field-input"
             >
               {BADGE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -407,7 +407,7 @@ export function NotificationsManager({
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             placeholder="Optional 1-2 line detail shown below the headline..."
-            className="input-field resize-none"
+            className="field-input resize-none"
           />
         </div>
 
@@ -489,7 +489,7 @@ export function NotificationsManager({
             </div>
           </div>
 
-          <div className="max-w-xs">
+          <div className="w-full sm:max-w-xs">
             <label
               className="mb-1 block text-[11px] font-medium"
               style={{ color: "var(--fg-muted)" }}
@@ -499,7 +499,7 @@ export function NotificationsManager({
             <select
               value={semesterId}
               onChange={(e) => setSemesterId(e.target.value)}
-              className="input-field"
+              className="field-input"
             >
               <option value="">All Semesters</option>
               {semesters.map((sem) => (
@@ -522,7 +522,7 @@ export function NotificationsManager({
               value={linkUrl}
               onChange={(e) => setLinkUrl(e.target.value)}
               placeholder="/cse/sem-1/exams or https://..."
-              className="input-field"
+              className="field-input"
             />
           </div>
 
@@ -534,7 +534,7 @@ export function NotificationsManager({
               type="date"
               value={expiresOn}
               onChange={(e) => setExpiresOn(e.target.value)}
-              className="input-field"
+              className="field-input"
             />
           </div>
         </div>
@@ -587,7 +587,7 @@ export function NotificationsManager({
             )}
           </div>
 
-          <button type="submit" disabled={saving} className="btn-primary">
+          <button type="submit" disabled={saving} className="btn-primary w-full justify-center sm:w-auto">
             <Plus className="h-4 w-4" />
             {saving
               ? "Saving..."
