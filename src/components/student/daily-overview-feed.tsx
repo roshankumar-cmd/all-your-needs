@@ -1,9 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Calendar, ClipboardList, Paperclip } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import {
+  DeepLinkFocus,
+  scrollToFocusedElement,
+} from "@/components/student/deep-link-focus";
 import { UpdateNote } from "@/components/ui/update-note";
 import { formatDayHeading, formatShortDate, getTodayISO } from "@/lib/utils";
 import type { DailyUpdate } from "@/types/database";
@@ -27,6 +31,9 @@ export function DailyOverviewFeed({
   emptyBranchLabel: string;
 }) {
   const [visibleDays, setVisibleDays] = useState(INITIAL_DAYS);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const scrollCleanupRef = useRef<(() => void) | null>(null);
   const today = getTodayISO();
 
   const groupedByDate = useMemo(() => {
@@ -38,6 +45,37 @@ export function DailyOverviewFeed({
     }
     return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
   }, [updates]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      scrollCleanupRef.current?.();
+    };
+  }, []);
+
+  const focusDailyUpdate = useCallback(
+    (id: string) => {
+      const groupIdx = groupedByDate.findIndex(([, list]) =>
+        list.some((item) => item.id === id)
+      );
+      if (groupIdx === -1) return;
+      if (groupIdx + 1 > visibleDays) {
+        setVisibleDays(groupIdx + 1);
+      }
+      setHighlightedId(id);
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedId(null);
+      }, 3500);
+      scrollCleanupRef.current?.();
+      scrollCleanupRef.current = scrollToFocusedElement(`daily-${id}`);
+    },
+    [groupedByDate, visibleDays]
+  );
 
   if (groupedByDate.length === 0) {
     return (
@@ -55,6 +93,7 @@ export function DailyOverviewFeed({
 
   return (
     <div className="space-y-8">
+      <DeepLinkFocus param="item" onTarget={focusDailyUpdate} />
       {visibleGroups.map(([date, list]) => (
         <section key={date} className="min-w-0 space-y-3">
           <div className="flex items-center gap-2">
@@ -74,11 +113,22 @@ export function DailyOverviewFeed({
                 attachedNoteByKey[`${item.subject_id}:${item.update_date}`] ?? null;
               const fileCount = attachedNote?.fileCount ?? 0;
               const hasHomework = Boolean(item.homework_text && item.homework_text.trim());
+              const isHighlighted = highlightedId === item.id;
 
               return (
                 <article
                   key={item.id}
-                  className="surface-card min-w-0 overflow-hidden p-4 sm:p-5"
+                  id={`daily-${item.id}`}
+                  className="surface-card min-w-0 overflow-hidden p-4 transition-shadow sm:p-5"
+                  style={
+                    isHighlighted
+                      ? {
+                          borderColor: "var(--accent)",
+                          boxShadow:
+                            "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                        }
+                      : undefined
+                  }
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge tone="accent">{item.subject?.short_name ?? "Subject"}</Badge>

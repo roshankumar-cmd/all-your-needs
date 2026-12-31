@@ -310,6 +310,7 @@ export function ContentManager({
       addPreset?: {
         subject_id?: string;
         update_date?: string;
+        topic_date?: string;
         opportunity_type?: string;
         priority?: string;
       };
@@ -324,6 +325,10 @@ export function ContentManager({
         key = String(item.update_date ?? "undated");
         label = item.update_date ? formatShortDate(item.update_date) : "Undated";
         if (item.update_date) addPreset = { update_date: item.update_date };
+      } else if (entityType === "class_notes") {
+        key = String(item.topic_date ?? "undated");
+        label = item.topic_date ? formatShortDate(item.topic_date) : "Undated";
+        if (item.topic_date) addPreset = { topic_date: item.topic_date };
       } else if (entityType === "opportunities") {
         key = String(item.opportunity_type ?? "other");
         label =
@@ -348,7 +353,15 @@ export function ContentManager({
         map.set(key, { key, label, items: [item], addPreset });
       }
     }
-    return Array.from(map.values());
+    const groups = Array.from(map.values());
+    if (entityType === "daily_updates" || entityType === "class_notes") {
+      groups.sort((a, b) => {
+        if (a.key === "undated") return 1;
+        if (b.key === "undated") return -1;
+        return b.key.localeCompare(a.key);
+      });
+    }
+    return groups;
   }, [entityType, filteredItems]);
 
   const canReorder = isMain && entityType !== "syllabus_topics" && visibleItems.length > 1;
@@ -510,6 +523,7 @@ export function ContentManager({
     overrides?: {
       subject_id?: string;
       update_date?: string;
+      topic_date?: string;
       opportunity_type?: string;
       priority?: string;
     }
@@ -543,7 +557,7 @@ export function ContentManager({
       branch_ids: prefilledBranchIds,
       subject_id: prefilledSubjectId,
       update_date: overrides?.update_date || getTodayISO(),
-      topic_date: getTodayISO(),
+      topic_date: overrides?.topic_date || getTodayISO(),
       exam_date: getTodayISO(),
       announcement_date: getTodayISO(),
       unit_number: entityType === "syllabus_topics" ? 1 : null,

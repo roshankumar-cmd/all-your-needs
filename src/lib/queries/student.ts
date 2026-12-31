@@ -697,6 +697,7 @@ const fetchHomepageAcademicRowsCached = unstable_cache(
   async (sessionId: string) => {
     const supabase = createPublicSupabaseClient();
     const [
+      { data: daily },
       { data: announcements },
       { data: exams },
       { data: assignments },
@@ -704,6 +705,12 @@ const fetchHomepageAcademicRowsCached = unstable_cache(
       { data: questions },
       { data: opportunities },
     ] = await Promise.all([
+      supabase
+        .from("daily_updates")
+        .select("id, class_overview, highlights, homework_text, unit_name, update_date, branch_ids, semester_id, created_at, updated_at, subject:subjects(short_name)")
+        .eq("session_id", sessionId)
+        .order("created_at", { ascending: false })
+        .limit(8),
       supabase
         .from("announcements")
         .select("id, title, priority, branch_ids, semester_id, created_at, updated_at")
@@ -743,6 +750,7 @@ const fetchHomepageAcademicRowsCached = unstable_cache(
     ]);
 
     return {
+      daily: (daily ?? []) as any[],
       announcements: (announcements ?? []) as any[],
       exams: (exams ?? []) as any[],
       assignments: (assignments ?? []) as any[],
@@ -755,6 +763,7 @@ const fetchHomepageAcademicRowsCached = unstable_cache(
   {
     revalidate: REVALIDATE_SECONDS,
     tags: [
+      "content:daily_updates",
       "content:announcements",
       "content:exams",
       "content:assignments",
@@ -812,6 +821,7 @@ export const getHomepageAcademicNotifications = cache(
 
     const rows = isPreviewMode
       ? {
+          daily: getPreviewDailyUpdates(),
           announcements: getPreviewAnnouncements(),
           exams: getPreviewExams(),
           assignments: getPreviewAssignments(),
@@ -822,6 +832,27 @@ export const getHomepageAcademicNotifications = cache(
       : await fetchHomepageAcademicRowsCached(session.id);
 
     const items: NotificationItem[] = [
+      ...rows.daily.map((d: any) => {
+        const subjectName = getJoinedShortName(d.subject);
+        const scope = resolveScope(d.branch_ids, d.semester_id, subjectName);
+        const title =
+          (typeof d.class_overview === "string" && d.class_overview.trim()) ||
+          (typeof d.highlights === "string" && d.highlights.trim()) ||
+          (typeof d.homework_text === "string" && d.homework_text.trim()) ||
+          (subjectName ? `${subjectName} class update` : "Daily class update");
+        return {
+          id: `daily:${d.id}`,
+          category: "Overview" as const,
+          title,
+          subtitle: scope.subtitle,
+          href: buildStudentHref(
+            scope.branchCode,
+            scope.semNum,
+            `?item=${encodeURIComponent(d.id)}`
+          ),
+          createdAt: d.created_at || d.updated_at || "",
+        };
+      }),
       ...rows.announcements.map((a: any) => {
         const scope = resolveScope(
           a.branch_ids,
