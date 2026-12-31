@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, ChevronDown, Circle, Clock, Search, X } from "lucide-react";
+import { CheckCircle2, ChevronDown, Circle, Clock, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { UpdateNote } from "@/components/ui/update-note";
 import {
@@ -19,11 +19,10 @@ export function SyllabusView({
   subjects: Subject[];
 }) {
   const [statusTab, setStatusTab] = useState<"all" | SyllabusStatus>("all");
-  const [subjectId, setSubjectId] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [manualToggle, setManualToggle] = useState<Record<string, boolean>>({});
+  const [openSubjectId, setOpenSubjectId] = useState<string | null>(null);
+  const [manualUnitToggle, setManualUnitToggle] = useState<Record<string, boolean>>({});
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
-  const detailsRef = useRef<HTMLDivElement>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
 
@@ -43,9 +42,9 @@ export function SyllabusView({
 
       const unitKey = `${target.subject_id}::${target.unit_number}::${target.unit_title}`;
       setStatusTab("all");
-      setSubjectId("all");
       setSearchQuery("");
-      setManualToggle((prev) => ({ ...prev, [unitKey]: true }));
+      setOpenSubjectId(target.subject_id);
+      setManualUnitToggle({ [unitKey]: true });
       setHighlightedId(target.id);
 
       cleanupRef.current?.();
@@ -61,23 +60,6 @@ export function SyllabusView({
     },
     [topics]
   );
-
-  const handleSelectSubjectTile = (id: string) => {
-    const next = subjectId === id ? "all" : id;
-    setSubjectId(next);
-    setManualToggle({});
-    if (next !== "all") {
-      requestAnimationFrame(() => {
-        const prefersReduced =
-          typeof window !== "undefined" &&
-          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        detailsRef.current?.scrollIntoView({
-          behavior: prefersReduced ? "auto" : "smooth",
-          block: "start",
-        });
-      });
-    }
-  };
 
   const statsBySubject = useMemo(() => {
     const map = new Map<
@@ -113,361 +95,389 @@ export function SyllabusView({
     return map;
   }, [topics]);
 
-  const filteredSubjects = useMemo(() => {
-    if (subjectId === "all") return subjects;
-    return subjects.filter((s) => s.id === subjectId);
-  }, [subjects, subjectId]);
-
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const forceAllOpen = normalizedQuery.length > 0;
+  const autoExpandMatches = normalizedQuery.length > 0 || statusTab !== "all";
+
+  const subjectCards = useMemo(() => {
+    return subjects
+      .map((subject) => {
+        const list = topics
+          .filter(
+            (t) =>
+              t.subject_id === subject.id &&
+              (statusTab === "all" || t.status === statusTab) &&
+              (!normalizedQuery ||
+                `${t.topic_title} ${t.unit_title} ${subject.name} ${subject.short_name} ${t.notes ?? ""}`
+                  .toLowerCase()
+                  .includes(normalizedQuery))
+          )
+          .sort(
+            (a, b) =>
+              a.unit_number - b.unit_number || a.sort_order - b.sort_order
+          );
+
+        const units = new Map<
+          string,
+          { num: number; title: string; items: SyllabusTopic[] }
+        >();
+        for (const item of list) {
+          const key = `${subject.id}::${item.unit_number}::${item.unit_title}`;
+          const existing = units.get(key);
+          if (existing) existing.items.push(item);
+          else {
+            units.set(key, {
+              num: item.unit_number,
+              title: item.unit_title,
+              items: [item],
+            });
+          }
+        }
+
+        return {
+          subject,
+          stats: statsBySubject.get(subject.id) ?? {
+            total: 0,
+            completed: 0,
+            ongoing: 0,
+            upcoming: 0,
+          },
+          unitEntries: Array.from(units.entries()),
+        };
+      })
+      .filter((entry) => !autoExpandMatches || entry.unitEntries.length > 0);
+  }, [subjects, topics, statusTab, normalizedQuery, statsBySubject, autoExpandMatches]);
+
+  const toggleSubject = (subjectId: string) => {
+    setOpenSubjectId((prev) => (prev === subjectId ? null : subjectId));
+  };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <DeepLinkFocus param="item" onTarget={focusTopic} />
-      {/* Progress overview strip */}
-      {subjects.length > 0 && (
-        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {subjects.map((subject) => {
-            const st = statsBySubject.get(subject.id) ?? {
-              total: 0,
-              completed: 0,
-              ongoing: 0,
-              upcoming: 0,
-            };
-            const hasUnits = st.total > 0;
-            const pct = hasUnits ? Math.round((st.completed / st.total) * 100) : 0;
-            const active = subjectId === subject.id;
+
+      {/* Filter tabs & search at top */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div
+          className="inline-flex flex-wrap rounded-lg border p-1"
+          style={{
+            backgroundColor: "var(--surface-muted)",
+            borderColor: "var(--border)",
+          }}
+        >
+          {(
+            [
+              ["all", "All Topics"],
+              ["ongoing", "Ongoing"],
+              ["completed", "Completed"],
+              ["upcoming", "Upcoming"],
+            ] as const
+          ).map(([key, label]) => {
+            const active = statusTab === key;
             return (
               <button
-                key={subject.id}
+                key={key}
                 type="button"
                 aria-pressed={active}
-                onClick={() => handleSelectSubjectTile(subject.id)}
-                className="surface-card p-4 text-left transition-colors hover:bg-[var(--surface-muted)]"
+                onClick={() => {
+                  setStatusTab(key);
+                  setManualUnitToggle({});
+                }}
+                className="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
                 style={{
-                  borderColor: active ? "var(--accent)" : "var(--border)",
-                  backgroundColor: active ? "var(--accent-soft)" : undefined,
+                  backgroundColor: active ? "var(--surface)" : "transparent",
+                  color: active ? "var(--accent)" : "var(--fg-muted)",
+                  boxShadow: active ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
                 }}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold">{subject.short_name}</span>
-                  <span
-                    className="font-mono text-xs font-semibold"
-                    style={{ color: hasUnits ? "var(--accent)" : "var(--fg-muted)" }}
-                  >
-                    {hasUnits ? `${pct}%` : "—"}
-                  </span>
-                </div>
-                <p
-                  className="mt-0.5 font-mono text-[11px]"
-                  style={{ color: "var(--fg-muted)" }}
-                >
-                  {hasUnits
-                    ? `${st.completed}/${st.total} done · ${st.ongoing} ongoing`
-                    : "Syllabus units coming soon"}
-                </p>
-                <progress
-                  value={pct}
-                  max={100}
-                  className="mt-3 h-2 w-full overflow-hidden rounded-full"
-                />
+                {label}
               </button>
             );
           })}
-        </section>
-      )}
+        </div>
 
-      {/* Filter tabs, search & details scroll anchor */}
-      <div ref={detailsRef} className="scroll-mt-32 space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div
-            className="inline-flex flex-wrap rounded-lg border p-1"
-            style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
-          >
-            {(
-              [
-                ["all", "All Topics"],
-                ["ongoing", "Ongoing"],
-                ["completed", "Completed"],
-                ["upcoming", "Upcoming"],
-              ] as const
-            ).map(([key, label]) => {
-              const active = statusTab === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    setStatusTab(key);
-                    setManualToggle({});
-                  }}
-                  className="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
-                  style={{
-                    backgroundColor: active ? "var(--surface)" : "transparent",
-                    color: active ? "var(--accent)" : "var(--fg-muted)",
-                    boxShadow: active ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
-                  }}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1 sm:w-52">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
-                style={{ color: "var(--fg-muted)" }}
-              />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search topics…"
-                aria-label="Search syllabus topics"
-                className="field-input field-input-search"
-              />
-            </div>
-
-            {subjectId !== "all" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSubjectId("all");
-                  setManualToggle({});
-                }}
-                className="btn-secondary shrink-0 px-2.5 py-2 text-xs"
-              >
-                <X className="h-3.5 w-3.5" />
-                All
-              </button>
-            )}
-          </div>
+        <div className="relative sm:w-60">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
+            style={{ color: "var(--fg-muted)" }}
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search topics…"
+            aria-label="Search syllabus topics"
+            className="field-input field-input-search"
+          />
         </div>
       </div>
 
-      {filteredSubjects.length === 0 || topics.length === 0 ? (
+      {/* Expandable Subject Tiles (Single-Open Accordion) */}
+      {subjects.length === 0 ? (
         <div className="surface-card px-6 py-12 text-center">
           <p className="text-sm font-medium">No syllabus topics posted yet.</p>
         </div>
+      ) : subjectCards.length === 0 ? (
+        <div className="surface-card px-6 py-10 text-center">
+          <p className="text-sm font-medium">No matching topics found.</p>
+          <p className="mt-1 text-xs" style={{ color: "var(--fg-muted)" }}>
+            Try another status filter or search term.
+          </p>
+        </div>
       ) : (
-        <div key={`${statusTab}-${subjectId}`} className="page-enter space-y-5">
-          {filteredSubjects.map((subject) => {
-            const list = topics
-              .filter(
-                (t) =>
-                  t.subject_id === subject.id &&
-                  (statusTab === "all" || t.status === statusTab) &&
-                  (!normalizedQuery ||
-                    `${t.topic_title} ${t.unit_title} ${t.notes ?? ""}`
-                      .toLowerCase()
-                      .includes(normalizedQuery))
-              )
-              .sort(
-                (a, b) =>
-                  a.unit_number - b.unit_number ||
-                  a.sort_order - b.sort_order
-              );
-            if (list.length === 0) return null;
-
-            const subjStats = statsBySubject.get(subject.id) ?? {
-              total: 0,
-              completed: 0,
-              ongoing: 0,
-              upcoming: 0,
-            };
-            const subjPct =
-              subjStats.total > 0
-                ? Math.round((subjStats.completed / subjStats.total) * 100)
-                : 0;
-
-            const units = new Map<string, { num: number; title: string; items: SyllabusTopic[] }>();
-            for (const item of list) {
-              const key = `${subject.id}::${item.unit_number}::${item.unit_title}`;
-              const existing = units.get(key);
-              if (existing) existing.items.push(item);
-              else units.set(key, { num: item.unit_number, title: item.unit_title, items: [item] });
-            }
-            const unitEntries = Array.from(units.entries());
+        <div key={statusTab} className="page-enter space-y-3">
+          {subjectCards.map(({ subject, stats, unitEntries }) => {
+            const hasUnits = stats.total > 0;
+            const pct = hasUnits
+              ? Math.round((stats.completed / stats.total) * 100)
+              : 0;
+            const isSubjectOpen =
+              hasUnits &&
+              (autoExpandMatches ? true : openSubjectId === subject.id);
 
             return (
-              <section key={subject.id} className="surface-card overflow-hidden">
-                <div
-                  className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5"
+              <section
+                key={subject.id}
+                className="surface-card overflow-hidden transition-colors"
+                style={{
+                  borderColor: isSubjectOpen
+                    ? "var(--accent-border)"
+                    : "var(--border)",
+                }}
+              >
+                <button
+                  type="button"
+                  disabled={!hasUnits}
+                  aria-expanded={isSubjectOpen}
+                  onClick={() => toggleSubject(subject.id)}
+                  className="w-full p-4 text-left transition-colors hover:bg-[var(--surface-muted)] disabled:cursor-default disabled:hover:bg-transparent"
                   style={{
-                    backgroundColor: "var(--surface-muted)",
-                    borderColor: "var(--border)",
+                    backgroundColor: isSubjectOpen
+                      ? "var(--accent-soft)"
+                      : undefined,
                   }}
                 >
-                  <div>
-                    <h2 className="text-base font-semibold">{subject.name}</h2>
-                    {subject.code && (
-                      <p
-                        className="font-mono text-[11px]"
-                        style={{ color: "var(--fg-muted)" }}
-                      >
-                        {subject.code}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className="font-mono text-[11px]"
-                      style={{ color: "var(--fg-muted)" }}
-                    >
-                      {subjStats.completed}/{subjStats.total} done
-                    </span>
-                    <Badge tone="accent" className="font-mono">
-                      {subjPct}%
-                    </Badge>
-                  </div>
-                </div>
-
-                <div className="divide-y" style={{ borderColor: "var(--border)" }}>
-                  {unitEntries.map(([unitKey, unit]) => {
-                    const doneCount = unit.items.filter(
-                      (t) => t.status === "completed"
-                    ).length;
-                    const ongoingCount = unit.items.filter(
-                      (t) => t.status === "ongoing"
-                    ).length;
-                    const fullUnitStats = statsByUnit.get(unitKey);
-                    const isUnitCompleted = fullUnitStats
-                      ? fullUnitStats.total > 0 &&
-                        fullUnitStats.completed === fullUnitStats.total
-                      : unit.items.length > 0 && doneCount === unit.items.length;
-                    const isOpen =
-                      manualToggle[unitKey] !== undefined
-                        ? manualToggle[unitKey]
-                        : forceAllOpen;
-
-                    return (
-                      <div key={unitKey}>
-                        <button
-                          type="button"
-                          aria-expanded={isOpen}
-                          onClick={() =>
-                            setManualToggle((prev) => ({
-                              ...prev,
-                              [unitKey]: !isOpen,
-                            }))
-                          }
-                          className="w-full px-5 py-3.5 text-left transition-colors hover:bg-[var(--surface-muted)]"
-                        >
-                          <div className="flex items-center justify-between gap-3">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <span
-                                className="shrink-0 font-mono text-[11px] font-semibold uppercase"
-                                style={{ color: "var(--accent)" }}
-                              >
-                                Unit {unit.num}
-                              </span>
-                              {isUnitCompleted ? (
-                                <Badge tone="success" className="shrink-0">
-                                  Completed
-                                </Badge>
-                              ) : (
-                                ongoingCount > 0 && (
-                                  <Badge tone="warn" className="shrink-0">
-                                    Ongoing
-                                  </Badge>
-                                )
-                              )}
-                            </div>
-
-                            <div className="flex shrink-0 items-center gap-2.5">
-                              <span
-                                className="font-mono text-[11px]"
-                                style={{ color: "var(--fg-muted)" }}
-                              >
-                                {doneCount}/{unit.items.length}
-                              </span>
-                              <ChevronDown
-                                className="h-4 w-4 transition-transform duration-200"
-                                style={{
-                                  color: "var(--fg-muted)",
-                                  transform: isOpen ? "rotate(180deg)" : "rotate(0deg)",
-                                }}
-                              />
-                            </div>
-                          </div>
-
-                          <p className="mt-1 text-sm font-semibold leading-snug">
-                            {unit.title}
-                          </p>
-                        </button>
-
-                        {isOpen && (
-                          <ul className="space-y-2 px-5 pb-4">
-                            {unit.items.map((topic) => (
-                              <li
-                                key={topic.id}
-                                id={`topic-${topic.id}`}
-                                className="flex scroll-mt-24 items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-shadow duration-500"
-                                style={
-                                  highlightedId === topic.id
-                                    ? {
-                                        borderColor: "var(--accent)",
-                                        boxShadow:
-                                          "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
-                                      }
-                                    : { borderColor: "var(--border)" }
-                                }
-                              >
-                                <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                                  {topic.status === "completed" ? (
-                                    <CheckCircle2
-                                      className="mt-0.5 h-4 w-4 shrink-0"
-                                      style={{ color: "var(--status-success)" }}
-                                    />
-                                  ) : topic.status === "ongoing" ? (
-                                    <Clock
-                                      className="mt-0.5 h-4 w-4 shrink-0"
-                                      style={{ color: "var(--status-warn)" }}
-                                    />
-                                  ) : (
-                                    <Circle
-                                      className="mt-0.5 h-4 w-4 shrink-0"
-                                      style={{ color: "var(--fg-muted)" }}
-                                    />
-                                  )}
-                                  <div className="min-w-0 flex-1">
-                                    <p className="text-sm font-medium leading-snug">
-                                      {topic.topic_title}
-                                    </p>
-                                    {topic.notes && (
-                                      <p
-                                        className="mt-0.5 text-xs"
-                                        style={{ color: "var(--fg-muted)" }}
-                                      >
-                                        {topic.notes}
-                                      </p>
-                                    )}
-                                    <UpdateNote note={topic.update_note} compact />
-                                  </div>
-                                </div>
-                                <Badge
-                                  tone={
-                                    topic.status === "completed"
-                                      ? "success"
-                                      : topic.status === "ongoing"
-                                        ? "warn"
-                                        : "neutral"
-                                  }
-                                  className="shrink-0 px-2 py-0.5 text-[11px]"
-                                >
-                                  {SYLLABUS_STATUS_LABELS[topic.status]}
-                                </Badge>
-                              </li>
-                            ))}
-                          </ul>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <h2 className="text-sm font-semibold sm:text-base">
+                          {subject.short_name}
+                        </h2>
+                        {subject.code && (
+                          <span
+                            className="font-mono text-[11px]"
+                            style={{ color: "var(--fg-muted)" }}
+                          >
+                            {subject.code}
+                          </span>
                         )}
                       </div>
-                    );
-                  })}
-                </div>
+                      {subject.name !== subject.short_name && (
+                        <p
+                          className="mt-0.5 truncate text-xs"
+                          style={{ color: "var(--fg-muted)" }}
+                        >
+                          {subject.name}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span
+                        className="font-mono text-xs font-semibold"
+                        style={{
+                          color: hasUnits ? "var(--accent)" : "var(--fg-muted)",
+                        }}
+                      >
+                        {hasUnits ? `${pct}%` : "—"}
+                      </span>
+                      {hasUnits && (
+                        <ChevronDown
+                          className="h-4 w-4 transition-transform duration-200"
+                          style={{
+                            color: isSubjectOpen
+                              ? "var(--accent)"
+                              : "var(--fg-muted)",
+                            transform: isSubjectOpen
+                              ? "rotate(180deg)"
+                              : "rotate(0deg)",
+                          }}
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  <p
+                    className="mt-1 font-mono text-[11px]"
+                    style={{ color: "var(--fg-muted)" }}
+                  >
+                    {hasUnits
+                      ? `${stats.completed}/${stats.total} done · ${stats.ongoing} ongoing`
+                      : "Syllabus units coming soon"}
+                  </p>
+
+                  <progress
+                    value={pct}
+                    max={100}
+                    className="mt-2.5 h-2 w-full overflow-hidden rounded-full"
+                  />
+                </button>
+
+                {isSubjectOpen && unitEntries.length > 0 && (
+                  <div
+                    className="divide-y border-t"
+                    style={{ borderColor: "var(--border)" }}
+                  >
+                    {unitEntries.map(([unitKey, unit]) => {
+                      const doneCount = unit.items.filter(
+                        (t) => t.status === "completed"
+                      ).length;
+                      const ongoingCount = unit.items.filter(
+                        (t) => t.status === "ongoing"
+                      ).length;
+                      const fullUnitStats = statsByUnit.get(unitKey);
+                      const isUnitCompleted = fullUnitStats
+                        ? fullUnitStats.total > 0 &&
+                          fullUnitStats.completed === fullUnitStats.total
+                        : unit.items.length > 0 &&
+                          doneCount === unit.items.length;
+                      const isUnitOpen =
+                        manualUnitToggle[unitKey] !== undefined
+                          ? manualUnitToggle[unitKey]
+                          : autoExpandMatches;
+
+                      return (
+                        <div key={unitKey}>
+                          <button
+                            type="button"
+                            aria-expanded={isUnitOpen}
+                            onClick={() =>
+                              setManualUnitToggle((prev) => ({
+                                ...prev,
+                                [unitKey]: !isUnitOpen,
+                              }))
+                            }
+                            className="w-full px-4 py-3.5 text-left transition-colors hover:bg-[var(--surface-muted)] sm:px-5"
+                          >
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <span
+                                  className="shrink-0 font-mono text-[11px] font-semibold uppercase"
+                                  style={{ color: "var(--accent)" }}
+                                >
+                                  Unit {unit.num}
+                                </span>
+                                {isUnitCompleted ? (
+                                  <Badge tone="success" className="shrink-0">
+                                    Completed
+                                  </Badge>
+                                ) : (
+                                  ongoingCount > 0 && (
+                                    <Badge tone="warn" className="shrink-0">
+                                      Ongoing
+                                    </Badge>
+                                  )
+                                )}
+                              </div>
+
+                              <div className="flex shrink-0 items-center gap-2.5">
+                                <span
+                                  className="font-mono text-[11px]"
+                                  style={{ color: "var(--fg-muted)" }}
+                                >
+                                  {doneCount}/{unit.items.length}
+                                </span>
+                                <ChevronDown
+                                  className="h-4 w-4 transition-transform duration-200"
+                                  style={{
+                                    color: "var(--fg-muted)",
+                                    transform: isUnitOpen
+                                      ? "rotate(180deg)"
+                                      : "rotate(0deg)",
+                                  }}
+                                />
+                              </div>
+                            </div>
+
+                            <p className="mt-1 text-sm font-semibold leading-snug">
+                              {unit.title}
+                            </p>
+                          </button>
+
+                          {isUnitOpen && (
+                            <ul className="space-y-2 px-4 pb-4 sm:px-5">
+                              {unit.items.map((topic) => (
+                                <li
+                                  key={topic.id}
+                                  id={`topic-${topic.id}`}
+                                  className="flex scroll-mt-24 items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-shadow duration-500"
+                                  style={
+                                    highlightedId === topic.id
+                                      ? {
+                                          borderColor: "var(--accent)",
+                                          boxShadow:
+                                            "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                                        }
+                                      : { borderColor: "var(--border)" }
+                                  }
+                                >
+                                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                                    {topic.status === "completed" ? (
+                                      <CheckCircle2
+                                        className="mt-0.5 h-4 w-4 shrink-0"
+                                        style={{
+                                          color: "var(--status-success)",
+                                        }}
+                                      />
+                                    ) : topic.status === "ongoing" ? (
+                                      <Clock
+                                        className="mt-0.5 h-4 w-4 shrink-0"
+                                        style={{ color: "var(--status-warn)" }}
+                                      />
+                                    ) : (
+                                      <Circle
+                                        className="mt-0.5 h-4 w-4 shrink-0"
+                                        style={{ color: "var(--fg-muted)" }}
+                                      />
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-sm font-medium leading-snug">
+                                        {topic.topic_title}
+                                      </p>
+                                      {topic.notes && (
+                                        <p
+                                          className="mt-0.5 text-xs"
+                                          style={{ color: "var(--fg-muted)" }}
+                                        >
+                                          {topic.notes}
+                                        </p>
+                                      )}
+                                      <UpdateNote
+                                        note={topic.update_note}
+                                        compact
+                                      />
+                                    </div>
+                                  </div>
+                                  <Badge
+                                    tone={
+                                      topic.status === "completed"
+                                        ? "success"
+                                        : topic.status === "ongoing"
+                                          ? "warn"
+                                          : "neutral"
+                                    }
+                                    className="shrink-0 px-2 py-0.5 text-[11px]"
+                                  >
+                                    {SYLLABUS_STATUS_LABELS[topic.status]}
+                                  </Badge>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
             );
           })}
