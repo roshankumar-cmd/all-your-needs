@@ -271,14 +271,6 @@ export function SyllabusView({
                           </span>
                         )}
                       </div>
-                      {subject.name !== subject.short_name && (
-                        <p
-                          className="mt-0.5 truncate text-xs"
-                          style={{ color: "var(--fg-muted)" }}
-                        >
-                          {subject.name}
-                        </p>
-                      )}
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
