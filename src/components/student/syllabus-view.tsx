@@ -283,255 +283,372 @@ export function SyllabusView({
           </p>
         </div>
       ) : (
-        <div key={statusTab} className="page-enter space-y-3">
-          {subjectCards.map(({ subject, stats, unitEntries }) => {
-            const hasUnits = stats.total > 0;
-            const pct = hasUnits
-              ? Math.round((stats.completed / stats.total) * 100)
-              : 0;
-            const isSubjectOpen =
-              hasUnits &&
-              (autoExpandMatches ? true : openSubjectId === subject.id);
+        <div key={statusTab} className="page-enter space-y-2.5 sm:space-y-3">
+          {(() => {
+            const hasAnyOpenSubject = !autoExpandMatches && openSubjectId !== null;
+            return subjectCards.map(({ subject, stats, unitEntries }) => {
+              const hasUnits = stats.total > 0;
+              const pct = hasUnits
+                ? Math.round((stats.completed / stats.total) * 100)
+                : 0;
+              const isSubjectOpen =
+                hasUnits &&
+                (autoExpandMatches ? true : openSubjectId === subject.id);
+              const isDimmed = hasAnyOpenSubject && !isSubjectOpen;
 
-            return (
-              <section
-                key={subject.id}
-                className="surface-card overflow-hidden transition-colors"
-                style={{
-                  borderColor: isSubjectOpen
-                    ? "var(--accent-border)"
-                    : "var(--border)",
-                }}
-              >
-                <button
-                  type="button"
-                  disabled={!hasUnits}
-                  aria-expanded={isSubjectOpen}
-                  onClick={() => toggleSubject(subject.id)}
-                  className="w-full p-4 text-left transition-colors hover:bg-[var(--surface-muted)] disabled:cursor-default disabled:hover:bg-transparent"
+              return (
+                <section
+                  key={subject.id}
+                  className={`surface-card overflow-hidden transition-[opacity,border-color,box-shadow] duration-200 ${
+                    isDimmed ? "opacity-70 hover:opacity-100" : "opacity-100"
+                  }`}
                   style={{
-                    backgroundColor: isSubjectOpen
-                      ? "var(--accent-soft)"
+                    borderColor: isSubjectOpen
+                      ? "var(--accent)"
+                      : "var(--border)",
+                    boxShadow: isSubjectOpen
+                      ? "0 12px 28px -14px rgba(0, 0, 0, 0.32), 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent)"
                       : undefined,
                   }}
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        <h2 className="text-sm font-semibold sm:text-base">
-                          {subject.short_name}
-                        </h2>
-                        {subject.code && (
+                  <button
+                    type="button"
+                    disabled={!hasUnits}
+                    aria-expanded={isSubjectOpen}
+                    onClick={() => toggleSubject(subject.id)}
+                    className="relative w-full p-4 text-left transition-colors hover:bg-[var(--surface-muted)] disabled:cursor-default disabled:hover:bg-transparent"
+                    style={{
+                      backgroundColor: isSubjectOpen
+                        ? "var(--accent-soft)"
+                        : undefined,
+                    }}
+                  >
+                    {isSubjectOpen && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-y-0 left-0 w-[3px]"
+                        style={{ backgroundColor: "var(--accent)" }}
+                      />
+                    )}
+
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-baseline gap-2">
+                          <h2 className="text-sm font-semibold sm:text-base">
+                            {subject.short_name}
+                          </h2>
+                          {subject.code && (
+                            <span
+                              className="font-mono text-[11px]"
+                              style={{ color: "var(--fg-muted)" }}
+                            >
+                              {subject.code}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span
+                          className="font-mono text-xs font-semibold"
+                          style={{
+                            color: hasUnits ? "var(--accent)" : "var(--fg-muted)",
+                          }}
+                        >
+                          {hasUnits ? `${pct}%` : "—"}
+                        </span>
+                        {hasUnits && (
                           <span
-                            className="font-mono text-[11px]"
-                            style={{ color: "var(--fg-muted)" }}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-full transition-all duration-200"
+                            style={{
+                              backgroundColor: isSubjectOpen
+                                ? "var(--accent)"
+                                : "var(--surface-muted)",
+                              color: isSubjectOpen
+                                ? "var(--accent-fg)"
+                                : "var(--fg-muted)",
+                            }}
                           >
-                            {subject.code}
+                            <ChevronDown
+                              className="h-3.5 w-3.5 transition-transform duration-200"
+                              style={{
+                                transform: isSubjectOpen
+                                  ? "rotate(180deg)"
+                                  : "rotate(0deg)",
+                              }}
+                            />
                           </span>
                         )}
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span
-                        className="font-mono text-xs font-semibold"
-                        style={{
-                          color: hasUnits ? "var(--accent)" : "var(--fg-muted)",
-                        }}
-                      >
-                        {hasUnits ? `${pct}%` : "—"}
-                      </span>
-                      {hasUnits && (
-                        <ChevronDown
-                          className="h-4 w-4 transition-transform duration-200"
+                    <p
+                      className="mt-1 font-mono text-[11px]"
+                      style={{ color: "var(--fg-muted)" }}
+                    >
+                      {hasUnits
+                        ? `${stats.completed}/${stats.total} done · ${stats.ongoing} ongoing`
+                        : "Syllabus units coming soon"}
+                    </p>
+
+                    <progress
+                      value={pct}
+                      max={100}
+                      className="mt-2.5 h-2 w-full overflow-hidden rounded-full"
+                    />
+                  </button>
+
+                  {unitEntries.length > 0 && (
+                    <div
+                      aria-hidden={!isSubjectOpen}
+                      className={`grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none ${
+                        isSubjectOpen ? "visible" : "invisible"
+                      }`}
+                      style={{
+                        gridTemplateRows: isSubjectOpen ? "1fr" : "0fr",
+                      }}
+                    >
+                      <div className="overflow-hidden">
+                        <div
+                          className="border-t p-2.5 pl-3.5 sm:p-3 sm:pl-4"
                           style={{
-                            color: isSubjectOpen
-                              ? "var(--accent)"
-                              : "var(--fg-muted)",
-                            transform: isSubjectOpen
-                              ? "rotate(180deg)"
-                              : "rotate(0deg)",
+                            backgroundColor: "var(--bg)",
+                            borderColor:
+                              "color-mix(in srgb, var(--accent) 26%, var(--border))",
                           }}
-                        />
-                      )}
-                    </div>
-                  </div>
-
-                  <p
-                    className="mt-1 font-mono text-[11px]"
-                    style={{ color: "var(--fg-muted)" }}
-                  >
-                    {hasUnits
-                      ? `${stats.completed}/${stats.total} done · ${stats.ongoing} ongoing`
-                      : "Syllabus units coming soon"}
-                  </p>
-
-                  <progress
-                    value={pct}
-                    max={100}
-                    className="mt-2.5 h-2 w-full overflow-hidden rounded-full"
-                  />
-                </button>
-
-                {isSubjectOpen && unitEntries.length > 0 && (
-                  <div
-                    className="divide-y border-t"
-                    style={{ borderColor: "var(--border)" }}
-                  >
-                    {unitEntries.map(([unitKey, unit]) => {
-                      const doneCount = unit.items.filter(
-                        (t) => t.status === "completed"
-                      ).length;
-                      const ongoingCount = unit.items.filter(
-                        (t) => t.status === "ongoing"
-                      ).length;
-                      const fullUnitStats = statsByUnit.get(unitKey);
-                      const isUnitCompleted = fullUnitStats
-                        ? fullUnitStats.total > 0 &&
-                          fullUnitStats.completed === fullUnitStats.total
-                        : unit.items.length > 0 &&
-                          doneCount === unit.items.length;
-                      const isUnitOpen =
-                        manualUnitToggle[unitKey] !== undefined
-                          ? manualUnitToggle[unitKey]
-                          : autoExpandMatches;
-
-                      return (
-                        <div key={unitKey}>
-                          <button
-                            type="button"
-                            aria-expanded={isUnitOpen}
-                            onClick={() =>
-                              setManualUnitToggle((prev) => ({
-                                ...prev,
-                                [unitKey]: !isUnitOpen,
-                              }))
-                            }
-                            className="w-full px-4 py-3.5 text-left transition-colors hover:bg-[var(--surface-muted)] sm:px-5"
+                        >
+                          <div
+                            className="space-y-1.5 border-l-2 pl-2.5 sm:pl-3"
+                            style={{
+                              borderColor:
+                                "color-mix(in srgb, var(--accent) 38%, var(--border))",
+                            }}
                           >
-                            <div className="flex items-center justify-between gap-3">
-                              <div className="flex min-w-0 items-center gap-2">
-                                <span
-                                  className="shrink-0 font-mono text-[11px] font-semibold uppercase"
-                                  style={{ color: "var(--accent)" }}
-                                >
-                                  Unit {unit.num}
-                                </span>
-                                {isUnitCompleted ? (
-                                  <Badge tone="success" className="shrink-0">
-                                    Completed
-                                  </Badge>
-                                ) : (
-                                  ongoingCount > 0 && (
-                                    <Badge tone="warn" className="shrink-0">
-                                      Ongoing
-                                    </Badge>
-                                  )
-                                )}
-                              </div>
+                            {unitEntries.map(([unitKey, unit]) => {
+                              const doneCount = unit.items.filter(
+                                (t) => t.status === "completed"
+                              ).length;
+                              const ongoingCount = unit.items.filter(
+                                (t) => t.status === "ongoing"
+                              ).length;
+                              const fullUnitStats = statsByUnit.get(unitKey);
+                              const isUnitCompleted = fullUnitStats
+                                ? fullUnitStats.total > 0 &&
+                                  fullUnitStats.completed === fullUnitStats.total
+                                : unit.items.length > 0 &&
+                                  doneCount === unit.items.length;
+                              const isUnitOpen =
+                                isSubjectOpen &&
+                                (manualUnitToggle[unitKey] !== undefined
+                                  ? manualUnitToggle[unitKey]
+                                  : autoExpandMatches);
+                              const unitStatusTone = isUnitCompleted
+                                ? "completed"
+                                : ongoingCount > 0
+                                  ? "ongoing"
+                                  : "upcoming";
+                              const unitNumLabel = String(unit.num).padStart(2, "0");
 
-                              <div className="flex shrink-0 items-center gap-2.5">
-                                <span
-                                  className="font-mono text-[11px]"
-                                  style={{ color: "var(--fg-muted)" }}
-                                >
-                                  {doneCount}/{unit.items.length}
-                                </span>
-                                <ChevronDown
-                                  className="h-4 w-4 transition-transform duration-200"
+                              return (
+                                <div
+                                  key={unitKey}
+                                  className="overflow-hidden rounded-lg border transition-colors"
                                   style={{
-                                    color: "var(--fg-muted)",
-                                    transform: isUnitOpen
-                                      ? "rotate(180deg)"
-                                      : "rotate(0deg)",
+                                    borderColor: isUnitOpen
+                                      ? "var(--accent-border)"
+                                      : "color-mix(in srgb, var(--border) 75%, transparent)",
+                                    backgroundColor: isUnitOpen
+                                      ? "var(--surface)"
+                                      : "color-mix(in srgb, var(--surface) 78%, transparent)",
                                   }}
-                                />
-                              </div>
-                            </div>
-
-                            <p className="mt-1 text-sm font-semibold leading-snug">
-                              {unit.title}
-                            </p>
-                          </button>
-
-                          {isUnitOpen && (
-                            <ul className="space-y-2 px-4 pb-4 sm:px-5">
-                              {unit.items.map((topic) => (
-                                <li
-                                  key={topic.id}
-                                  id={`topic-${topic.id}`}
-                                  className="flex scroll-mt-24 items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-shadow duration-500"
-                                  style={
-                                    highlightedId === topic.id
-                                      ? {
-                                          borderColor: "var(--accent)",
-                                          boxShadow:
-                                            "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
-                                        }
-                                      : { borderColor: "var(--border)" }
-                                  }
                                 >
-                                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                                    {topic.status === "completed" ? (
-                                      <CheckCircle2
-                                        className="mt-0.5 h-4 w-4 shrink-0"
+                                  <button
+                                    type="button"
+                                    tabIndex={isSubjectOpen ? 0 : -1}
+                                    aria-expanded={isUnitOpen}
+                                    onClick={() =>
+                                      setManualUnitToggle((prev) => ({
+                                        ...prev,
+                                        [unitKey]: !isUnitOpen,
+                                      }))
+                                    }
+                                    className="flex w-full items-center justify-between gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-[var(--surface-muted)] sm:px-3.5"
+                                  >
+                                    <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                                      <span
+                                        className="shrink-0 font-mono text-[11px] font-semibold"
+                                        style={{ color: "var(--accent)" }}
+                                      >
+                                        {unitNumLabel}
+                                      </span>
+                                      <span className="text-[13px] font-medium leading-snug sm:text-sm">
+                                        {unit.title}
+                                      </span>
+                                    </span>
+
+                                    <span className="flex shrink-0 items-center gap-2">
+                                      <span
+                                        title={
+                                          unitStatusTone === "completed"
+                                            ? "Completed"
+                                            : unitStatusTone === "ongoing"
+                                              ? "Ongoing"
+                                              : "Upcoming"
+                                        }
+                                        aria-label={
+                                          unitStatusTone === "completed"
+                                            ? "Unit completed"
+                                            : unitStatusTone === "ongoing"
+                                              ? "Unit ongoing"
+                                              : "Unit upcoming"
+                                        }
+                                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                        style={
+                                          unitStatusTone === "completed"
+                                            ? {
+                                                backgroundColor:
+                                                  "var(--status-success)",
+                                              }
+                                            : unitStatusTone === "ongoing"
+                                              ? {
+                                                  backgroundColor:
+                                                    "var(--status-warn)",
+                                                  boxShadow:
+                                                    "0 0 0 3px color-mix(in srgb, var(--status-warn) 22%, transparent)",
+                                                }
+                                              : {
+                                                  backgroundColor:
+                                                    "var(--border-strong)",
+                                                }
+                                        }
+                                      />
+                                      <span
+                                        className="font-mono text-[11px]"
+                                        style={{ color: "var(--fg-muted)" }}
+                                      >
+                                        {doneCount}/{unit.items.length}
+                                      </span>
+                                      <ChevronDown
+                                        className="h-3.5 w-3.5 transition-transform duration-200"
                                         style={{
-                                          color: "var(--status-success)",
+                                          color: isUnitOpen
+                                            ? "var(--accent)"
+                                            : "var(--fg-muted)",
+                                          transform: isUnitOpen
+                                            ? "rotate(180deg)"
+                                            : "rotate(0deg)",
                                         }}
                                       />
-                                    ) : topic.status === "ongoing" ? (
-                                      <Clock
-                                        className="mt-0.5 h-4 w-4 shrink-0"
-                                        style={{ color: "var(--status-warn)" }}
-                                      />
-                                    ) : (
-                                      <Circle
-                                        className="mt-0.5 h-4 w-4 shrink-0"
-                                        style={{ color: "var(--fg-muted)" }}
-                                      />
-                                    )}
-                                    <div className="min-w-0 flex-1">
-                                      <p className="text-sm font-medium leading-snug">
-                                        {topic.topic_title}
-                                      </p>
-                                      {topic.notes && (
-                                        <p
-                                          className="mt-0.5 text-xs"
-                                          style={{ color: "var(--fg-muted)" }}
-                                        >
-                                          {topic.notes}
-                                        </p>
-                                      )}
-                                      <UpdateNote
-                                        note={topic.update_note}
-                                        compact
-                                      />
+                                    </span>
+                                  </button>
+
+                                  <div
+                                    aria-hidden={!isUnitOpen}
+                                    className={`grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none ${
+                                      isUnitOpen ? "visible" : "invisible"
+                                    }`}
+                                    style={{
+                                      gridTemplateRows: isUnitOpen ? "1fr" : "0fr",
+                                    }}
+                                  >
+                                    <div className="overflow-hidden">
+                                      <ul
+                                        className="space-y-1.5 border-t px-3 py-2.5 sm:px-3.5"
+                                        style={{
+                                          borderColor:
+                                            "color-mix(in srgb, var(--border) 65%, transparent)",
+                                        }}
+                                      >
+                                        {unit.items.map((topic) => (
+                                          <li
+                                            key={topic.id}
+                                            id={`topic-${topic.id}`}
+                                            className="flex scroll-mt-24 items-start justify-between gap-3 rounded-lg border px-3 py-2 transition-shadow duration-500"
+                                            style={
+                                              highlightedId === topic.id
+                                                ? {
+                                                    borderColor: "var(--accent)",
+                                                    boxShadow:
+                                                      "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                                                  }
+                                                : {
+                                                    borderColor:
+                                                      "color-mix(in srgb, var(--border) 80%, transparent)",
+                                                  }
+                                            }
+                                          >
+                                            <div className="flex min-w-0 flex-1 items-start gap-2">
+                                              {topic.status === "completed" ? (
+                                                <CheckCircle2
+                                                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                                                  style={{
+                                                    color: "var(--status-success)",
+                                                  }}
+                                                />
+                                              ) : topic.status === "ongoing" ? (
+                                                <Clock
+                                                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                                                  style={{
+                                                    color: "var(--status-warn)",
+                                                  }}
+                                                />
+                                              ) : (
+                                                <Circle
+                                                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                                                  style={{
+                                                    color: "var(--fg-muted)",
+                                                  }}
+                                                />
+                                              )}
+                                              <div className="min-w-0 flex-1">
+                                                <p className="text-[13px] font-medium leading-snug sm:text-sm">
+                                                  {topic.topic_title}
+                                                </p>
+                                                {topic.notes && (
+                                                  <p
+                                                    className="mt-0.5 text-xs"
+                                                    style={{
+                                                      color: "var(--fg-muted)",
+                                                    }}
+                                                  >
+                                                    {topic.notes}
+                                                  </p>
+                                                )}
+                                                <UpdateNote
+                                                  note={topic.update_note}
+                                                  compact
+                                                />
+                                              </div>
+                                            </div>
+                                            <Badge
+                                              tone={
+                                                topic.status === "completed"
+                                                  ? "success"
+                                                  : topic.status === "ongoing"
+                                                    ? "warn"
+                                                    : "neutral"
+                                              }
+                                              className="shrink-0 px-2 py-0.5 text-[10.5px]"
+                                            >
+                                              {SYLLABUS_STATUS_LABELS[topic.status]}
+                                            </Badge>
+                                          </li>
+                                        ))}
+                                      </ul>
                                     </div>
                                   </div>
-                                  <Badge
-                                    tone={
-                                      topic.status === "completed"
-                                        ? "success"
-                                        : topic.status === "ongoing"
-                                          ? "warn"
-                                          : "neutral"
-                                    }
-                                    className="shrink-0 px-2 py-0.5 text-[11px]"
-                                  >
-                                    {SYLLABUS_STATUS_LABELS[topic.status]}
-                                  </Badge>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            );
-          })}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              );
+            });
+          })()}
         </div>
       )}
     </div>
