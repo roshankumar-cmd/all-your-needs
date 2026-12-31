@@ -110,7 +110,7 @@ export function AdminShell({
           show: allowedSet.has("syllabus_topics"),
         },
         {
-          label: "Important Questions",
+          label: "Important Qs / PYQs",
           href: "/admin/content/important_questions",
           icon: HelpCircle,
           show: allowedSet.has("important_questions"),

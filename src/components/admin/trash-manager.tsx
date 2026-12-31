@@ -25,7 +25,7 @@ const ENTITY_LABELS: Record<ContentEntityType, string> = {
   class_notes: "Class Notes",
   assignments: "Assignments",
   syllabus_topics: "Syllabus",
-  important_questions: "Important Qs",
+  important_questions: "Important Qs / PYQs",
   exams: "Examinations",
   opportunities: "Opportunities",
   announcements: "Announcements",

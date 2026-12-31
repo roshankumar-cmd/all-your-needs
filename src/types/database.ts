@@ -193,6 +193,7 @@ export interface ImportantQuestion {
   question_text: string;
   answer_hint: string | null;
   marks: string | null;
+  is_pyq?: boolean;
   is_professor_marked: boolean;
   professor_note: string | null;
   sort_order?: number | null;

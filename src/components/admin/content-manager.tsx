@@ -8,8 +8,10 @@ import {
   Bookmark,
   BookOpenCheck,
   Calendar,
+  FileText,
   FolderOpen,
   GripVertical,
+  HelpCircle,
   LayoutList,
   ListPlus,
   Loader2,
@@ -127,6 +129,7 @@ export function ContentManager({
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
   const [notesTab, setNotesTab] = useState<"daily" | "chapters">("daily");
+  const [questionsTab, setQuestionsTab] = useState<"questions" | "pyqs">("questions");
   const [bulkOpen, setBulkOpen] = useState(false);
   const [unitSuggestOpen, setUnitSuggestOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -170,14 +173,41 @@ export function ContentManager({
         : [],
     [entityType, orderedItems]
   );
+  const impQuestionItems = useMemo(
+    () =>
+      entityType === "important_questions"
+        ? orderedItems.filter((entry) => !entry.is_pyq)
+        : [],
+    [entityType, orderedItems]
+  );
+  const pyqQuestionItems = useMemo(
+    () =>
+      entityType === "important_questions"
+        ? orderedItems.filter((entry) => Boolean(entry.is_pyq))
+        : [],
+    [entityType, orderedItems]
+  );
   const visibleItems = useMemo(
     () =>
       entityType === "class_notes"
         ? notesTab === "chapters"
           ? chapterNoteItems
           : dailyNoteItems
-        : orderedItems,
-    [entityType, notesTab, chapterNoteItems, dailyNoteItems, orderedItems]
+        : entityType === "important_questions"
+          ? questionsTab === "pyqs"
+            ? pyqQuestionItems
+            : impQuestionItems
+          : orderedItems,
+    [
+      entityType,
+      notesTab,
+      questionsTab,
+      chapterNoteItems,
+      dailyNoteItems,
+      impQuestionItems,
+      pyqQuestionItems,
+      orderedItems,
+    ]
   );
 
   const hasActiveFilters =
@@ -516,7 +546,7 @@ export function ContentManager({
       topic_date: getTodayISO(),
       exam_date: getTodayISO(),
       announcement_date: getTodayISO(),
-      unit_number: entityType === "class_notes" ? null : 1,
+      unit_number: entityType === "syllabus_topics" ? 1 : null,
       unit_name: "",
       status: "ongoing",
       sort_order: 0,
@@ -534,6 +564,7 @@ export function ContentManager({
           ? categoryFilter
           : "important"),
       is_pinned: false,
+      is_pyq: entityType === "important_questions" ? questionsTab === "pyqs" : false,
       is_professor_marked: false,
       is_chapter_complete: isChapterMode,
       chapter_status: "ongoing",
@@ -575,6 +606,11 @@ export function ContentManager({
         ? String(item.registration_deadline).slice(0, 16)
         : "",
       external_links_text: extLinksText,
+      unit_number:
+        entityType === "syllabus_topics"
+          ? (item.unit_number ?? 1)
+          : (item.unit_number ?? null),
+      is_pyq: Boolean(item.is_pyq),
       is_chapter_complete: Boolean(item.is_chapter_complete),
       chapter_status: item.chapter_status ?? "ongoing",
     });
@@ -719,7 +755,11 @@ export function ContentManager({
               ? notesTab === "chapters"
                 ? "Add Complete Notes"
                 : "Add Daily Note"
-              : "Add New"}
+              : entityType === "important_questions"
+                ? questionsTab === "pyqs"
+                  ? "Add PYQ"
+                  : "Add Important Q"
+                : "Add New"}
           </button>
         </div>
       </div>
@@ -781,6 +821,68 @@ export function ContentManager({
               }}
             >
               {chapterNoteItems.length}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {entityType === "important_questions" && (
+        <div
+          role="tablist"
+          aria-label="Important Qs and PYQs section"
+          className="grid w-full grid-cols-2 gap-1 rounded-lg border p-1 sm:inline-flex sm:w-auto"
+          style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={questionsTab === "questions"}
+            onClick={() => setQuestionsTab("questions")}
+            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
+            style={{
+              backgroundColor: questionsTab === "questions" ? "var(--surface)" : "transparent",
+              color: questionsTab === "questions" ? "var(--accent)" : "var(--fg-muted)",
+              boxShadow: questionsTab === "questions" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+            }}
+          >
+            <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate sm:hidden">Important Qs</span>
+            <span className="hidden sm:inline">Important Questions</span>
+            <span
+              className="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px]"
+              style={{
+                backgroundColor:
+                  questionsTab === "questions" ? "var(--accent-soft)" : "var(--surface)",
+                color: questionsTab === "questions" ? "var(--accent)" : "var(--fg-muted)",
+              }}
+            >
+              {impQuestionItems.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={questionsTab === "pyqs"}
+            onClick={() => setQuestionsTab("pyqs")}
+            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
+            style={{
+              backgroundColor: questionsTab === "pyqs" ? "var(--surface)" : "transparent",
+              color: questionsTab === "pyqs" ? "var(--accent)" : "var(--fg-muted)",
+              boxShadow: questionsTab === "pyqs" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+            }}
+          >
+            <FileText className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate sm:hidden">PYQs</span>
+            <span className="hidden sm:inline">PYQs (Previous Year Papers)</span>
+            <span
+              className="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px]"
+              style={{
+                backgroundColor:
+                  questionsTab === "pyqs" ? "var(--accent-soft)" : "var(--surface)",
+                color: questionsTab === "pyqs" ? "var(--accent)" : "var(--fg-muted)",
+              }}
+            >
+              {pyqQuestionItems.length}
             </span>
           </button>
         </div>
@@ -2134,9 +2236,26 @@ export function ContentManager({
 
           {entityType === "important_questions" && (
             <>
+              <label
+                className="flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 text-sm"
+                style={{
+                  borderColor: formState.is_pyq ? "var(--accent)" : "var(--border)",
+                  backgroundColor: formState.is_pyq ? "var(--accent-soft)" : "var(--surface)",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(formState.is_pyq)}
+                  onChange={(e) => updateField("is_pyq", e.target.checked)}
+                  className="h-4 w-4"
+                />
+                <span className="font-medium">
+                  Previous Year Question Paper (PYQ)
+                </span>
+              </label>
               <div>
                 <label htmlFor="f-q-text" className="mb-1 block text-xs font-medium">
-                  Question Text *
+                  {formState.is_pyq ? "PYQ Title / Paper Details *" : "Question Text *"}
                 </label>
                 <textarea
                   id="f-q-text"
@@ -2144,6 +2263,11 @@ export function ContentManager({
                   required
                   value={formState.question_text ?? ""}
                   onChange={(e) => updateField("question_text", e.target.value)}
+                  placeholder={
+                    formState.is_pyq
+                      ? "e.g. 2024 End-Sem PYQ — Engineering Mathematics I"
+                      : "Enter the important question..."
+                  }
                   className="field-input"
                 />
               </div>

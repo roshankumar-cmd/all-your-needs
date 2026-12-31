@@ -15,8 +15,9 @@ export async function generateMetadata({
   return buildStudentSectionMetadata({
     branch,
     sem,
-    sectionTitle: "Important Questions",
-    sectionDescription: "Exam-focused and professor-marked important questions with answer hints.",
+    sectionTitle: "Important Qs / PYQs",
+    sectionDescription:
+      "Exam-focused important questions, professor-marked topics, and previous year question papers (PYQs).",
     sectionPath: "questions",
   });
 }
@@ -35,9 +36,9 @@ export default async function QuestionsPage({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Important Questions</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Important Qs / PYQs</h1>
         <p className="mt-1 text-sm" style={{ color: "var(--fg-muted)" }}>
-          High-yield questions with a quick filter for those marked directly by professors.
+          High-yield important questions and previous year question papers (PYQs) organized by subject.
         </p>
       </div>
       <QuestionsView

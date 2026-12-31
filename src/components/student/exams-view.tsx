@@ -165,7 +165,7 @@ export function ExamsView({
                 className="inline-flex items-center gap-1 hover:underline"
                 style={{ color: "var(--accent)" }}
               >
-                View important questions
+                View important Qs / PYQs
                 <ArrowRight className="h-3 w-3" />
               </Link>
               <Link

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark, Search } from "lucide-react";
+import { Bookmark, FileText, HelpCircle, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
@@ -19,6 +19,7 @@ export function QuestionsView({
   subjects: Subject[];
   basePath?: string;
 }) {
+  const [activeTab, setActiveTab] = useState<"questions" | "pyqs">("questions");
   const [subjectId, setSubjectId] = useState("all");
   const [onlyProfMarked, setOnlyProfMarked] = useState(false);
   const [query, setQuery] = useState("");
@@ -40,6 +41,7 @@ export function QuestionsView({
       const target = questions.find((item) => item.id === targetId);
       if (!target) return;
 
+      setActiveTab(target.is_pyq ? "pyqs" : "questions");
       setSubjectId("all");
       setOnlyProfMarked(false);
       setQuery("");
@@ -59,9 +61,21 @@ export function QuestionsView({
     [questions]
   );
 
+  const impQuestions = useMemo(
+    () => questions.filter((item) => !item.is_pyq),
+    [questions]
+  );
+
+  const pyqItems = useMemo(
+    () => questions.filter((item) => Boolean(item.is_pyq)),
+    [questions]
+  );
+
+  const activePool = activeTab === "pyqs" ? pyqItems : impQuestions;
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return questions.filter((item) => {
+    return activePool.filter((item) => {
       if (subjectId !== "all" && item.subject_id !== subjectId) return false;
       if (onlyProfMarked && !item.is_professor_marked) return false;
       if (
@@ -74,20 +88,85 @@ export function QuestionsView({
       }
       return true;
     });
-  }, [questions, subjectId, onlyProfMarked, query]);
+  }, [activePool, subjectId, onlyProfMarked, query]);
 
   const profCount = useMemo(
-    () => questions.filter((q) => q.is_professor_marked).length,
-    [questions]
+    () => activePool.filter((q) => q.is_professor_marked).length,
+    [activePool]
   );
 
   return (
     <div className="space-y-5">
       <DeepLinkFocus param="item" onTarget={focusQuestion} />
+
+      {/* Top mode switcher: Important Questions vs PYQs */}
+      <div className="flex items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Important Qs and PYQs section"
+          className="grid w-full grid-cols-2 gap-1 rounded-lg border p-1 sm:inline-flex sm:w-auto"
+          style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "questions"}
+            onClick={() => setActiveTab("questions")}
+            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
+            style={{
+              backgroundColor: activeTab === "questions" ? "var(--surface)" : "transparent",
+              color: activeTab === "questions" ? "var(--accent)" : "var(--fg-muted)",
+              boxShadow: activeTab === "questions" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+            }}
+          >
+            <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate sm:hidden">Important Qs</span>
+            <span className="hidden sm:inline">Important Questions</span>
+            <span
+              className="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px]"
+              style={{
+                backgroundColor:
+                  activeTab === "questions" ? "var(--accent-soft)" : "var(--surface)",
+                color: activeTab === "questions" ? "var(--accent)" : "var(--fg-muted)",
+              }}
+            >
+              {impQuestions.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "pyqs"}
+            onClick={() => setActiveTab("pyqs")}
+            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
+            style={{
+              backgroundColor: activeTab === "pyqs" ? "var(--surface)" : "transparent",
+              color: activeTab === "pyqs" ? "var(--accent)" : "var(--fg-muted)",
+              boxShadow: activeTab === "pyqs" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+            }}
+          >
+            <FileText className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate sm:hidden">PYQs</span>
+            <span className="hidden sm:inline">PYQs (Previous Year Papers)</span>
+            <span
+              className="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px]"
+              style={{
+                backgroundColor:
+                  activeTab === "pyqs" ? "var(--accent-soft)" : "var(--surface)",
+                color: activeTab === "pyqs" ? "var(--accent)" : "var(--fg-muted)",
+              }}
+            >
+              {pyqItems.length}
+            </span>
+          </button>
+        </div>
+      </div>
+
       <search className="surface-card grid gap-3 p-4 sm:grid-cols-3">
         <div className="relative">
           <label htmlFor="q-search" className="visually-hidden">
-            Search important questions
+            {activeTab === "pyqs" ? "Search PYQs" : "Search important questions"}
           </label>
           <Search
             className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
@@ -98,14 +177,18 @@ export function QuestionsView({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search question keywords..."
+            placeholder={
+              activeTab === "pyqs"
+                ? "Search PYQs by year, exam, or topic..."
+                : "Search question keywords..."
+            }
             className="field-input field-input-search"
           />
         </div>
 
         <div>
           <label htmlFor="q-subject" className="visually-hidden">
-            Filter questions by subject
+            Filter by subject
           </label>
           <select
             id="q-subject"
@@ -140,7 +223,11 @@ export function QuestionsView({
 
       {filtered.length === 0 ? (
         <div className="surface-card px-6 py-12 text-center">
-          <p className="text-sm font-medium">No important questions match your filters.</p>
+          <p className="text-sm font-medium">
+            {activeTab === "pyqs"
+              ? "No PYQs match your filters yet."
+              : "No important questions match your filters."}
+          </p>
         </div>
       ) : (
         <div className="grid gap-4">

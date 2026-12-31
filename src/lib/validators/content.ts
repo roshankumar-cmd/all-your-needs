@@ -101,13 +101,18 @@ export const dailyUpdateSchema = scopeFieldsSchema.extend({
   highlights: z.string().max(1500).optional().nullable(),
 });
 
+const optionalUnitNumber = z.preprocess(
+  (v) => (v === "" || v === null || v === undefined ? null : v),
+  z.coerce.number().int().min(1).max(20).nullable()
+);
+
 export const classNoteSchema = scopeFieldsSchema
   .extend({
     title: z.string().trim().min(2, "Title is required.").max(200),
     topic_date: requiredIsoDate("Enter a valid date."),
     summary: z.string().max(1000).optional().nullable(),
     content_markdown: z.string().max(20000).optional().nullable(),
-    unit_number: z.coerce.number().int().min(1).max(20).optional().nullable(),
+    unit_number: optionalUnitNumber.optional().default(null),
     unit_name: z
       .string()
       .trim()
@@ -146,7 +151,7 @@ export const syllabusTopicSchema = scopeFieldsSchema.extend({
 });
 
 export const importantQuestionSchema = scopeFieldsSchema.extend({
-  unit_number: z.coerce.number().int().min(1).max(20).optional().nullable(),
+  unit_number: optionalUnitNumber.optional().default(null),
   chapter_name: z
     .string()
     .trim()
@@ -157,6 +162,7 @@ export const importantQuestionSchema = scopeFieldsSchema.extend({
   question_text: z.string().trim().min(4, "Question text is required.").max(4000),
   answer_hint: z.string().max(4000).optional().nullable(),
   marks: z.string().max(60).optional().nullable(),
+  is_pyq: z.boolean().optional().default(false),
   is_professor_marked: z.boolean().default(false),
   professor_note: z.string().max(1000).optional().nullable(),
 });

@@ -99,7 +99,7 @@ export default async function AdminDashboardPage() {
         </div>
         <div className="surface-card p-4">
           <p className="text-xs" style={{ color: "var(--fg-muted)" }}>
-            Important Qs
+            Important Qs / PYQs
           </p>
           <p className="mt-1 font-mono text-2xl font-semibold">{qCount ?? 0}</p>
         </div>

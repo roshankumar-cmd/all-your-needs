@@ -49,7 +49,7 @@ const SECTION_ITEMS = [
   ["can_manage_notes", "Notes"],
   ["can_manage_assignments", "Assignments"],
   ["can_manage_syllabus", "Syllabus"],
-  ["can_manage_questions", "Important Qs"],
+  ["can_manage_questions", "Important Qs / PYQs"],
   ["can_manage_exams", "Exams"],
   ["can_manage_opportunities", "Opportunities"],
   ["can_manage_announcements", "Announcements"],
