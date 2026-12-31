@@ -23,7 +23,7 @@ export default async function HomePage() {
     await Promise.all([
       getDirectoryOverview(),
       getSupportEnabled(),
-      getPublicHomepageUpdates(10),
+      getPublicHomepageUpdates(3),
     ]);
 
   const activeSemesters = semesters.filter((s) => s.is_active);
@@ -36,7 +36,7 @@ export default async function HomePage() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <PublicSiteHeader supportEnabled={supportEnabled} updates={homepageUpdates} />
+      <PublicSiteHeader supportEnabled={supportEnabled} />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-4 sm:px-6 sm:py-16">
         {isPreviewMode && (
@@ -77,7 +77,7 @@ export default async function HomePage() {
             branches={branches}
             semesters={semesters}
             sessionLabel={session.label}
-            updates={homepageUpdates.slice(0, 3)}
+            updates={homepageUpdates}
           />
         </div>
       </main>

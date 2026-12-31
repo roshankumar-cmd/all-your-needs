@@ -7,11 +7,7 @@ import {
 } from "@/components/student/public-site-shell";
 import { Badge } from "@/components/ui/badge";
 import { SocialIconLinks, type SocialLinkEntry } from "@/components/ui/social-icons";
-import {
-  getPublicHomepageUpdates,
-  getPublicTeamMembers,
-  getSiteSettings,
-} from "@/lib/queries/site";
+import { getPublicTeamMembers, getSiteSettings } from "@/lib/queries/site";
 import { buildPublicPageMetadata } from "@/lib/seo";
 import type { TeamMember } from "@/types/database";
 
@@ -87,10 +83,9 @@ function MemberAvatar({
 }
 
 export default async function AboutPage() {
-  const [settings, team, homepageUpdates] = await Promise.all([
+  const [settings, team] = await Promise.all([
     getSiteSettings(),
     getPublicTeamMembers(),
-    getPublicHomepageUpdates(10),
   ]);
 
   const creators = team.filter((m) => m.is_creator);
@@ -98,10 +93,7 @@ export default async function AboutPage() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <PublicSiteHeader
-        supportEnabled={settings.support_enabled}
-        updates={homepageUpdates}
-      />
+      <PublicSiteHeader supportEnabled={settings.support_enabled} />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-4 sm:px-6 sm:py-12">
         <div className="page-enter">

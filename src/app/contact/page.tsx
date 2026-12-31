@@ -10,7 +10,7 @@ import {
   SocialIconLinks,
   type SocialLinkEntry,
 } from "@/components/ui/social-icons";
-import { getPublicHomepageUpdates, getSiteSettings } from "@/lib/queries/site";
+import { getSiteSettings } from "@/lib/queries/site";
 import { buildPublicPageMetadata } from "@/lib/seo";
 
 export const revalidate = 300;
@@ -23,10 +23,7 @@ export const metadata: Metadata = buildPublicPageMetadata({
 });
 
 export default async function ContactPage() {
-  const [settings, homepageUpdates] = await Promise.all([
-    getSiteSettings(),
-    getPublicHomepageUpdates(10),
-  ]);
+  const settings = await getSiteSettings();
 
   const socialLinks: SocialLinkEntry[] = [
     settings.contact_email
@@ -48,10 +45,7 @@ export default async function ContactPage() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <PublicSiteHeader
-        supportEnabled={settings.support_enabled}
-        updates={homepageUpdates}
-      />
+      <PublicSiteHeader supportEnabled={settings.support_enabled} />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-4 sm:px-6 sm:py-12">
         <div className="page-enter">

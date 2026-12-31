@@ -5,7 +5,7 @@ import {
   PublicSiteHeader,
 } from "@/components/student/public-site-shell";
 import { SupportCard } from "@/components/student/support-card";
-import { getPublicHomepageUpdates, getSiteSettings } from "@/lib/queries/site";
+import { getSiteSettings } from "@/lib/queries/site";
 import { buildPublicPageMetadata } from "@/lib/seo";
 
 export const revalidate = 300;
@@ -21,18 +21,12 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function SupportPage() {
-  const [settings, homepageUpdates] = await Promise.all([
-    getSiteSettings(),
-    getPublicHomepageUpdates(10),
-  ]);
+  const settings = await getSiteSettings();
   if (!settings.support_enabled) notFound();
 
   return (
     <div className="flex min-h-screen flex-col">
-      <PublicSiteHeader
-        supportEnabled={settings.support_enabled}
-        updates={homepageUpdates}
-      />
+      <PublicSiteHeader supportEnabled={settings.support_enabled} />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
         <div className="page-enter">

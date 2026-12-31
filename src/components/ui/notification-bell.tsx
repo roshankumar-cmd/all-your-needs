@@ -2,15 +2,30 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, Bell, CheckCheck, Pin } from "lucide-react";
-import type { HomepageUpdate } from "@/types/database";
+import { Bell, CheckCheck } from "lucide-react";
 
-const STORAGE_KEY = "ayn:seen-updates-v1";
+export interface NotificationItem {
+  id: string;
+  category:
+    | "Announcement"
+    | "Exam"
+    | "Assignment"
+    | "Note"
+    | "Question"
+    | "Opportunity";
+  title: string;
+  subtitle?: string | null;
+  href: string;
+  createdAt: string;
+  isUrgent?: boolean;
+}
 
-function readSeenIds(): Set<string> {
+const DEFAULT_STORAGE_KEY = "ayn:notifications-seen-v1";
+
+function readSeenIds(storageKey: string): Set<string> {
   if (typeof window === "undefined") return new Set();
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return new Set();
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
@@ -22,12 +37,11 @@ function readSeenIds(): Set<string> {
   return new Set();
 }
 
-function writeSeenIds(ids: Set<string>) {
+function writeSeenIds(storageKey: string, ids: Set<string>) {
   if (typeof window === "undefined") return;
   try {
-    // Keep the most recent 100 seen IDs so localStorage stays tiny
-    const list = Array.from(ids).slice(-100);
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    const list = Array.from(ids).slice(-150);
+    window.localStorage.setItem(storageKey, JSON.stringify(list));
   } catch {
     // Ignore storage errors
   }
@@ -52,10 +66,28 @@ function formatRelativeTime(iso: string): string {
   }).format(new Date(ts));
 }
 
+function getCategoryStyle(
+  category: NotificationItem["category"],
+  isUrgent?: boolean
+): { backgroundColor: string; color: string } {
+  if (isUrgent || category === "Exam") {
+    return {
+      backgroundColor: "var(--status-warn-bg)",
+      color: "var(--status-warn)",
+    };
+  }
+  return {
+    backgroundColor: "var(--accent-soft)",
+    color: "var(--accent)",
+  };
+}
+
 export function NotificationBell({
-  updates = [],
+  items = [],
+  storageKey = DEFAULT_STORAGE_KEY,
 }: {
-  updates?: HomepageUpdate[];
+  items?: NotificationItem[];
+  storageKey?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
@@ -63,17 +95,17 @@ export function NotificationBell({
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setSeenIds(readSeenIds());
+    setSeenIds(readSeenIds(storageKey));
     setHydrated(true);
 
     const onStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY) {
-        setSeenIds(readSeenIds());
+      if (e.key === storageKey) {
+        setSeenIds(readSeenIds(storageKey));
       }
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  }, [storageKey]);
 
   useEffect(() => {
     if (!open) return;
@@ -98,29 +130,32 @@ export function NotificationBell({
 
   const unreadCount = useMemo(() => {
     if (!hydrated) return 0;
-    return updates.filter((u) => !seenIds.has(u.id)).length;
-  }, [hydrated, updates, seenIds]);
+    return items.filter((item) => !seenIds.has(item.id)).length;
+  }, [hydrated, items, seenIds]);
 
-  const markOneRead = useCallback((id: string) => {
-    setSeenIds((prev) => {
-      if (prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.add(id);
-      writeSeenIds(next);
-      return next;
-    });
-  }, []);
+  const markOneRead = useCallback(
+    (id: string) => {
+      setSeenIds((prev) => {
+        if (prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.add(id);
+        writeSeenIds(storageKey, next);
+        return next;
+      });
+    },
+    [storageKey]
+  );
 
   const markAllRead = useCallback(() => {
     setSeenIds((prev) => {
       const next = new Set(prev);
-      for (const u of updates) {
-        next.add(u.id);
+      for (const item of items) {
+        next.add(item.id);
       }
-      writeSeenIds(next);
+      writeSeenIds(storageKey, next);
       return next;
     });
-  }, [updates]);
+  }, [items, storageKey]);
 
   return (
     <div ref={containerRef} className="relative">
@@ -159,7 +194,7 @@ export function NotificationBell({
       {open && (
         <div
           role="dialog"
-          aria-label="Notifications"
+          aria-label="Academic notifications"
           className="fixed inset-x-3 top-16 z-50 overflow-hidden rounded-xl border shadow-xl sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-96"
           style={{
             backgroundColor: "var(--surface)",
@@ -203,11 +238,15 @@ export function NotificationBell({
             )}
           </div>
 
-          {updates.length === 0 ? (
+          {items.length === 0 ? (
             <div className="px-4 py-8 text-center">
               <p className="text-xs font-medium">You&apos;re all caught up.</p>
-              <p className="mt-1 text-[11px]" style={{ color: "var(--fg-muted)" }}>
-                New updates posted in What&apos;s New will appear here.
+              <p
+                className="mt-1 text-[11px]"
+                style={{ color: "var(--fg-muted)" }}
+              >
+                New notes, exams, assignments, and announcements will appear
+                here automatically.
               </p>
             </div>
           ) : (
@@ -215,110 +254,67 @@ export function NotificationBell({
               className="max-h-[70vh] divide-y overflow-y-auto sm:max-h-96"
               style={{ borderColor: "var(--border)" }}
             >
-              {updates.map((item) => {
+              {items.map((item) => {
                 const isUnread = hydrated && !seenIds.has(item.id);
-                const href = item.cta_url?.trim() || null;
-                const isInternal = href ? href.startsWith("/") : false;
-
-                const inner = (
-                  <div className="flex items-start gap-2.5">
-                    <span
-                      aria-hidden="true"
-                      className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
-                      style={{
-                        backgroundColor: isUnread
-                          ? "var(--accent)"
-                          : "transparent",
-                      }}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <div className="flex items-center gap-1.5">
-                          {item.badge && (
-                            <span
-                              className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider uppercase"
-                              style={{
-                                backgroundColor: "var(--accent-soft)",
-                                color: "var(--accent)",
-                              }}
-                            >
-                              {item.badge}
-                            </span>
-                          )}
-                          {item.is_pinned && (
-                            <Pin
-                              className="h-3 w-3"
-                              style={{ color: "var(--fg-muted)" }}
-                              aria-label="Pinned"
-                            />
-                          )}
-                        </div>
-                        <span
-                          className="font-mono text-[10px]"
-                          style={{ color: "var(--fg-muted)" }}
-                        >
-                          {formatRelativeTime(item.created_at)}
-                        </span>
-                      </div>
-
-                      <p className="mt-1 text-xs leading-relaxed font-medium">
-                        {item.message}
-                      </p>
-
-                      {href && (
-                        <span
-                          className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium"
-                          style={{ color: "var(--accent)" }}
-                        >
-                          {item.cta_label?.trim() || "Open"}
-                          <ArrowUpRight className="h-3 w-3" />
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                const badgeStyle = getCategoryStyle(
+                  item.category,
+                  item.isUrgent
                 );
-
                 const itemBg = isUnread
                   ? "color-mix(in srgb, var(--accent-soft) 55%, var(--surface))"
                   : undefined;
 
                 return (
                   <li key={item.id} style={{ backgroundColor: itemBg }}>
-                    {href ? (
-                      isInternal ? (
-                        <Link
-                          href={href}
-                          onClick={() => {
-                            markOneRead(item.id);
-                            setOpen(false);
+                    <Link
+                      href={item.href}
+                      onClick={() => {
+                        markOneRead(item.id);
+                        setOpen(false);
+                      }}
+                      className="block px-3.5 py-3 transition-colors hover:bg-[var(--surface-muted)]"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <span
+                          aria-hidden="true"
+                          className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor: isUnread
+                              ? "var(--accent)"
+                              : "transparent",
                           }}
-                          className="block px-3.5 py-3 transition-colors hover:bg-[var(--surface-muted)]"
-                        >
-                          {inner}
-                        </Link>
-                      ) : (
-                        <a
-                          href={href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => {
-                            markOneRead(item.id);
-                            setOpen(false);
-                          }}
-                          className="block px-3.5 py-3 transition-colors hover:bg-[var(--surface-muted)]"
-                        >
-                          {inner}
-                        </a>
-                      )
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => markOneRead(item.id)}
-                        className="block w-full px-3.5 py-3 text-left transition-colors hover:bg-[var(--surface-muted)]"
-                      >
-                        {inner}
-                      </button>
-                    )}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider uppercase"
+                              style={badgeStyle}
+                            >
+                              {item.category}
+                            </span>
+                            <span
+                              className="shrink-0 font-mono text-[10px]"
+                              style={{ color: "var(--fg-muted)" }}
+                            >
+                              {formatRelativeTime(item.createdAt)}
+                            </span>
+                          </div>
+
+                          <p className="mt-1 line-clamp-2 text-xs leading-snug font-medium">
+                            {item.title}
+                          </p>
+
+                          {item.subtitle && (
+                            <p
+                              className="mt-0.5 truncate text-[11px]"
+                              style={{ color: "var(--fg-muted)" }}
+                            >
+                              {item.subtitle}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </Link>
                   </li>
                 );
               })}
