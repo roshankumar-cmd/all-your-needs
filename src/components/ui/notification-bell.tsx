@@ -191,18 +191,21 @@ export function NotificationBell({
   const popover =
     open && hydrated
       ? createPortal(
-          <>
+          <div
+            data-fixed-overlay="true"
+            className="fixed inset-0 z-50"
+          >
             {/* Dimmed backdrop — clicking anywhere outside closes the popover */}
             <div
               aria-hidden="true"
               onClick={() => setOpen(false)}
-              className="fixed inset-0 z-40 bg-black/25 backdrop-blur-[1px] transition-opacity"
+              className="absolute inset-0 bg-black/25 backdrop-blur-[1px] transition-opacity"
             />
 
             <div
               role="dialog"
               aria-label="Academic notifications"
-              className="fixed z-50 flex flex-col rounded-xl border"
+              className="fixed z-10 flex flex-col rounded-xl border"
               style={{
                 top: `${panelPos.top}px`,
                 right: `${panelPos.right}px`,
@@ -364,7 +367,7 @@ export function NotificationBell({
                 </ul>
               )}
             </div>
-          </>,
+          </div>,
           document.body
         )
       : null;
