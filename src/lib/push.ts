@@ -1,4 +1,11 @@
-import webpush from "web-push";
+import * as webpushNamespace from "web-push";
+
+const webpush =
+  (
+    webpushNamespace as unknown as {
+      default?: typeof webpushNamespace;
+    }
+  ).default ?? webpushNamespace;
 
 export interface StoredPushSubscription {
   id: string;
