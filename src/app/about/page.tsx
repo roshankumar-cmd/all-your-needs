@@ -95,20 +95,20 @@ export default async function AboutPage() {
     <div className="flex min-h-screen flex-col">
       <PublicSiteHeader supportEnabled={settings.support_enabled} />
 
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
+      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-4 sm:px-6 sm:py-12">
         <div className="page-enter">
           <div className="max-w-2xl">
             <p
-              className="font-mono text-xs font-medium tracking-wider uppercase"
+              className="font-mono text-[11px] font-medium tracking-wider uppercase sm:text-xs"
               style={{ color: "var(--accent)" }}
             >
               About
             </p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+            <h1 className="mt-1.5 text-2xl font-semibold tracking-tight sm:mt-3 sm:text-4xl">
               {settings.about_tagline}
             </h1>
             <div
-              className="mt-4 space-y-3 text-base leading-relaxed whitespace-pre-line"
+              className="mt-1.5 space-y-2 text-xs leading-snug whitespace-pre-line sm:mt-3 sm:space-y-3 sm:text-base sm:leading-relaxed"
               style={{ color: "var(--fg-muted)" }}
             >
               {settings.about_story}
@@ -117,7 +117,7 @@ export default async function AboutPage() {
 
           {/* Creator / Lead section */}
           {creators.length > 0 && (
-            <section className="mt-10" aria-labelledby="creator-heading">
+            <section className="mt-6 sm:mt-10" aria-labelledby="creator-heading">
               <h2 id="creator-heading" className="text-xl font-semibold">
                 {creators.length === 1 ? "Meet the Creator" : "Project Leads"}
               </h2>

@@ -47,24 +47,27 @@ export default async function ContactPage() {
     <div className="flex min-h-screen flex-col">
       <PublicSiteHeader supportEnabled={settings.support_enabled} />
 
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
+      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-4 sm:px-6 sm:py-12">
         <div className="page-enter">
           <div className="max-w-2xl">
             <p
-              className="font-mono text-xs font-medium tracking-wider uppercase"
+              className="font-mono text-[11px] font-medium tracking-wider uppercase sm:text-xs"
               style={{ color: "var(--accent)" }}
             >
               Contact
             </p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+            <h1 className="mt-1.5 text-2xl font-semibold tracking-tight sm:mt-3 sm:text-4xl">
               Get in touch.
             </h1>
-            <p className="mt-3 text-base leading-relaxed" style={{ color: "var(--fg-muted)" }}>
+            <p
+              className="mt-1.5 text-xs leading-snug sm:mt-3 sm:text-base sm:leading-relaxed"
+              style={{ color: "var(--fg-muted)" }}
+            >
               Questions about notes, syllabus updates, hackathons, or contributing to All Your Needs? Reach out anytime.
             </p>
           </div>
 
-          <div className="mt-8 grid gap-6 lg:grid-cols-5">
+          <div className="mt-5 grid gap-6 sm:mt-8 lg:grid-cols-5">
             <div className="space-y-4 lg:col-span-2">
               <div className="surface-card space-y-4 p-6">
                 <h2 className="text-lg font-semibold">Contact details</h2>
