@@ -238,8 +238,7 @@ export function NotificationBell({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             endpoint: sub.endpoint,
-            p256dh,
-            auth,
+            keys: { p256dh, auth },
             branchCode: savedBatch.branch,
             semesterNumber: savedBatch.sem,
           }),
@@ -288,13 +287,14 @@ export function NotificationBell({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           endpoint: sub.endpoint,
-          p256dh,
-          auth,
+          keys: { p256dh, auth },
           branchCode: savedBatch?.branch ?? null,
           semesterNumber: savedBatch?.sem ?? null,
         }),
       });
       if (!res.ok) {
+        await sub.unsubscribe().catch(() => {});
+        setIsSubscribed(false);
         setPushError("Could not save push subscription. Try again.");
         return;
       }
