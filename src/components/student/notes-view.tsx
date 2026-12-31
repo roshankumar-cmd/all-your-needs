@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpenCheck, Calendar, CheckCircle2, Clock, Download, Search } from "lucide-react";
+import { BookOpenCheck, Calendar, CheckCircle2, Clock, Download, Search, SlidersHorizontal, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
@@ -39,6 +39,7 @@ export function NotesView({
   const [dateFilter, setDateFilter] = useState("");
   const [chapterStatusFilter, setChapterStatusFilter] = useState<"all" | ChapterNoteStatus>("all");
   const [query, setQuery] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
@@ -63,6 +64,7 @@ export function NotesView({
       setDateFilter("");
       setChapterStatusFilter("all");
       setQuery("");
+      setFiltersOpen(false);
       setHighlightedNoteId(target.id);
 
       cleanupRef.current?.();
@@ -138,15 +140,33 @@ export function NotesView({
     });
   }, [chapterNotes, subjectId, chapterStatusFilter, query]);
 
+  const activeFilterCount =
+    (query.trim() ? 1 : 0) +
+    (subjectId !== "all" ? 1 : 0) +
+    (activeTab === "daily"
+      ? dateFilter
+        ? 1
+        : 0
+      : chapterStatusFilter !== "all"
+        ? 1
+        : 0);
+
+  const clearAllFilters = () => {
+    setQuery("");
+    setSubjectId("all");
+    setDateFilter("");
+    setChapterStatusFilter("all");
+  };
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       <DeepLinkFocus param="note" onTarget={focusNote} />
-      {/* Top mode switcher: Daily Lectures vs Complete Chapter Notes */}
-      <div className="flex items-center justify-between gap-3">
+      {/* Top mode switcher + mobile Filter toggle */}
+      <div className="flex items-center gap-2 sm:justify-between sm:gap-3">
         <div
           role="tablist"
           aria-label="Notes view mode"
-          className="grid w-full grid-cols-2 gap-1 rounded-lg border p-1 sm:inline-flex sm:w-auto"
+          className="grid min-w-0 flex-1 grid-cols-2 gap-1 rounded-lg border p-1 sm:inline-flex sm:w-auto sm:flex-none"
           style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
         >
           <button
@@ -154,7 +174,7 @@ export function NotesView({
             role="tab"
             aria-selected={activeTab === "daily"}
             onClick={() => setActiveTab("daily")}
-            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
+            className="inline-flex min-w-0 items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[11px] font-medium transition-colors sm:gap-1.5 sm:px-3 sm:text-xs"
             style={{
               backgroundColor: activeTab === "daily" ? "var(--surface)" : "transparent",
               color: activeTab === "daily" ? "var(--accent)" : "var(--fg-muted)",
@@ -162,7 +182,7 @@ export function NotesView({
             }}
           >
             <Calendar className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate sm:hidden">Daily Notes</span>
+            <span className="truncate sm:hidden">Daily</span>
             <span className="hidden sm:inline">Daily Lectures</span>
             <span
               className="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px]"
@@ -181,7 +201,7 @@ export function NotesView({
             role="tab"
             aria-selected={activeTab === "chapters"}
             onClick={() => setActiveTab("chapters")}
-            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
+            className="inline-flex min-w-0 items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[11px] font-medium transition-colors sm:gap-1.5 sm:px-3 sm:text-xs"
             style={{
               backgroundColor: activeTab === "chapters" ? "var(--surface)" : "transparent",
               color: activeTab === "chapters" ? "var(--accent)" : "var(--fg-muted)",
@@ -189,7 +209,7 @@ export function NotesView({
             }}
           >
             <BookOpenCheck className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate sm:hidden">Complete Notes</span>
+            <span className="truncate sm:hidden">Complete</span>
             <span className="hidden sm:inline">Complete Chapter Notes</span>
             <span
               className="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px]"
@@ -203,10 +223,46 @@ export function NotesView({
             </span>
           </button>
         </div>
+
+        <button
+          type="button"
+          aria-expanded={filtersOpen}
+          aria-controls="notes-filter-panel"
+          onClick={() => setFiltersOpen((v) => !v)}
+          className="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors sm:hidden"
+          style={{
+            backgroundColor:
+              filtersOpen || activeFilterCount > 0 ? "var(--accent-soft)" : "var(--surface-muted)",
+            borderColor:
+              filtersOpen || activeFilterCount > 0 ? "var(--accent-border)" : "var(--border)",
+            color:
+              filtersOpen || activeFilterCount > 0 ? "var(--accent)" : "var(--fg-muted)",
+          }}
+        >
+          {filtersOpen ? (
+            <X className="h-3.5 w-3.5" />
+          ) : (
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+          )}
+          <span>Filter</span>
+          {activeFilterCount > 0 && (
+            <span
+              className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-semibold"
+              style={{ backgroundColor: "var(--accent)", color: "#ffffff" }}
+            >
+              {activeFilterCount}
+            </span>
+          )}
+        </button>
       </div>
 
-      {/* Filter bar */}
-      <search className="surface-card grid gap-3 p-4 sm:grid-cols-3">
+      {/* Filter bar (collapsible on mobile, always visible on sm+) */}
+      <search
+        id="notes-filter-panel"
+        className={`surface-card gap-3 p-3.5 sm:grid sm:grid-cols-3 sm:p-4 ${
+          filtersOpen ? "grid" : "hidden"
+        }`}
+      >
         <div className="relative">
           <label htmlFor="notes-search" className="visually-hidden">
             Search notes
@@ -308,6 +364,18 @@ export function NotesView({
               <option value="ongoing">Ongoing (Till Date)</option>
               <option value="completed">Completed Chapters</option>
             </select>
+          </div>
+        )}
+        {activeFilterCount > 0 && (
+          <div className="flex justify-end sm:hidden">
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="text-xs font-medium underline-offset-2 hover:underline"
+              style={{ color: "var(--accent)" }}
+            >
+              Clear all filters
+            </button>
           </div>
         )}
       </search>

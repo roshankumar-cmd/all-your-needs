@@ -7,8 +7,10 @@ import {
   ExternalLink,
   MapPin,
   Search,
+  SlidersHorizontal,
   Trophy,
   Users,
+  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
@@ -30,6 +32,7 @@ export function OpportunitiesView({
   const [typeFilter, setTypeFilter] = useState<"all" | OpportunityType>("all");
   const [statusFilter, setStatusFilter] = useState<"open" | "all">("open");
   const [query, setQuery] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
@@ -51,6 +54,7 @@ export function OpportunitiesView({
       setTypeFilter("all");
       setStatusFilter("all");
       setQuery("");
+      setFiltersOpen(false);
       setHighlightedId(target.id);
 
       cleanupRef.current?.();
@@ -87,10 +91,87 @@ export function OpportunitiesView({
     });
   }, [opportunities, typeFilter, statusFilter, query]);
 
+  const activeFilterCount = (query.trim() ? 1 : 0) + (typeFilter !== "all" ? 1 : 0);
+
+  const clearAllFilters = () => {
+    setQuery("");
+    setTypeFilter("all");
+  };
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       <DeepLinkFocus param="item" onTarget={focusOpportunity} />
-      <search className="surface-card grid gap-3 p-4 sm:grid-cols-3">
+
+      {/* Mobile compact row: status switcher + Filter button */}
+      <div className="flex items-center gap-2 sm:hidden">
+        <div
+          className="inline-flex min-w-0 flex-1 rounded-lg border p-1"
+          style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+        >
+          {(
+            [
+              ["open", "Open / Upcoming"],
+              ["all", "Show All"],
+            ] as const
+          ).map(([key, label]) => {
+            const active = statusFilter === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setStatusFilter(key)}
+                className="flex-1 truncate rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors"
+                style={{
+                  backgroundColor: active ? "var(--surface)" : "transparent",
+                  color: active ? "var(--accent)" : "var(--fg-muted)",
+                  boxShadow: active ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          aria-expanded={filtersOpen}
+          aria-controls="opp-filter-panel"
+          onClick={() => setFiltersOpen((v) => !v)}
+          className="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors"
+          style={{
+            backgroundColor:
+              filtersOpen || activeFilterCount > 0 ? "var(--accent-soft)" : "var(--surface-muted)",
+            borderColor:
+              filtersOpen || activeFilterCount > 0 ? "var(--accent-border)" : "var(--border)",
+            color:
+              filtersOpen || activeFilterCount > 0 ? "var(--accent)" : "var(--fg-muted)",
+          }}
+        >
+          {filtersOpen ? (
+            <X className="h-3.5 w-3.5" />
+          ) : (
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+          )}
+          <span>Filter</span>
+          {activeFilterCount > 0 && (
+            <span
+              className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-semibold"
+              style={{ backgroundColor: "var(--accent)", color: "#ffffff" }}
+            >
+              {activeFilterCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      <search
+        id="opp-filter-panel"
+        className={`surface-card gap-3 p-3.5 sm:grid sm:grid-cols-3 sm:p-4 ${
+          filtersOpen ? "grid" : "hidden"
+        }`}
+      >
         <div className="relative">
           <label htmlFor="opp-search" className="visually-hidden">
             Search hackathons and opportunities
@@ -129,7 +210,7 @@ export function OpportunitiesView({
         </div>
 
         <div
-          className="inline-flex min-h-[42px] rounded-lg border p-1"
+          className="hidden min-h-[42px] rounded-lg border p-1 sm:inline-flex"
           style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
         >
           {(
@@ -157,6 +238,19 @@ export function OpportunitiesView({
             );
           })}
         </div>
+
+        {activeFilterCount > 0 && (
+          <div className="flex justify-end sm:hidden">
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="text-xs font-medium underline-offset-2 hover:underline"
+              style={{ color: "var(--accent)" }}
+            >
+              Clear all filters
+            </button>
+          </div>
+        )}
       </search>
 
       {filtered.length === 0 ? (

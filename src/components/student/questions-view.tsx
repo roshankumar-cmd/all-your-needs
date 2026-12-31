@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark, FileText, HelpCircle, Search } from "lucide-react";
+import { Bookmark, FileText, HelpCircle, Search, SlidersHorizontal, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentList } from "@/components/ui/pdf-preview";
 import { UpdateNote } from "@/components/ui/update-note";
@@ -23,6 +23,7 @@ export function QuestionsView({
   const [subjectId, setSubjectId] = useState("all");
   const [onlyProfMarked, setOnlyProfMarked] = useState(false);
   const [query, setQuery] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
@@ -45,6 +46,7 @@ export function QuestionsView({
       setSubjectId("all");
       setOnlyProfMarked(false);
       setQuery("");
+      setFiltersOpen(false);
       setHighlightedId(target.id);
 
       cleanupRef.current?.();
@@ -95,16 +97,25 @@ export function QuestionsView({
     [activePool]
   );
 
+  const activeFilterCount =
+    (query.trim() ? 1 : 0) + (subjectId !== "all" ? 1 : 0) + (onlyProfMarked ? 1 : 0);
+
+  const clearAllFilters = () => {
+    setQuery("");
+    setSubjectId("all");
+    setOnlyProfMarked(false);
+  };
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       <DeepLinkFocus param="item" onTarget={focusQuestion} />
 
-      {/* Top mode switcher: Important Questions vs PYQs */}
-      <div className="flex items-center justify-between gap-3">
+      {/* Top mode switcher + mobile Filter toggle */}
+      <div className="flex items-center gap-2 sm:justify-between sm:gap-3">
         <div
           role="tablist"
           aria-label="Important Qs and PYQs section"
-          className="grid w-full grid-cols-2 gap-1 rounded-lg border p-1 sm:inline-flex sm:w-auto"
+          className="grid min-w-0 flex-1 grid-cols-2 gap-1 rounded-lg border p-1 sm:inline-flex sm:w-auto sm:flex-none"
           style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
         >
           <button
@@ -112,7 +123,7 @@ export function QuestionsView({
             role="tab"
             aria-selected={activeTab === "questions"}
             onClick={() => setActiveTab("questions")}
-            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
+            className="inline-flex min-w-0 items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[11px] font-medium transition-colors sm:gap-1.5 sm:px-3 sm:text-xs"
             style={{
               backgroundColor: activeTab === "questions" ? "var(--surface)" : "transparent",
               color: activeTab === "questions" ? "var(--accent)" : "var(--fg-muted)",
@@ -120,7 +131,7 @@ export function QuestionsView({
             }}
           >
             <HelpCircle className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate sm:hidden">Important Qs</span>
+            <span className="truncate sm:hidden">Imp. Qs</span>
             <span className="hidden sm:inline">Important Questions</span>
             <span
               className="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px]"
@@ -139,7 +150,7 @@ export function QuestionsView({
             role="tab"
             aria-selected={activeTab === "pyqs"}
             onClick={() => setActiveTab("pyqs")}
-            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5"
+            className="inline-flex min-w-0 items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[11px] font-medium transition-colors sm:gap-1.5 sm:px-3 sm:text-xs"
             style={{
               backgroundColor: activeTab === "pyqs" ? "var(--surface)" : "transparent",
               color: activeTab === "pyqs" ? "var(--accent)" : "var(--fg-muted)",
@@ -161,9 +172,45 @@ export function QuestionsView({
             </span>
           </button>
         </div>
+
+        <button
+          type="button"
+          aria-expanded={filtersOpen}
+          aria-controls="questions-filter-panel"
+          onClick={() => setFiltersOpen((v) => !v)}
+          className="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors sm:hidden"
+          style={{
+            backgroundColor:
+              filtersOpen || activeFilterCount > 0 ? "var(--accent-soft)" : "var(--surface-muted)",
+            borderColor:
+              filtersOpen || activeFilterCount > 0 ? "var(--accent-border)" : "var(--border)",
+            color:
+              filtersOpen || activeFilterCount > 0 ? "var(--accent)" : "var(--fg-muted)",
+          }}
+        >
+          {filtersOpen ? (
+            <X className="h-3.5 w-3.5" />
+          ) : (
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+          )}
+          <span>Filter</span>
+          {activeFilterCount > 0 && (
+            <span
+              className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-semibold"
+              style={{ backgroundColor: "var(--accent)", color: "#ffffff" }}
+            >
+              {activeFilterCount}
+            </span>
+          )}
+        </button>
       </div>
 
-      <search className="surface-card grid gap-3 p-4 sm:grid-cols-3">
+      <search
+        id="questions-filter-panel"
+        className={`surface-card gap-3 p-3.5 sm:grid sm:grid-cols-3 sm:p-4 ${
+          filtersOpen ? "grid" : "hidden"
+        }`}
+      >
         <div className="relative">
           <label htmlFor="q-search" className="visually-hidden">
             {activeTab === "pyqs" ? "Search PYQs" : "Search important questions"}
@@ -219,6 +266,18 @@ export function QuestionsView({
           <Bookmark className="h-4 w-4" />
           Professor Marked ({profCount})
         </button>
+        {activeFilterCount > 0 && (
+          <div className="flex justify-end sm:hidden">
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="text-xs font-medium underline-offset-2 hover:underline"
+              style={{ color: "var(--accent)" }}
+            >
+              Clear all filters
+            </button>
+          </div>
+        )}
       </search>
 
       {filtered.length === 0 ? (

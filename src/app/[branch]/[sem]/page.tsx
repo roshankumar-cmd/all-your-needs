@@ -70,20 +70,20 @@ export default async function StudentDashboardPage({
     .slice(0, 1);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-5">
       {/* Header summary */}
       <div
-        className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-end sm:justify-between"
+        className="flex flex-col gap-3 border-b pb-3.5 sm:flex-row sm:items-end sm:justify-between sm:gap-4 sm:pb-5"
         style={{ borderColor: "var(--border)" }}
       >
         <div>
-          <p className="font-mono text-xs font-medium uppercase" style={{ color: "var(--accent)" }}>
+          <p className="font-mono text-[11px] font-medium uppercase sm:text-xs" style={{ color: "var(--accent)" }}>
             {ctx.branch.name} · {ctx.semester.label}
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
+          <h1 className="mt-0.5 text-xl font-semibold tracking-tight sm:mt-1 sm:text-2xl">
             Today&apos;s Overview
           </h1>
-          <p className="mt-1 text-sm" style={{ color: "var(--fg-muted)" }}>
+          <p className="mt-0.5 text-xs sm:text-sm" style={{ color: "var(--fg-muted)" }}>
             {formatShortDate(today)} · {ctx.subjects.length} active subjects
           </p>
         </div>

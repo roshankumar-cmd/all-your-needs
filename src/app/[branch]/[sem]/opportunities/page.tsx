@@ -33,12 +33,12 @@ export default async function OpportunitiesPage({
   const opportunities = await getOpportunities(ctx);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-5">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
           Opportunities &amp; Hackathons
         </h1>
-        <p className="mt-1 text-sm" style={{ color: "var(--fg-muted)" }}>
+        <p className="mt-0.5 text-xs sm:text-sm" style={{ color: "var(--fg-muted)" }}>
           Upcoming hackathons, internships, workshops, competitions, and direct registration links.
         </p>
       </div>

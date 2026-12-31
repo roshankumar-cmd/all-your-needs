@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SlidersHorizontal, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { LocalCheck } from "@/components/ui/local-check";
 import { AttachmentList } from "@/components/ui/pdf-preview";
@@ -24,6 +25,7 @@ export function HomeworkView({
 }) {
   const [tab, setTab] = useState<TabKey>("tomorrow");
   const [subjectId, setSubjectId] = useState("all");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
@@ -58,6 +60,7 @@ export function HomeworkView({
         setTab("past");
       }
       setSubjectId("all");
+      setFiltersOpen(false);
       setHighlightedId(target.id);
 
       cleanupRef.current?.();
@@ -84,42 +87,81 @@ export function HomeworkView({
     });
   }, [withHomework, subjectId, tab, today, tomorrow]);
 
+  const hasActiveFilter = subjectId !== "all";
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       <DeepLinkFocus param="hw" onTarget={focusHomework} />
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div
-          className="inline-flex rounded-lg border p-1"
-          style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
-        >
-          {(
-            [
-              ["tomorrow", "Tomorrow / Today"],
-              ["upcoming", "All Upcoming"],
-              ["past", "Past Archive"],
-            ] as const
-          ).map(([key, label]) => {
-            const active = tab === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setTab(key)}
-                className="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
-                style={{
-                  backgroundColor: active ? "var(--surface)" : "transparent",
-                  color: active ? "var(--accent)" : "var(--fg-muted)",
-                  boxShadow: active ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
-                }}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+        <div className="flex items-center gap-2 sm:contents">
+          <div
+            className="grid min-w-0 flex-1 grid-cols-3 rounded-lg border p-1 sm:inline-flex sm:flex-none"
+            style={{ backgroundColor: "var(--surface-muted)", borderColor: "var(--border)" }}
+          >
+            {(
+              [
+                ["tomorrow", "Today / Tmrw", "Tomorrow / Today"],
+                ["upcoming", "Upcoming", "All Upcoming"],
+                ["past", "Archive", "Past Archive"],
+              ] as const
+            ).map(([key, mobileLabel, desktopLabel]) => {
+              const active = tab === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setTab(key)}
+                  className="truncate rounded-md px-1.5 py-1.5 text-[11px] font-medium transition-colors sm:px-3 sm:text-xs"
+                  style={{
+                    backgroundColor: active ? "var(--surface)" : "transparent",
+                    color: active ? "var(--accent)" : "var(--fg-muted)",
+                    boxShadow: active ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+                  }}
+                >
+                  <span className="sm:hidden">{mobileLabel}</span>
+                  <span className="hidden sm:inline">{desktopLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            aria-expanded={filtersOpen}
+            aria-controls="hw-filter-panel"
+            onClick={() => setFiltersOpen((v) => !v)}
+            className="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors sm:hidden"
+            style={{
+              backgroundColor:
+                filtersOpen || hasActiveFilter ? "var(--accent-soft)" : "var(--surface-muted)",
+              borderColor:
+                filtersOpen || hasActiveFilter ? "var(--accent-border)" : "var(--border)",
+              color:
+                filtersOpen || hasActiveFilter ? "var(--accent)" : "var(--fg-muted)",
+            }}
+          >
+            {filtersOpen ? (
+              <X className="h-3.5 w-3.5" />
+            ) : (
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+            )}
+            <span>Filter</span>
+            {hasActiveFilter && (
+              <span
+                className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-semibold"
+                style={{ backgroundColor: "var(--accent)", color: "#ffffff" }}
               >
-                {label}
-              </button>
-            );
-          })}
+                1
+              </span>
+            )}
+          </button>
         </div>
 
-        <div className="sm:w-56">
+        <div
+          id="hw-filter-panel"
+          className={`${filtersOpen ? "flex" : "hidden"} items-center gap-2 sm:block sm:w-56`}
+        >
           <label htmlFor="hw-subject" className="visually-hidden">
             Filter homework by subject
           </label>
@@ -136,6 +178,15 @@ export function HomeworkView({
               </option>
             ))}
           </select>
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={() => setSubjectId("all")}
+              className="btn-secondary shrink-0 px-2.5 text-xs sm:hidden"
+            >
+              Clear
+            </button>
+          )}
         </div>
       </div>
 
