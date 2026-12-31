@@ -10,6 +10,11 @@ import {
   isServiceRoleConfigured,
   isSupabaseConfigured,
 } from "@/lib/supabase/config";
+import {
+  isWebPushConfigured,
+  sendPushToSubscriptions,
+  type StoredPushSubscription,
+} from "@/lib/push";
 import { isSafeHttpUrl, isValidUuid } from "@/lib/validators/content";
 
 // Lightweight sliding-window rate limiter for public contact submissions
@@ -789,7 +794,151 @@ export type CustomNotificationInput = {
   is_pinned?: boolean;
   is_active?: boolean;
   expires_on?: string;
+  send_push?: boolean;
 };
+
+async function dispatchPushForNotification(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  notification: {
+    id: string;
+    title: string;
+    message: string | null;
+    link_url: string | null;
+    branch_ids: string[] | null;
+    semester_id: string | null;
+  }
+): Promise<{ ok: boolean; sent: number; failed: number; message: string }> {
+  if (!isWebPushConfigured()) {
+    return {
+      ok: false,
+      sent: 0,
+      failed: 0,
+      message: "Web Push is not configured yet (add VAPID keys first).",
+    };
+  }
+
+  let targetBranchCodes: string[] | null = null;
+  if (notification.branch_ids && notification.branch_ids.length > 0) {
+    const { data: branchRows, error: branchErr } = await supabase
+      .from("branches")
+      .select("code")
+      .in("id", notification.branch_ids);
+    if (branchErr) {
+      console.error("[dispatchPush:branches]", branchErr);
+      return {
+        ok: false,
+        sent: 0,
+        failed: 0,
+        message: "Could not resolve target branches for push.",
+      };
+    }
+    targetBranchCodes = (branchRows ?? []).map((b) => String(b.code).toLowerCase());
+    if (targetBranchCodes.length === 0) {
+      return {
+        ok: true,
+        sent: 0,
+        failed: 0,
+        message: "No subscribed devices match this audience yet.",
+      };
+    }
+  }
+
+  let targetSemesterNumber: number | null = null;
+  if (notification.semester_id) {
+    const { data: semRow, error: semErr } = await supabase
+      .from("semesters")
+      .select("number")
+      .eq("id", notification.semester_id)
+      .maybeSingle();
+    if (semErr) {
+      console.error("[dispatchPush:semester]", semErr);
+      return {
+        ok: false,
+        sent: 0,
+        failed: 0,
+        message: "Could not resolve target semester for push.",
+      };
+    }
+    if (!semRow) {
+      return {
+        ok: true,
+        sent: 0,
+        failed: 0,
+        message: "No subscribed devices match this audience yet.",
+      };
+    }
+    targetSemesterNumber = Number(semRow.number);
+  }
+
+  let subQuery = supabase
+    .from("push_subscriptions")
+    .select("id, endpoint, p256dh, auth, branch_code, semester_number");
+
+  if (targetBranchCodes) {
+    subQuery = subQuery.in("branch_code", targetBranchCodes);
+  }
+  if (targetSemesterNumber !== null) {
+    subQuery = subQuery.eq("semester_number", targetSemesterNumber);
+  }
+
+  const { data: subRows, error: subErr } = await subQuery;
+  if (subErr) {
+    console.error("[dispatchPush:subscriptions]", subErr);
+    return {
+      ok: false,
+      sent: 0,
+      failed: 0,
+      message:
+        subErr.code === "42P01"
+          ? "Push subscriptions table not found. Please run migration 030 in Supabase first."
+          : "Could not load push subscribers.",
+    };
+  }
+
+  const subscriptions = (subRows ?? []) as StoredPushSubscription[];
+  if (subscriptions.length === 0) {
+    return {
+      ok: true,
+      sent: 0,
+      failed: 0,
+      message: "No subscribed devices match this audience yet.",
+    };
+  }
+
+  const result = await sendPushToSubscriptions(subscriptions, {
+    title: notification.title,
+    body: notification.message ?? "",
+    url: notification.link_url ?? "/",
+    tag: `ayn-notif-${notification.id}`,
+  });
+
+  if (result.expiredEndpoints.length > 0) {
+    await supabase
+      .from("push_subscriptions")
+      .delete()
+      .in("endpoint", result.expiredEndpoints);
+  }
+
+  if (result.sent > 0) {
+    await supabase
+      .from("notifications")
+      .update({
+        push_sent_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", notification.id);
+  }
+
+  return {
+    ok: true,
+    sent: result.sent,
+    failed: result.failed,
+    message:
+      result.sent > 0
+        ? `Push sent to ${result.sent} device${result.sent === 1 ? "" : "s"}${result.failed > 0 ? ` (${result.failed} expired/failed)` : ""}.`
+        : "Could not deliver push (devices may have unsubscribed).",
+  };
+}
 
 export async function createNotificationAction(
   input: CustomNotificationInput
@@ -804,34 +953,70 @@ export async function createNotificationAction(
   }
 
   const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.from("notifications").insert({
-    title: parsed.data.title,
-    message: parsed.data.message,
-    badge: parsed.data.badge,
-    branch_ids: parsed.data.branch_ids,
-    semester_id: parsed.data.semester_id,
-    link_url: parsed.data.link_url,
-    is_pinned: parsed.data.is_pinned,
-    is_active: parsed.data.is_active,
-    expires_on: parsed.data.expires_on,
-    created_by: profile.user_id,
-  });
+  const { data: inserted, error } = await supabase
+    .from("notifications")
+    .insert({
+      title: parsed.data.title,
+      message: parsed.data.message,
+      badge: parsed.data.badge,
+      branch_ids: parsed.data.branch_ids,
+      semester_id: parsed.data.semester_id,
+      link_url: parsed.data.link_url,
+      is_pinned: parsed.data.is_pinned,
+      is_active: parsed.data.is_active,
+      expires_on: parsed.data.expires_on,
+      created_by: profile.user_id,
+    })
+    .select("id, title, message, link_url, branch_ids, semester_id")
+    .single();
 
-  if (error) {
+  if (error || !inserted) {
     console.error("[createNotificationAction]", error);
     return {
       ok: false,
       message:
-        error.code === "42P01"
+        error?.code === "42P01"
           ? "Notifications table not found. Please run migration 029 in Supabase first."
           : "Could not publish notification.",
     };
   }
 
+  let message = "Notification published.";
+  if (input.send_push) {
+    const pushRes = await dispatchPushForNotification(supabase, inserted);
+    message = pushRes.ok
+      ? `Notification published. ${pushRes.message}`
+      : `Notification published, but push failed: ${pushRes.message}`;
+  }
+
   revalidateTag("custom-notifications");
   revalidatePath("/");
   revalidatePath("/admin/notifications");
-  return { ok: true, message: "Notification published." };
+  return { ok: true, message };
+}
+
+export async function sendPushForNotificationAction(
+  id: string
+): Promise<{ ok: boolean; message: string }> {
+  await requireMainAdmin();
+  if (!isValidUuid(id)) {
+    return { ok: false, message: "Invalid notification identifier." };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { data: notification, error } = await supabase
+    .from("notifications")
+    .select("id, title, message, link_url, branch_ids, semester_id")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (error || !notification) {
+    return { ok: false, message: "Notification not found." };
+  }
+
+  const pushRes = await dispatchPushForNotification(supabase, notification);
+  revalidatePath("/admin/notifications");
+  return { ok: pushRes.ok, message: pushRes.message };
 }
 
 export async function updateNotificationAction(

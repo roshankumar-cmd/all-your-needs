@@ -5,11 +5,14 @@ import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   Bell,
+  CheckCircle2,
   Eye,
   EyeOff,
   Pencil,
   Pin,
   Plus,
+  Send,
+  Smartphone,
   Trash2,
   Users,
   X,
@@ -17,6 +20,7 @@ import {
 import {
   createNotificationAction,
   deleteNotificationAction,
+  sendPushForNotificationAction,
   toggleNotificationActiveAction,
   toggleNotificationPinAction,
   updateNotificationAction,
@@ -73,10 +77,14 @@ export function NotificationsManager({
   initialItems,
   branches,
   semesters,
+  webPushConfigured,
+  subscriberCount,
 }: {
   initialItems: CustomNotification[];
   branches: Branch[];
   semesters: Semester[];
+  webPushConfigured: boolean;
+  subscriberCount: number;
 }) {
   const router = useRouter();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -89,6 +97,7 @@ export function NotificationsManager({
   const [isPinned, setIsPinned] = useState(false);
   const [isActive, setIsActive] = useState(true);
   const [expiresOn, setExpiresOn] = useState("");
+  const [sendPush, setSendPush] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -133,6 +142,7 @@ export function NotificationsManager({
     setIsPinned(false);
     setIsActive(true);
     setExpiresOn("");
+    setSendPush(false);
   };
 
   const startEdit = (item: CustomNotification) => {
@@ -146,6 +156,7 @@ export function NotificationsManager({
     setIsPinned(item.is_pinned);
     setIsActive(item.is_active);
     setExpiresOn(item.expires_on ?? "");
+    setSendPush(false);
     setFeedback(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -176,6 +187,7 @@ export function NotificationsManager({
       is_pinned: isPinned,
       is_active: isActive,
       expires_on: expiresOn,
+      send_push: !editingId && webPushConfigured && sendPush,
     };
 
     try {
@@ -191,6 +203,24 @@ export function NotificationsManager({
       router.refresh();
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSendPush = async (item: CustomNotification) => {
+    const audience = formatAudience(item.branch_ids, item.semester_id);
+    const promptText = item.push_sent_at
+      ? `Re-send phone push notification "${item.title}" to ${audience}?`
+      : `Send phone push notification "${item.title}" to ${audience}?`;
+    if (!window.confirm(promptText)) return;
+
+    setBusyId(item.id);
+    setFeedback(null);
+    try {
+      const res = await sendPushForNotificationAction(item.id);
+      setFeedback({ tone: res.ok ? "success" : "danger", text: res.message });
+      if (res.ok) router.refresh();
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -251,10 +281,44 @@ export function NotificationsManager({
           </h1>
         </div>
         <p className="mt-1 text-sm" style={{ color: "var(--fg-muted)" }}>
-          Send 100% custom, targeted notifications to the homepage bell (and
-          future Web Push). Uploading Notes, Overview, or Exams never sends
+          Send 100% custom, targeted notifications to the homepage bell and
+          phone Web Push. Uploading Notes, Overview, or Exams never sends
           automatic notifications.
         </p>
+      </div>
+
+      {/* Web Push Status Banner */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-2.5 text-xs"
+        style={{
+          borderColor: webPushConfigured
+            ? "color-mix(in srgb, var(--status-success) 30%, transparent)"
+            : "var(--border)",
+          backgroundColor: webPushConfigured
+            ? "var(--status-success-bg)"
+            : "var(--surface-muted)",
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <Smartphone
+            className="h-4 w-4 shrink-0"
+            style={{
+              color: webPushConfigured
+                ? "var(--status-success)"
+                : "var(--fg-muted)",
+            }}
+          />
+          <span className="font-medium">
+            {webPushConfigured
+              ? `Phone Web Push Ready · ${subscriberCount} subscribed ${subscriberCount === 1 ? "device" : "devices"}`
+              : "Phone Web Push not configured yet"}
+          </span>
+        </div>
+        <span style={{ color: "var(--fg-muted)" }}>
+          {webPushConfigured
+            ? "Push only sends when you check the box or click Send Push."
+            : "Add NEXT_PUBLIC_VAPID_PUBLIC_KEY & VAPID_PRIVATE_KEY in Vercel to enable."}
+        </span>
       </div>
 
       {feedback && (
@@ -495,6 +559,32 @@ export function NotificationsManager({
               />
               <span>Active (visible now)</span>
             </label>
+            {!editingId && (
+              <label
+                className={`inline-flex items-center gap-2 font-medium ${
+                  webPushConfigured
+                    ? "cursor-pointer"
+                    : "cursor-not-allowed opacity-50"
+                }`}
+                style={{
+                  color: webPushConfigured ? "var(--accent)" : "var(--fg-muted)",
+                }}
+                title={
+                  webPushConfigured
+                    ? "Send a real phone notification to matching subscribers"
+                    : "Add VAPID keys in environment variables to enable Web Push"
+                }
+              >
+                <input
+                  type="checkbox"
+                  checked={sendPush}
+                  disabled={!webPushConfigured}
+                  onChange={(e) => setSendPush(e.target.checked)}
+                  className="h-4 w-4 rounded"
+                />
+                <span>Also send Phone Push</span>
+              </label>
+            )}
           </div>
 
           <button type="submit" disabled={saving} className="btn-primary">
@@ -503,7 +593,9 @@ export function NotificationsManager({
               ? "Saving..."
               : editingId
                 ? "Save Changes"
-                : "Publish Notification"}
+                : sendPush && webPushConfigured
+                  ? "Publish & Send Push"
+                  : "Publish Notification"}
           </button>
         </div>
       </form>
@@ -572,6 +664,18 @@ export function NotificationsManager({
                           Hidden
                         </span>
                       )}
+                      {item.push_sent_at && (
+                        <span
+                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium"
+                          style={{
+                            backgroundColor: "var(--status-success-bg)",
+                            color: "var(--status-success)",
+                          }}
+                        >
+                          <CheckCircle2 className="h-2.5 w-2.5" />
+                          Push sent · {formatDate(item.push_sent_at)}
+                        </span>
+                      )}
                       <span
                         className="font-mono text-[10px]"
                         style={{ color: "var(--fg-muted)" }}
@@ -604,6 +708,28 @@ export function NotificationsManager({
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isBusy || !webPushConfigured}
+                      onClick={() => handleSendPush(item)}
+                      title={
+                        webPushConfigured
+                          ? item.push_sent_at
+                            ? "Re-send Phone Push"
+                            : "Send Phone Push"
+                          : "Configure VAPID keys to send Phone Push"
+                      }
+                      className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors hover:bg-[var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-45"
+                      style={{
+                        borderColor: "var(--accent-border)",
+                        color: "var(--accent)",
+                      }}
+                    >
+                      <Send className="h-3 w-3" />
+                      <span className="hidden sm:inline">
+                        {item.push_sent_at ? "Re-push" : "Send Push"}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       disabled={isBusy}

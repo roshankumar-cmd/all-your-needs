@@ -281,3 +281,15 @@ export async function getAllNotifications(): Promise<CustomNotification[]> {
   if (error || !data) return [];
   return data as CustomNotification[];
 }
+
+export async function getPushSubscriberCount(): Promise<number> {
+  if (!isSupabaseConfigured()) return 0;
+
+  const supabase = await createServerSupabaseClient();
+  const { count, error } = await supabase
+    .from("push_subscriptions")
+    .select("id", { count: "exact", head: true });
+
+  if (error) return 0;
+  return count ?? 0;
+}
