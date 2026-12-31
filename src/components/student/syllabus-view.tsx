@@ -354,42 +354,49 @@ export function SyllabusView({
                               [unitKey]: !isOpen,
                             }))
                           }
-                          className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-[var(--surface-muted)]"
+                          className="w-full px-5 py-3.5 text-left transition-colors hover:bg-[var(--surface-muted)]"
                         >
-                          <div className="flex min-w-0 flex-wrap items-center gap-2">
-                            <span
-                              className="font-mono text-[11px] font-semibold uppercase"
-                              style={{ color: "var(--accent)" }}
-                            >
-                              Unit {unit.num}
-                            </span>
-                            <span className="text-sm font-semibold">
-                              {unit.title}
-                            </span>
-                            {isUnitCompleted ? (
-                              <Badge tone="success">Completed</Badge>
-                            ) : (
-                              ongoingCount > 0 && (
-                                <Badge tone="warn">Ongoing</Badge>
-                              )
-                            )}
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span
+                                className="shrink-0 font-mono text-[11px] font-semibold uppercase"
+                                style={{ color: "var(--accent)" }}
+                              >
+                                Unit {unit.num}
+                              </span>
+                              {isUnitCompleted ? (
+                                <Badge tone="success" className="shrink-0">
+                                  Completed
+                                </Badge>
+                              ) : (
+                                ongoingCount > 0 && (
+                                  <Badge tone="warn" className="shrink-0">
+                                    Ongoing
+                                  </Badge>
+                                )
+                              )}
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-2.5">
+                              <span
+                                className="font-mono text-[11px]"
+                                style={{ color: "var(--fg-muted)" }}
+                              >
+                                {doneCount}/{unit.items.length}
+                              </span>
+                              <ChevronDown
+                                className="h-4 w-4 transition-transform duration-200"
+                                style={{
+                                  color: "var(--fg-muted)",
+                                  transform: isOpen ? "rotate(180deg)" : "rotate(0deg)",
+                                }}
+                              />
+                            </div>
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-2.5">
-                            <span
-                              className="font-mono text-[11px]"
-                              style={{ color: "var(--fg-muted)" }}
-                            >
-                              {doneCount}/{unit.items.length}
-                            </span>
-                            <ChevronDown
-                              className="h-4 w-4 transition-transform duration-200"
-                              style={{
-                                color: "var(--fg-muted)",
-                                transform: isOpen ? "rotate(180deg)" : "rotate(0deg)",
-                              }}
-                            />
-                          </div>
+                          <p className="mt-1 text-sm font-semibold leading-snug">
+                            {unit.title}
+                          </p>
                         </button>
 
                         {isOpen && (
@@ -398,7 +405,7 @@ export function SyllabusView({
                               <li
                                 key={topic.id}
                                 id={`topic-${topic.id}`}
-                                className="flex scroll-mt-24 flex-wrap items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-shadow duration-500"
+                                className="flex scroll-mt-24 items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-shadow duration-500"
                                 style={
                                   highlightedId === topic.id
                                     ? {
@@ -409,7 +416,7 @@ export function SyllabusView({
                                     : { borderColor: "var(--border)" }
                                 }
                               >
-                                <div className="flex min-w-0 items-start gap-2.5">
+                                <div className="flex min-w-0 flex-1 items-start gap-2.5">
                                   {topic.status === "completed" ? (
                                     <CheckCircle2
                                       className="mt-0.5 h-4 w-4 shrink-0"
@@ -426,8 +433,8 @@ export function SyllabusView({
                                       style={{ color: "var(--fg-muted)" }}
                                     />
                                   )}
-                                  <div>
-                                    <p className="text-sm font-medium">
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-sm font-medium leading-snug">
                                       {topic.topic_title}
                                     </p>
                                     {topic.notes && (
@@ -449,6 +456,7 @@ export function SyllabusView({
                                         ? "warn"
                                         : "neutral"
                                   }
+                                  className="shrink-0 px-2 py-0.5 text-[11px]"
                                 >
                                   {SYLLABUS_STATUS_LABELS[topic.status]}
                                 </Badge>

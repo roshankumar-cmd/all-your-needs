@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
+  ChevronDown,
   Circle,
   Clock,
   Copy,
@@ -83,6 +84,10 @@ export function SyllabusManager({
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // Collapse/expand state per unit key (`subjectId::unitNumber`)
+  const [openUnits, setOpenUnits] = useState<Record<string, boolean>>({});
+  const forceAllUnitsOpen = searchQuery.trim().length > 0;
 
   // Inline quick-add per unit key (`subjectId::unitNumber`)
   const [inlineUnitKey, setInlineUnitKey] = useState<string | null>(null);
@@ -1160,6 +1165,35 @@ export function SyllabusManager({
                   </div>
 
                   <div className="flex shrink-0 flex-wrap gap-2">
+                    {units.length > 0 && (() => {
+                      const allSubjectUnitsOpen = units.every(
+                        (u) => openUnits[u.key] ?? forceAllUnitsOpen
+                      );
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextVal = !allSubjectUnitsOpen;
+                            setOpenUnits((prev) => {
+                              const next = { ...prev };
+                              for (const u of units) next[u.key] = nextVal;
+                              return next;
+                            });
+                          }}
+                          className="btn-secondary px-2.5 py-1.5 text-xs"
+                        >
+                          <ChevronDown
+                            className="h-3.5 w-3.5 transition-transform duration-200"
+                            style={{
+                              transform: allSubjectUnitsOpen
+                                ? "rotate(180deg)"
+                                : "rotate(0deg)",
+                            }}
+                          />
+                          {allSubjectUnitsOpen ? "Collapse all" : "Expand all"}
+                        </button>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={() => openImportModal({ subject_id: subject.id })}
@@ -1204,11 +1238,34 @@ export function SyllabusManager({
                         (t) => t.status === "completed"
                       ).length;
                       const isInlineOpen = inlineUnitKey === unit.key;
+                      const isUnitOpen =
+                        openUnits[unit.key] !== undefined
+                          ? openUnits[unit.key]
+                          : forceAllUnitsOpen;
 
                       return (
                         <div key={unit.key} className="p-4 sm:p-5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              aria-expanded={isUnitOpen}
+                              onClick={() =>
+                                setOpenUnits((prev) => ({
+                                  ...prev,
+                                  [unit.key]: !isUnitOpen,
+                                }))
+                              }
+                              className="flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded-md py-0.5 text-left transition-colors hover:opacity-85"
+                            >
+                              <ChevronDown
+                                className="h-4 w-4 shrink-0 transition-transform duration-200"
+                                style={{
+                                  color: "var(--fg-muted)",
+                                  transform: isUnitOpen
+                                    ? "rotate(180deg)"
+                                    : "rotate(0deg)",
+                                }}
+                              />
                               <Badge tone="accent" className="font-mono">
                                 Unit {unit.unit_number}
                               </Badge>
@@ -1221,13 +1278,20 @@ export function SyllabusManager({
                               >
                                 {doneCount}/{unit.topics.length} done
                               </span>
-                            </div>
+                            </button>
 
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setInlineUnitKey(isInlineOpen ? null : unit.key);
+                                  const nextInline = isInlineOpen ? null : unit.key;
+                                  setInlineUnitKey(nextInline);
+                                  if (nextInline) {
+                                    setOpenUnits((prev) => ({
+                                      ...prev,
+                                      [unit.key]: true,
+                                    }));
+                                  }
                                   setInlineTitle("");
                                   setInlineNotes("");
                                   setInlineStatus("upcoming");
@@ -1265,6 +1329,7 @@ export function SyllabusManager({
                           </div>
 
                           {/* Topic rows inside unit */}
+                          {isUnitOpen && (
                           <ul className="mt-3 space-y-2">
                             {unit.topics.map((topic) => {
                               const branchBadge = formatBranchLabel(topic);
@@ -1398,6 +1463,7 @@ export function SyllabusManager({
                               );
                             })}
                           </ul>
+                          )}
 
                           {/* Inline Quick-Add form right inside this Unit */}
                           {isInlineOpen && (
