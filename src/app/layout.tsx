@@ -88,8 +88,8 @@ export const viewport: Viewport = {
   ],
 };
 
-// Minimal FOUC-prevention inline script matching the meta color-scheme pattern
-const themeInitScript = `try{var m=document.querySelector('meta[name="color-scheme"]');if(m){var s=localStorage.getItem("color-scheme");m.content=(s==="light"||s==="dark")?s:"light dark";}}catch(e){}`;
+// Minimal FOUC-prevention inline script: sets data-theme on <html> (never reset by React hydration) + syncs meta color-scheme
+const themeInitScript = `try{var s=localStorage.getItem("color-scheme");var r=document.documentElement;if(s==="light"||s==="dark"){r.dataset.theme=s;}else{delete r.dataset.theme;}var m=document.querySelector('meta[name="color-scheme"]');if(m){m.content=(s==="light"||s==="dark")?s:"light dark";}}catch(e){}`;
 
 export default function RootLayout({
   children,

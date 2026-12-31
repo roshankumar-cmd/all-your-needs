@@ -114,7 +114,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+  :root:not([data-theme="light"]) {
     --theme-thumb-x: 30px;
     --theme-thumb-bg: var(--border-dark);
     --theme-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 0 0 1px var(--border-strong-dark);
@@ -125,8 +125,26 @@
   }
 }
 
-:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+:root[data-theme="dark"] {
   color-scheme: dark;
+  --bg: var(--bg-dark);
+  --surface: var(--surface-dark);
+  --surface-muted: var(--surface-muted-dark);
+  --border: var(--border-dark);
+  --border-strong: var(--border-strong-dark);
+  --fg: var(--fg-dark);
+  --fg-muted: var(--fg-muted-dark);
+  --accent: var(--accent-dark);
+  --accent-hover: var(--accent-hover-dark);
+  --accent-fg: var(--accent-fg-dark);
+  --accent-soft: var(--accent-soft-dark);
+  --accent-border: var(--accent-border-dark);
+  --status-success: #8bc798;
+  --status-success-bg: #18291c;
+  --status-warn: #f0a875;
+  --status-warn-bg: #2e1e14;
+  --status-danger: #ee8e8e;
+  --status-danger-bg: #301818;
   --theme-thumb-x: 30px;
   --theme-thumb-bg: var(--border-dark);
   --theme-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 0 0 1px var(--border-strong-dark);
@@ -136,8 +154,26 @@
   --theme-moon-opacity: 1;
 }
 
-:root:has(> head > meta[name="color-scheme"][content="light"]) {
+:root[data-theme="light"] {
   color-scheme: light;
+  --bg: var(--bg-light);
+  --surface: var(--surface-light);
+  --surface-muted: var(--surface-muted-light);
+  --border: var(--border-light);
+  --border-strong: var(--border-strong-light);
+  --fg: var(--fg-light);
+  --fg-muted: var(--fg-muted-light);
+  --accent: var(--accent-light);
+  --accent-hover: var(--accent-hover-light);
+  --accent-fg: var(--accent-fg-light);
+  --accent-soft: var(--accent-soft-light);
+  --accent-border: var(--accent-border-light);
+  --status-success: #2f5d3a;
+  --status-success-bg: #eaf2ec;
+  --status-warn: #9a3412;
+  --status-warn-bg: #fceee6;
+  --status-danger: #8f2424;
+  --status-danger-bg: #f9ebeb;
   --theme-thumb-x: 0px;
   --theme-thumb-bg: var(--surface-light);
   --theme-thumb-shadow: 0 1px 2px rgba(26, 24, 21, 0.14), inset 0 0 0 1px var(--border-light);

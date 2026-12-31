@@ -28,6 +28,12 @@ export function ThemeToggle() {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const sync = () => {
       const stored = readStoredScheme();
+      const root = document.documentElement;
+      if (stored) {
+        root.dataset.theme = stored;
+      } else {
+        delete root.dataset.theme;
+      }
       const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
       if (meta) meta.content = stored ?? "light dark";
       setResolved(stored ?? (mq.matches ? "dark" : "light"));
@@ -52,12 +58,15 @@ export function ThemeToggle() {
     try {
       if (target === system) {
         localStorage.removeItem("color-scheme");
+        delete root.dataset.theme;
         if (meta) meta.content = "light dark";
       } else {
         localStorage.setItem("color-scheme", target);
+        root.dataset.theme = target;
         if (meta) meta.content = target;
       }
     } catch {
+      root.dataset.theme = target;
       if (meta) meta.content = target;
     }
     void root.offsetHeight;
