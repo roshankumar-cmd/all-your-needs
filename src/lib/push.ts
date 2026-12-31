@@ -16,19 +16,24 @@ export interface PushPayload {
   tag?: string;
 }
 
+function cleanEnvKey(raw: string | undefined): string | null {
+  const cleaned = raw?.trim().replace(/^["']|["']$/g, "").trim();
+  return cleaned && cleaned.length > 0 ? cleaned : null;
+}
+
 export function getVapidPublicKey(): string | null {
-  const key = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
-  return key && key.length > 0 ? key : null;
+  return cleanEnvKey(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY);
 }
 
 export function isWebPushConfigured(): boolean {
-  const pub = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
-  const priv = process.env.VAPID_PRIVATE_KEY?.trim();
-  return Boolean(pub && priv);
+  return Boolean(
+    cleanEnvKey(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) &&
+      cleanEnvKey(process.env.VAPID_PRIVATE_KEY)
+  );
 }
 
 function getVapidSubject(): string {
-  const configured = process.env.VAPID_SUBJECT?.trim();
+  const configured = cleanEnvKey(process.env.VAPID_SUBJECT);
   if (configured && (configured.startsWith("mailto:") || configured.startsWith("https://"))) {
     return configured;
   }
@@ -38,9 +43,14 @@ function getVapidSubject(): string {
 export async function sendPushToSubscriptions(
   subscriptions: StoredPushSubscription[],
   payload: PushPayload
-): Promise<{ sent: number; failed: number; expiredEndpoints: string[] }> {
-  const pub = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
-  const priv = process.env.VAPID_PRIVATE_KEY?.trim();
+): Promise<{
+  sent: number;
+  failed: number;
+  expiredEndpoints: string[];
+  lastError: string | null;
+}> {
+  const pub = cleanEnvKey(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY);
+  const priv = cleanEnvKey(process.env.VAPID_PRIVATE_KEY);
   if (!pub || !priv) {
     throw new Error("Web Push VAPID keys are not configured.");
   }
@@ -56,6 +66,7 @@ export async function sendPushToSubscriptions(
 
   let sent = 0;
   let failed = 0;
+  let lastError: string | null = null;
   const expiredEndpoints: string[] = [];
 
   const BATCH_SIZE = 25;
@@ -82,7 +93,17 @@ export async function sendPushToSubscriptions(
         sent += 1;
       } else {
         failed += 1;
-        const err = res.reason as { statusCode?: number } | undefined;
+        const err = res.reason as
+          | { statusCode?: number; body?: string; message?: string }
+          | undefined;
+        const detail = [
+          err?.statusCode ? `HTTP ${err.statusCode}` : null,
+          err?.body?.trim() || err?.message?.trim() || "Unknown push error",
+        ]
+          .filter(Boolean)
+          .join(": ");
+        lastError = detail.slice(0, 180);
+        console.error("[web-push] sendNotification failed:", detail);
         if (err?.statusCode === 404 || err?.statusCode === 410) {
           expiredEndpoints.push(batch[idx].endpoint);
         }
@@ -90,5 +111,5 @@ export async function sendPushToSubscriptions(
     });
   }
 
-  return { sent, failed, expiredEndpoints };
+  return { sent, failed, expiredEndpoints, lastError };
 }

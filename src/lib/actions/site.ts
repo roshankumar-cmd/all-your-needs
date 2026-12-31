@@ -905,12 +905,24 @@ async function dispatchPushForNotification(
     };
   }
 
-  const result = await sendPushToSubscriptions(subscriptions, {
-    title: notification.title,
-    body: notification.message ?? "",
-    url: notification.link_url ?? "/",
-    tag: `ayn-notif-${notification.id}`,
-  });
+  let result: Awaited<ReturnType<typeof sendPushToSubscriptions>>;
+  try {
+    result = await sendPushToSubscriptions(subscriptions, {
+      title: notification.title,
+      body: notification.message ?? "",
+      url: notification.link_url ?? "/",
+      tag: `ayn-notif-${notification.id}`,
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : "Push delivery crashed.";
+    console.error("[dispatchPush:sendPushToSubscriptions]", err);
+    return {
+      ok: false,
+      sent: 0,
+      failed: subscriptions.length,
+      message: `Push delivery error: ${detail}`,
+    };
+  }
 
   if (result.expiredEndpoints.length > 0) {
     await supabase
@@ -930,13 +942,13 @@ async function dispatchPushForNotification(
   }
 
   return {
-    ok: true,
+    ok: result.sent > 0,
     sent: result.sent,
     failed: result.failed,
     message:
       result.sent > 0
-        ? `Push sent to ${result.sent} device${result.sent === 1 ? "" : "s"}${result.failed > 0 ? ` (${result.failed} expired/failed)` : ""}.`
-        : "Could not deliver push (devices may have unsubscribed).",
+        ? `Push sent to ${result.sent} device${result.sent === 1 ? "" : "s"}${result.failed > 0 ? ` (${result.failed} failed${result.lastError ? `: ${result.lastError}` : ""})` : ""}.`
+        : `Push failed for ${result.failed} device${result.failed === 1 ? "" : "s"}${result.lastError ? ` — ${result.lastError}` : ""}.`,
   };
 }
 

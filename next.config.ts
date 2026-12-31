@@ -48,6 +48,7 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  serverExternalPackages: ["web-push"],
   experimental: {
     serverActions: {
       bodySizeLimit: "4mb",
