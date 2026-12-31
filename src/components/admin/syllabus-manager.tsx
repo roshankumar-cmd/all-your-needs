@@ -100,6 +100,7 @@ export function SyllabusManager({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<TopicRow | null>(null);
   const [saving, setSaving] = useState(false);
+  const [formUseUnits, setFormUseUnits] = useState(false);
   const [formState, setFormState] = useState<{
     session_id: string;
     semester_id: string;
@@ -127,6 +128,7 @@ export function SyllabusManager({
   // Bulk Add modal state
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkSaving, setBulkSaving] = useState(false);
+  const [bulkUseUnits, setBulkUseUnits] = useState(false);
   const [bulkState, setBulkState] = useState<{
     session_id: string;
     semester_id: string;
@@ -378,6 +380,11 @@ export function SyllabusManager({
     [branches, bulkOfferedBranchIds]
   );
 
+  const formSelectedSubject = subjects.find((s) => s.id === formState.subject_id);
+  const isFormSessional = formSelectedSubject?.category === "sessional";
+  const bulkSelectedSubject = subjects.find((s) => s.id === bulkState.subject_id);
+  const isBulkSessional = bulkSelectedSubject?.category === "sessional";
+
   const bulkLineCount = bulkState.topics_text
     .split(/\r?\n/)
     .map((l) => l.replace(/^[-*•\d.)\s]+/, "").trim())
@@ -523,17 +530,22 @@ export function SyllabusManager({
         ? [selectedBranchId]
         : offeredBranchesForSubj;
 
+    const subjObj = subjects.find((s) => s.id === subjId);
+    const isSessionalSubj = subjObj?.category === "sessional";
     const existingForSubj = items.filter((i) => i.subject_id === subjId);
     const maxUnit = existingForSubj.reduce((m, i) => Math.max(m, i.unit_number), 0);
 
     setEditingItem(null);
+    setFormUseUnits(Boolean(preset?.unit_title && preset.unit_title !== "Sessional"));
     setFormState({
       session_id: sessionId,
       semester_id: semesterId,
       branch_ids: defaultBranches,
       subject_id: subjId,
-      unit_number: preset?.unit_number ?? (maxUnit > 0 ? maxUnit + 1 : 1),
-      unit_title: preset?.unit_title ?? "",
+      unit_number: isSessionalSubj
+        ? (preset?.unit_number ?? 1)
+        : (preset?.unit_number ?? (maxUnit > 0 ? maxUnit + 1 : 1)),
+      unit_title: preset?.unit_title ?? (isSessionalSubj ? "Sessional" : ""),
       topic_title: "",
       notes: "",
       status: "upcoming",
@@ -552,7 +564,14 @@ export function SyllabusManager({
     const validBranches = offeredForSubj.length > 0
       ? rawBranches.filter((id) => offeredForSubj.includes(id))
       : rawBranches;
+    const subjObj = subjects.find((s) => s.id === item.subject_id);
+    const isSessionalSubj = subjObj?.category === "sessional";
     setEditingItem(item);
+    setFormUseUnits(
+      !isSessionalSubj ||
+        item.unit_number > 1 ||
+        (item.unit_title.trim() !== "" && item.unit_title.trim() !== "Sessional")
+    );
     setFormState({
       session_id: item.session_id,
       semester_id: item.semester_id,
@@ -591,13 +610,16 @@ export function SyllabusManager({
         ? [selectedBranchId]
         : offeredBranchesForSubj;
 
+    const subjObj = subjects.find((s) => s.id === subjId);
+    const isSessionalSubj = subjObj?.category === "sessional";
+    setBulkUseUnits(Boolean(preset?.unit_title && preset.unit_title !== "Sessional"));
     setBulkState({
       session_id: sessionId,
       semester_id: semesterId,
       branch_ids: defaultBranches,
       subject_id: subjId,
       unit_number: preset?.unit_number ?? 1,
-      unit_title: preset?.unit_title ?? "",
+      unit_title: preset?.unit_title ?? (isSessionalSubj ? "Sessional" : ""),
       status: "upcoming",
       topics_text: "",
     });
@@ -687,12 +709,15 @@ export function SyllabusManager({
         hasAllBranchesAccess &&
         branches.length > 0 &&
         formState.branch_ids.length === branches.length;
+      const flatSessional = isFormSessional && !formUseUnits;
       const res = await saveContentAction({
         entityType: "syllabus_topics",
         targetId: editingItem?.id ?? null,
         submitMode,
         payload: {
           ...formState,
+          unit_number: flatSessional ? 1 : formState.unit_number,
+          unit_title: flatSessional ? "Sessional" : formState.unit_title,
           branch_ids: isAllSelected ? null : formState.branch_ids,
           branch_id:
             !isAllSelected && formState.branch_ids.length === 1
@@ -777,13 +802,14 @@ export function SyllabusManager({
         hasAllBranchesAccess &&
         branches.length > 0 &&
         bulkState.branch_ids.length === branches.length;
+      const flatBulkSessional = isBulkSessional && !bulkUseUnits;
       const res = await bulkCreateSyllabusTopicsAction({
         session_id: bulkState.session_id,
         semester_id: bulkState.semester_id,
         branch_ids: isAllSelected ? null : bulkState.branch_ids,
         subject_id: bulkState.subject_id,
-        unit_number: bulkState.unit_number,
-        unit_title: bulkState.unit_title,
+        unit_number: flatBulkSessional ? 1 : bulkState.unit_number,
+        unit_title: flatBulkSessional ? "Sessional" : bulkState.unit_title,
         status: bulkState.status,
         topics_text: bulkState.topics_text,
       });
@@ -1137,6 +1163,9 @@ export function SyllabusManager({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-base font-semibold">{subject.name}</h2>
+                      {subject.category === "sessional" && (
+                        <Badge tone="accent">Sessional</Badge>
+                      )}
                       {subject.code && (
                         <Badge tone="neutral" className="font-mono">
                           {subject.code}
@@ -1216,7 +1245,7 @@ export function SyllabusManager({
                       className="btn-primary px-2.5 py-1.5 text-xs"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      Add Unit
+                      {subject.category === "sessional" ? "Add Item" : "Add Unit"}
                     </button>
                   </div>
                 </div>
@@ -1549,9 +1578,13 @@ export function SyllabusManager({
         title={
           editingItem
             ? isMain
-              ? "Edit Syllabus Topic"
+              ? isFormSessional
+                ? "Edit Sessional Item"
+                : "Edit Syllabus Topic"
               : "Propose Edit — Syllabus Topic"
-            : "Add Syllabus Unit / Topic"
+            : isFormSessional
+              ? "Add Sessional Item"
+              : "Add Syllabus Unit / Topic"
         }
         description={
           isMain
@@ -1706,48 +1739,67 @@ export function SyllabusManager({
             )}
           </fieldset>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label htmlFor="s-unit-num" className="mb-1 block text-xs font-medium">
-                Unit # *
-              </label>
-              <input
-                id="s-unit-num"
-                type="number"
-                min={1}
-                max={20}
-                required
-                value={formState.unit_number}
-                onChange={(e) =>
-                  setFormState((p) => ({
-                    ...p,
-                    unit_number: Number(e.target.value) || 1,
-                  }))
-                }
-                className="field-input"
-              />
+          {isFormSessional && (
+            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--border)", backgroundColor: "var(--surface-muted)" }}>
+              <span className="flex items-center gap-2 font-medium">
+                <input
+                  type="checkbox"
+                  checked={formUseUnits}
+                  onChange={(e) => setFormUseUnits(e.target.checked)}
+                  className="h-3.5 w-3.5"
+                />
+                Group into custom units (optional)
+              </span>
+              <span className="text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                {formUseUnits ? "Grouped by unit" : "Flat 1-tap list"}
+              </span>
+            </label>
+          )}
+
+          {(!isFormSessional || formUseUnits) && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label htmlFor="s-unit-num" className="mb-1 block text-xs font-medium">
+                  Unit # *
+                </label>
+                <input
+                  id="s-unit-num"
+                  type="number"
+                  min={1}
+                  max={20}
+                  required
+                  value={formState.unit_number}
+                  onChange={(e) =>
+                    setFormState((p) => ({
+                      ...p,
+                      unit_number: Number(e.target.value) || 1,
+                    }))
+                  }
+                  className="field-input"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="s-unit-title" className="mb-1 block text-xs font-medium">
+                  Unit Title *
+                </label>
+                <input
+                  id="s-unit-title"
+                  type="text"
+                  required
+                  value={formState.unit_title}
+                  onChange={(e) =>
+                    setFormState((p) => ({ ...p, unit_title: e.target.value }))
+                  }
+                  placeholder="e.g. Matrices & Eigenvalues"
+                  className="field-input"
+                />
+              </div>
             </div>
-            <div className="sm:col-span-2">
-              <label htmlFor="s-unit-title" className="mb-1 block text-xs font-medium">
-                Unit Title *
-              </label>
-              <input
-                id="s-unit-title"
-                type="text"
-                required
-                value={formState.unit_title}
-                onChange={(e) =>
-                  setFormState((p) => ({ ...p, unit_title: e.target.value }))
-                }
-                placeholder="e.g. Matrices & Eigenvalues"
-                className="field-input"
-              />
-            </div>
-          </div>
+          )}
 
           <div>
             <label htmlFor="s-topic-title" className="mb-1 block text-xs font-medium">
-              Topic Title *
+              {isFormSessional ? "Experiment / Activity Title *" : "Topic Title *"}
             </label>
             <input
               id="s-topic-title"
@@ -1757,7 +1809,11 @@ export function SyllabusManager({
               onChange={(e) =>
                 setFormState((p) => ({ ...p, topic_title: e.target.value }))
               }
-              placeholder="e.g. Cayley-Hamilton Theorem"
+              placeholder={
+                isFormSessional
+                  ? "e.g. Acid-Base Titration or Binary Search in C"
+                  : "e.g. Cayley-Hamilton Theorem"
+              }
               className="field-input"
             />
           </div>
@@ -1967,44 +2023,63 @@ export function SyllabusManager({
             )}
           </fieldset>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label htmlFor="b-unit-num" className="mb-1 block text-xs font-medium">
-                Unit # *
-              </label>
-              <input
-                id="b-unit-num"
-                type="number"
-                min={1}
-                max={20}
-                required
-                value={bulkState.unit_number}
-                onChange={(e) =>
-                  setBulkState((p) => ({
-                    ...p,
-                    unit_number: Number(e.target.value) || 1,
-                  }))
-                }
-                className="field-input"
-              />
+          {isBulkSessional && (
+            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--border)", backgroundColor: "var(--surface-muted)" }}>
+              <span className="flex items-center gap-2 font-medium">
+                <input
+                  type="checkbox"
+                  checked={bulkUseUnits}
+                  onChange={(e) => setBulkUseUnits(e.target.checked)}
+                  className="h-3.5 w-3.5"
+                />
+                Group into custom units (optional)
+              </span>
+              <span className="text-[11px]" style={{ color: "var(--fg-muted)" }}>
+                {bulkUseUnits ? "Grouped by unit" : "Flat 1-tap list"}
+              </span>
+            </label>
+          )}
+
+          {(!isBulkSessional || bulkUseUnits) && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label htmlFor="b-unit-num" className="mb-1 block text-xs font-medium">
+                  Unit # *
+                </label>
+                <input
+                  id="b-unit-num"
+                  type="number"
+                  min={1}
+                  max={20}
+                  required
+                  value={bulkState.unit_number}
+                  onChange={(e) =>
+                    setBulkState((p) => ({
+                      ...p,
+                      unit_number: Number(e.target.value) || 1,
+                    }))
+                  }
+                  className="field-input"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="b-unit-title" className="mb-1 block text-xs font-medium">
+                  Unit Title *
+                </label>
+                <input
+                  id="b-unit-title"
+                  type="text"
+                  required
+                  value={bulkState.unit_title}
+                  onChange={(e) =>
+                    setBulkState((p) => ({ ...p, unit_title: e.target.value }))
+                  }
+                  placeholder="e.g. Differential Calculus"
+                  className="field-input"
+                />
+              </div>
             </div>
-            <div className="sm:col-span-2">
-              <label htmlFor="b-unit-title" className="mb-1 block text-xs font-medium">
-                Unit Title *
-              </label>
-              <input
-                id="b-unit-title"
-                type="text"
-                required
-                value={bulkState.unit_title}
-                onChange={(e) =>
-                  setBulkState((p) => ({ ...p, unit_title: e.target.value }))
-                }
-                placeholder="e.g. Differential Calculus"
-                className="field-input"
-              />
-            </div>
-          </div>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
@@ -2051,9 +2126,9 @@ export function SyllabusManager({
 
           <div>
             <label htmlFor="b-topics" className="mb-1 block text-xs font-medium">
-              Topics (one per line) *{" "}
+              {isBulkSessional ? "Experiments / Activities (one per line) * " : "Topics (one per line) * "}
               <span className="font-mono font-normal" style={{ color: "var(--fg-muted)" }}>
-                {bulkLineCount > 0 ? `· ${bulkLineCount} topic(s)` : ""}
+                {bulkLineCount > 0 ? `· ${bulkLineCount} ${isBulkSessional ? "item(s)" : "topic(s)"}` : ""}
               </span>
             </label>
             <textarea
