@@ -226,7 +226,7 @@ export function StudentShell({
   const brandMark = <BrandLogo size={28} />;
 
   return (
-    <div className="min-h-screen">
+    <div className="flex min-h-dvh flex-col">
       {ctx.isPreviewMode && (
         <div
           className="border-b px-4 py-2 text-center text-xs"
@@ -241,7 +241,7 @@ export function StudentShell({
         </div>
       )}
 
-      <div className="min-h-screen lg:flex">
+      <div className="flex flex-1 flex-col lg:flex-row">
         {/* Desktop persistent left sidebar */}
         <aside
           className="hidden backdrop-blur-md lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-60 lg:shrink-0 lg:flex-col lg:border-r"
