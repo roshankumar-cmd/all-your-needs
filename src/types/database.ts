@@ -54,6 +54,8 @@ export interface AcademicSession {
   is_current: boolean;
 }
 
+export type SubjectCategory = "theory" | "sessional";
+
 export interface Subject {
   id: string;
   code: string | null;
@@ -61,6 +63,7 @@ export interface Subject {
   short_name: string;
   description: string | null;
   credits: number | null;
+  category?: SubjectCategory;
   is_active: boolean;
 }
 

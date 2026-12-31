@@ -69,6 +69,9 @@ export default async function StudentDashboardPage({
     .filter((a) => (!a.expires_on || a.expires_on >= today) && (a.is_pinned || a.priority === "urgent"))
     .slice(0, 1);
 
+  const sessionalCount = ctx.subjects.filter((s) => s.category === "sessional").length;
+  const theoryCount = ctx.subjects.length - sessionalCount;
+
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Header summary */}
@@ -84,7 +87,10 @@ export default async function StudentDashboardPage({
             Today&apos;s Overview
           </h1>
           <p className="mt-0.5 text-xs sm:text-sm" style={{ color: "var(--fg-muted)" }}>
-            {formatShortDate(today)} · {ctx.subjects.length} active subjects
+            {formatShortDate(today)} ·{" "}
+            {sessionalCount > 0
+              ? `${theoryCount} ${theoryCount === 1 ? "subject" : "subjects"} · ${sessionalCount} ${sessionalCount === 1 ? "sessional" : "sessionals"}`
+              : `${ctx.subjects.length} active subjects`}
           </p>
         </div>
       </div>

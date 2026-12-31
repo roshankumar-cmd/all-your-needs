@@ -1625,6 +1625,7 @@ export async function createSubjectAction(input: {
   name: string;
   short_name: string;
   credits?: number | null;
+  category?: "theory" | "sessional";
   branchIds: string[];
   semesterId: string;
   sessionId: string;
@@ -1637,6 +1638,7 @@ export async function createSubjectAction(input: {
     name: z.string().trim().min(2, "Subject name is required.").max(160),
     short_name: z.string().trim().min(2, "Short label is required.").max(40),
     credits: z.number().min(0).max(20).nullable().optional(),
+    category: z.enum(["theory", "sessional"]).optional().default("theory"),
     branchIds: z.array(z.string().uuid()).min(1, "Select at least one branch."),
     semesterId: z.string().uuid(),
     sessionId: z.string().uuid(),
@@ -1660,6 +1662,7 @@ export async function createSubjectAction(input: {
         name: parsed.data.name,
         short_name: parsed.data.short_name,
         credits: parsed.data.credits ?? null,
+        category: parsed.data.category,
       })
       .eq("id", subjectId);
 
@@ -1689,6 +1692,7 @@ export async function createSubjectAction(input: {
         name: parsed.data.name,
         short_name: parsed.data.short_name,
         credits: parsed.data.credits ?? null,
+        category: parsed.data.category,
       })
       .select("id")
       .single();

@@ -44,10 +44,10 @@ export const PREVIEW_SESSION: AcademicSession = {
 };
 
 export const PREVIEW_SUBJECTS: Subject[] = [
-  { id: "s-math", code: "BSC101", name: "Engineering Mathematics I", short_name: "Maths I", description: "Matrices, eigenvalues, calculus & sequences", credits: 4, is_active: true },
-  { id: "s-phys", code: "BSC102", name: "Engineering Physics", short_name: "Physics", description: "Optics, quantum mechanics & semiconductors", credits: 4, is_active: true },
-  { id: "s-pps", code: "ESC101", name: "Programming for Problem Solving", short_name: "PPS / C", description: "Foundations of C programming & algorithms", credits: 4, is_active: true },
-  { id: "s-bee", code: "ESC102", name: "Basic Electrical Engineering", short_name: "BEE", description: "DC/AC circuits, transformers & machines", credits: 3, is_active: true },
+  { id: "s-math", code: "BSC101", name: "Engineering Mathematics I", short_name: "Maths I", description: "Matrices, eigenvalues, calculus & sequences", credits: 4, category: "theory", is_active: true },
+  { id: "s-phys", code: "BSC102", name: "Engineering Physics", short_name: "Physics", description: "Optics, quantum mechanics & semiconductors", credits: 4, category: "theory", is_active: true },
+  { id: "s-pps", code: "ESC101", name: "Programming for Problem Solving", short_name: "PPS / C", description: "Foundations of C programming & algorithms", credits: 4, category: "theory", is_active: true },
+  { id: "s-bee", code: "ESC102", name: "Basic Electrical Engineering", short_name: "BEE", description: "DC/AC circuits, transformers & machines", credits: 3, category: "theory", is_active: true },
 ];
 
 function addDaysISO(offset: number): string {

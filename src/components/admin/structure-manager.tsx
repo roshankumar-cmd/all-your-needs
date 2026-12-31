@@ -12,7 +12,7 @@ import {
   setCurrentSessionAction,
   toggleSemesterActiveAction,
 } from "@/lib/actions/admin";
-import type { AcademicSession, Branch, Semester, Subject } from "@/types/database";
+import type { AcademicSession, Branch, Semester, Subject, SubjectCategory } from "@/types/database";
 
 export function StructureManager({
   branches,
@@ -35,6 +35,7 @@ export function StructureManager({
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [shortName, setShortName] = useState("");
+  const [category, setCategory] = useState<SubjectCategory>("theory");
   const [credits, setCredits] = useState("4");
   const [semesterId, setSemesterId] = useState(defaultSem?.id ?? "");
   const [sessionId, setSessionId] = useState(currentSession?.id ?? "");
@@ -58,6 +59,7 @@ export function StructureManager({
     setCode("");
     setName("");
     setShortName("");
+    setCategory("theory");
     setProfName("");
   };
 
@@ -67,6 +69,7 @@ export function StructureManager({
     setCode(subject.code ?? "");
     setName(subject.name);
     setShortName(subject.short_name);
+    setCategory(subject.category === "sessional" ? "sessional" : "theory");
     setCredits(subject.credits !== null && subject.credits !== undefined ? String(subject.credits) : "");
     if (linked[0]?.semester_id) setSemesterId(linked[0].semester_id);
     if (linked[0]?.session_id) setSessionId(linked[0].session_id);
@@ -89,6 +92,7 @@ export function StructureManager({
         code,
         name,
         short_name: shortName,
+        category,
         credits: credits ? Number(credits) : null,
         branchIds: selectedBranches,
         semesterId,
@@ -212,7 +216,21 @@ export function StructureManager({
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div>
+              <label htmlFor="s-category" className="mb-1 block text-xs font-medium">
+                Type *
+              </label>
+              <select
+                id="s-category"
+                value={category}
+                onChange={(e) => setCategory(e.target.value as SubjectCategory)}
+                className="field-input"
+              >
+                <option value="theory">Theory</option>
+                <option value="sessional">Sessional / Lab</option>
+              </select>
+            </div>
             <div>
               <label htmlFor="s-sem" className="mb-1 block text-xs font-medium">
                 Semester *
@@ -323,7 +341,7 @@ export function StructureManager({
               );
               return (
                 <div key={subject.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                  <div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <p className="text-sm font-medium">
                       {subject.code && (
                         <span className="font-mono text-xs mr-2" style={{ color: "var(--accent)" }}>
@@ -335,6 +353,9 @@ export function StructureManager({
                         ({subject.short_name})
                       </span>
                     </p>
+                    {subject.category === "sessional" && (
+                      <Badge tone="accent">Sessional</Badge>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {linkedBranches.map((label) => (

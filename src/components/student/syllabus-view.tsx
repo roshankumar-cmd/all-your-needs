@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, ChevronDown, Circle, Clock, Search, X } from "lucide-react";
+import { BookOpen, CheckCircle2, ChevronDown, Circle, Clock, FlaskConical, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { UpdateNote } from "@/components/ui/update-note";
 import {
@@ -283,10 +283,101 @@ export function SyllabusView({
           </p>
         </div>
       ) : (
-        <div key={statusTab} className="page-enter space-y-2.5 sm:space-y-3">
+        <div key={statusTab} className="page-enter space-y-6">
           {(() => {
             const hasAnyOpenSubject = !autoExpandMatches && openSubjectId !== null;
-            return subjectCards.map(({ subject, stats, unitEntries }) => {
+            const hasAnySessionals = subjects.some((s) => s.category === "sessional");
+            const theoryCards = subjectCards.filter(
+              ({ subject }) => (subject.category ?? "theory") !== "sessional"
+            );
+            const sessionalCards = subjectCards.filter(
+              ({ subject }) => subject.category === "sessional"
+            );
+
+            const renderTopicRow = (
+              topic: SyllabusTopic,
+              indexPrefix?: string
+            ) => (
+              <li
+                key={topic.id}
+                id={`topic-${topic.id}`}
+                className="flex scroll-mt-24 items-start justify-between gap-3 rounded-lg border px-3 py-2 transition-shadow duration-500"
+                style={
+                  highlightedId === topic.id
+                    ? {
+                        borderColor: "var(--accent)",
+                        backgroundColor: "var(--surface)",
+                        boxShadow:
+                          "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                      }
+                    : {
+                        borderColor:
+                          "color-mix(in srgb, var(--border) 80%, transparent)",
+                        backgroundColor: "var(--surface)",
+                      }
+                }
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-2">
+                  {indexPrefix && (
+                    <span
+                      className="mt-0.5 shrink-0 font-mono text-[11px] font-semibold"
+                      style={{ color: "var(--accent)" }}
+                    >
+                      {indexPrefix}
+                    </span>
+                  )}
+                  {topic.status === "completed" ? (
+                    <CheckCircle2
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                      style={{ color: "var(--status-success)" }}
+                    />
+                  ) : topic.status === "ongoing" ? (
+                    <Clock
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                      style={{ color: "var(--status-warn)" }}
+                    />
+                  ) : (
+                    <Circle
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                      style={{ color: "var(--fg-muted)" }}
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-medium leading-snug sm:text-sm">
+                      {topic.topic_title}
+                    </p>
+                    {topic.notes && (
+                      <p
+                        className="mt-0.5 text-xs"
+                        style={{ color: "var(--fg-muted)" }}
+                      >
+                        {topic.notes}
+                      </p>
+                    )}
+                    <UpdateNote note={topic.update_note} compact />
+                  </div>
+                </div>
+                <Badge
+                  tone={
+                    topic.status === "completed"
+                      ? "success"
+                      : topic.status === "ongoing"
+                        ? "warn"
+                        : "neutral"
+                  }
+                  className="shrink-0 px-2 py-0.5 text-[10.5px]"
+                >
+                  {SYLLABUS_STATUS_LABELS[topic.status]}
+                </Badge>
+              </li>
+            );
+
+            const renderSubjectCard = ({
+              subject,
+              stats,
+              unitEntries,
+            }: (typeof subjectCards)[number]) => {
+              const isSessional = subject.category === "sessional";
               const hasUnits = stats.total > 0;
               const pct = hasUnits
                 ? Math.round((stats.completed / stats.total) * 100)
@@ -295,6 +386,7 @@ export function SyllabusView({
                 hasUnits &&
                 (autoExpandMatches ? true : openSubjectId === subject.id);
               const isDimmed = hasAnyOpenSubject && !isSubjectOpen;
+              const useFlatSessionalList = isSessional && unitEntries.length === 1;
 
               return (
                 <section
@@ -333,10 +425,22 @@ export function SyllabusView({
 
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-baseline gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-sm font-semibold sm:text-base">
                             {subject.short_name}
                           </h2>
+                          {isSessional && (
+                            <span
+                              className="rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium"
+                              style={{
+                                backgroundColor: "var(--accent-soft)",
+                                borderColor: "var(--accent-border)",
+                                color: "var(--accent)",
+                              }}
+                            >
+                              Sessional
+                            </span>
+                          )}
                           {subject.code && (
                             <span
                               className="font-mono text-[11px]"
@@ -388,7 +492,9 @@ export function SyllabusView({
                     >
                       {hasUnits
                         ? `${stats.completed}/${stats.total} done · ${stats.ongoing} ongoing`
-                        : "Syllabus units coming soon"}
+                        : isSessional
+                          ? "Sessional topics coming soon"
+                          : "Syllabus units coming soon"}
                     </p>
 
                     <progress
@@ -424,222 +530,161 @@ export function SyllabusView({
                                 "color-mix(in srgb, var(--accent) 38%, var(--border))",
                             }}
                           >
-                            {unitEntries.map(([unitKey, unit]) => {
-                              const doneCount = unit.items.filter(
-                                (t) => t.status === "completed"
-                              ).length;
-                              const ongoingCount = unit.items.filter(
-                                (t) => t.status === "ongoing"
-                              ).length;
-                              const fullUnitStats = statsByUnit.get(unitKey);
-                              const isUnitCompleted = fullUnitStats
-                                ? fullUnitStats.total > 0 &&
-                                  fullUnitStats.completed === fullUnitStats.total
-                                : unit.items.length > 0 &&
-                                  doneCount === unit.items.length;
-                              const isUnitOpen =
-                                isSubjectOpen &&
-                                (manualUnitToggle[unitKey] !== undefined
-                                  ? manualUnitToggle[unitKey]
-                                  : autoExpandMatches);
-                              const unitStatusTone = isUnitCompleted
-                                ? "completed"
-                                : ongoingCount > 0
-                                  ? "ongoing"
-                                  : "upcoming";
-                              const unitNumLabel = String(unit.num).padStart(2, "0");
+                            {useFlatSessionalList ? (
+                              <ul className="space-y-1.5">
+                                {unitEntries[0][1].items.map((topic, idx) =>
+                                  renderTopicRow(
+                                    topic,
+                                    String(idx + 1).padStart(2, "0")
+                                  )
+                                )}
+                              </ul>
+                            ) : (
+                              unitEntries.map(([unitKey, unit]) => {
+                                const doneCount = unit.items.filter(
+                                  (t) => t.status === "completed"
+                                ).length;
+                                const ongoingCount = unit.items.filter(
+                                  (t) => t.status === "ongoing"
+                                ).length;
+                                const fullUnitStats = statsByUnit.get(unitKey);
+                                const isUnitCompleted = fullUnitStats
+                                  ? fullUnitStats.total > 0 &&
+                                    fullUnitStats.completed === fullUnitStats.total
+                                  : unit.items.length > 0 &&
+                                    doneCount === unit.items.length;
+                                const isUnitOpen =
+                                  isSubjectOpen &&
+                                  (manualUnitToggle[unitKey] !== undefined
+                                    ? manualUnitToggle[unitKey]
+                                    : autoExpandMatches);
+                                const unitStatusTone = isUnitCompleted
+                                  ? "completed"
+                                  : ongoingCount > 0
+                                    ? "ongoing"
+                                    : "upcoming";
+                                const unitNumLabel = String(unit.num).padStart(2, "0");
 
-                              return (
-                                <div
-                                  key={unitKey}
-                                  className="overflow-hidden rounded-lg border transition-colors"
-                                  style={{
-                                    borderColor: isUnitOpen
-                                      ? "var(--accent-border)"
-                                      : "color-mix(in srgb, var(--border) 75%, transparent)",
-                                    backgroundColor: isUnitOpen
-                                      ? "var(--surface)"
-                                      : "color-mix(in srgb, var(--surface) 78%, transparent)",
-                                  }}
-                                >
-                                  <button
-                                    type="button"
-                                    tabIndex={isSubjectOpen ? 0 : -1}
-                                    aria-expanded={isUnitOpen}
-                                    onClick={() =>
-                                      setManualUnitToggle((prev) => ({
-                                        ...prev,
-                                        [unitKey]: !isUnitOpen,
-                                      }))
-                                    }
-                                    className="flex w-full items-center justify-between gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-[var(--surface-muted)] sm:px-3.5"
-                                  >
-                                    <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                                      <span
-                                        className="shrink-0 font-mono text-[11px] font-semibold"
-                                        style={{ color: "var(--accent)" }}
-                                      >
-                                        {unitNumLabel}
-                                      </span>
-                                      <span className="text-[13px] font-medium leading-snug sm:text-sm">
-                                        {unit.title}
-                                      </span>
-                                    </span>
-
-                                    <span className="flex shrink-0 items-center gap-2">
-                                      <span
-                                        title={
-                                          unitStatusTone === "completed"
-                                            ? "Completed"
-                                            : unitStatusTone === "ongoing"
-                                              ? "Ongoing"
-                                              : "Upcoming"
-                                        }
-                                        aria-label={
-                                          unitStatusTone === "completed"
-                                            ? "Unit completed"
-                                            : unitStatusTone === "ongoing"
-                                              ? "Unit ongoing"
-                                              : "Unit upcoming"
-                                        }
-                                        className="h-1.5 w-1.5 shrink-0 rounded-full"
-                                        style={
-                                          unitStatusTone === "completed"
-                                            ? {
-                                                backgroundColor:
-                                                  "var(--status-success)",
-                                              }
-                                            : unitStatusTone === "ongoing"
-                                              ? {
-                                                  backgroundColor:
-                                                    "var(--status-warn)",
-                                                  boxShadow:
-                                                    "0 0 0 3px color-mix(in srgb, var(--status-warn) 22%, transparent)",
-                                                }
-                                              : {
-                                                  backgroundColor:
-                                                    "var(--border-strong)",
-                                                }
-                                        }
-                                      />
-                                      <span
-                                        className="font-mono text-[11px]"
-                                        style={{ color: "var(--fg-muted)" }}
-                                      >
-                                        {doneCount}/{unit.items.length}
-                                      </span>
-                                      <ChevronDown
-                                        className="h-3.5 w-3.5 transition-transform duration-200"
-                                        style={{
-                                          color: isUnitOpen
-                                            ? "var(--accent)"
-                                            : "var(--fg-muted)",
-                                          transform: isUnitOpen
-                                            ? "rotate(180deg)"
-                                            : "rotate(0deg)",
-                                        }}
-                                      />
-                                    </span>
-                                  </button>
-
+                                return (
                                   <div
-                                    aria-hidden={!isUnitOpen}
-                                    className={`grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none ${
-                                      isUnitOpen ? "visible" : "invisible"
-                                    }`}
+                                    key={unitKey}
+                                    className="overflow-hidden rounded-lg border transition-colors"
                                     style={{
-                                      gridTemplateRows: isUnitOpen ? "1fr" : "0fr",
+                                      borderColor: isUnitOpen
+                                        ? "var(--accent-border)"
+                                        : "color-mix(in srgb, var(--border) 75%, transparent)",
+                                      backgroundColor: isUnitOpen
+                                        ? "var(--surface)"
+                                        : "color-mix(in srgb, var(--surface) 78%, transparent)",
                                     }}
                                   >
-                                    <div className="overflow-hidden">
-                                      <ul
-                                        className="space-y-1.5 border-t px-3 py-2.5 sm:px-3.5"
-                                        style={{
-                                          borderColor:
-                                            "color-mix(in srgb, var(--border) 65%, transparent)",
-                                        }}
-                                      >
-                                        {unit.items.map((topic) => (
-                                          <li
-                                            key={topic.id}
-                                            id={`topic-${topic.id}`}
-                                            className="flex scroll-mt-24 items-start justify-between gap-3 rounded-lg border px-3 py-2 transition-shadow duration-500"
-                                            style={
-                                              highlightedId === topic.id
+                                    <button
+                                      type="button"
+                                      tabIndex={isSubjectOpen ? 0 : -1}
+                                      aria-expanded={isUnitOpen}
+                                      onClick={() =>
+                                        setManualUnitToggle((prev) => ({
+                                          ...prev,
+                                          [unitKey]: !isUnitOpen,
+                                        }))
+                                      }
+                                      className="flex w-full items-center justify-between gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-[var(--surface-muted)] sm:px-3.5"
+                                    >
+                                      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                                        <span
+                                          className="shrink-0 font-mono text-[11px] font-semibold"
+                                          style={{ color: "var(--accent)" }}
+                                        >
+                                          {unitNumLabel}
+                                        </span>
+                                        <span className="text-[13px] font-medium leading-snug sm:text-sm">
+                                          {unit.title}
+                                        </span>
+                                      </span>
+
+                                      <span className="flex shrink-0 items-center gap-2">
+                                        <span
+                                          title={
+                                            unitStatusTone === "completed"
+                                              ? "Completed"
+                                              : unitStatusTone === "ongoing"
+                                                ? "Ongoing"
+                                                : "Upcoming"
+                                          }
+                                          aria-label={
+                                            unitStatusTone === "completed"
+                                              ? "Unit completed"
+                                              : unitStatusTone === "ongoing"
+                                                ? "Unit ongoing"
+                                                : "Unit upcoming"
+                                          }
+                                          className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                          style={
+                                            unitStatusTone === "completed"
+                                              ? {
+                                                  backgroundColor:
+                                                    "var(--status-success)",
+                                                }
+                                              : unitStatusTone === "ongoing"
                                                 ? {
-                                                    borderColor: "var(--accent)",
+                                                    backgroundColor:
+                                                      "var(--status-warn)",
                                                     boxShadow:
-                                                      "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)",
+                                                      "0 0 0 3px color-mix(in srgb, var(--status-warn) 22%, transparent)",
                                                   }
                                                 : {
-                                                    borderColor:
-                                                      "color-mix(in srgb, var(--border) 80%, transparent)",
+                                                    backgroundColor:
+                                                      "var(--border-strong)",
                                                   }
-                                            }
-                                          >
-                                            <div className="flex min-w-0 flex-1 items-start gap-2">
-                                              {topic.status === "completed" ? (
-                                                <CheckCircle2
-                                                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                                                  style={{
-                                                    color: "var(--status-success)",
-                                                  }}
-                                                />
-                                              ) : topic.status === "ongoing" ? (
-                                                <Clock
-                                                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                                                  style={{
-                                                    color: "var(--status-warn)",
-                                                  }}
-                                                />
-                                              ) : (
-                                                <Circle
-                                                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                                                  style={{
-                                                    color: "var(--fg-muted)",
-                                                  }}
-                                                />
-                                              )}
-                                              <div className="min-w-0 flex-1">
-                                                <p className="text-[13px] font-medium leading-snug sm:text-sm">
-                                                  {topic.topic_title}
-                                                </p>
-                                                {topic.notes && (
-                                                  <p
-                                                    className="mt-0.5 text-xs"
-                                                    style={{
-                                                      color: "var(--fg-muted)",
-                                                    }}
-                                                  >
-                                                    {topic.notes}
-                                                  </p>
-                                                )}
-                                                <UpdateNote
-                                                  note={topic.update_note}
-                                                  compact
-                                                />
-                                              </div>
-                                            </div>
-                                            <Badge
-                                              tone={
-                                                topic.status === "completed"
-                                                  ? "success"
-                                                  : topic.status === "ongoing"
-                                                    ? "warn"
-                                                    : "neutral"
-                                              }
-                                              className="shrink-0 px-2 py-0.5 text-[10.5px]"
-                                            >
-                                              {SYLLABUS_STATUS_LABELS[topic.status]}
-                                            </Badge>
-                                          </li>
-                                        ))}
-                                      </ul>
+                                          }
+                                        />
+                                        <span
+                                          className="font-mono text-[11px]"
+                                          style={{ color: "var(--fg-muted)" }}
+                                        >
+                                          {doneCount}/{unit.items.length}
+                                        </span>
+                                        <ChevronDown
+                                          className="h-3.5 w-3.5 transition-transform duration-200"
+                                          style={{
+                                            color: isUnitOpen
+                                              ? "var(--accent)"
+                                              : "var(--fg-muted)",
+                                            transform: isUnitOpen
+                                              ? "rotate(180deg)"
+                                              : "rotate(0deg)",
+                                          }}
+                                        />
+                                      </span>
+                                    </button>
+
+                                    <div
+                                      aria-hidden={!isUnitOpen}
+                                      className={`grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none ${
+                                        isUnitOpen ? "visible" : "invisible"
+                                      }`}
+                                      style={{
+                                        gridTemplateRows: isUnitOpen ? "1fr" : "0fr",
+                                      }}
+                                    >
+                                      <div className="overflow-hidden">
+                                        <ul
+                                          className="space-y-1.5 border-t px-3 py-2.5 sm:px-3.5"
+                                          style={{
+                                            borderColor:
+                                              "color-mix(in srgb, var(--border) 65%, transparent)",
+                                          }}
+                                        >
+                                          {unit.items.map((topic) =>
+                                            renderTopicRow(topic)
+                                          )}
+                                        </ul>
+                                      </div>
                                     </div>
                                   </div>
-                                </div>
-                              );
-                            })}
+                                );
+                              })
+                            )}
                           </div>
                         </div>
                       </div>
@@ -647,7 +692,77 @@ export function SyllabusView({
                   )}
                 </section>
               );
-            });
+            };
+
+            return (
+              <>
+                {theoryCards.length > 0 && (
+                  <div className="space-y-2.5 sm:space-y-3">
+                    {hasAnySessionals && (
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <BookOpen
+                          className="h-3.5 w-3.5 shrink-0"
+                          style={{ color: "var(--accent)" }}
+                        />
+                        <span
+                          className="font-mono text-[11px] font-semibold uppercase tracking-wider"
+                          style={{ color: "var(--fg-muted)" }}
+                        >
+                          Theory
+                        </span>
+                        <span
+                          className="h-px flex-1"
+                          style={{ backgroundColor: "var(--border)" }}
+                        />
+                        <span
+                          className="rounded-full border px-2 py-0.5 font-mono text-[10.5px] font-medium"
+                          style={{
+                            backgroundColor: "var(--surface-muted)",
+                            borderColor: "var(--border)",
+                            color: "var(--fg-muted)",
+                          }}
+                        >
+                          {theoryCards.length}
+                        </span>
+                      </div>
+                    )}
+                    {theoryCards.map(renderSubjectCard)}
+                  </div>
+                )}
+
+                {sessionalCards.length > 0 && (
+                  <div className="space-y-2.5 sm:space-y-3">
+                    <div className="flex items-center gap-2 pt-1">
+                      <FlaskConical
+                        className="h-3.5 w-3.5 shrink-0"
+                        style={{ color: "var(--accent)" }}
+                      />
+                      <span
+                        className="font-mono text-[11px] font-semibold uppercase tracking-wider"
+                        style={{ color: "var(--fg-muted)" }}
+                      >
+                        Sessionals
+                      </span>
+                      <span
+                        className="h-px flex-1"
+                        style={{ backgroundColor: "var(--border)" }}
+                      />
+                      <span
+                        className="rounded-full border px-2 py-0.5 font-mono text-[10.5px] font-medium"
+                        style={{
+                          backgroundColor: "var(--surface-muted)",
+                          borderColor: "var(--border)",
+                          color: "var(--fg-muted)",
+                        }}
+                      >
+                        {sessionalCards.length}
+                      </span>
+                    </div>
+                    {sessionalCards.map(renderSubjectCard)}
+                  </div>
+                )}
+              </>
+            );
           })()}
         </div>
       )}
