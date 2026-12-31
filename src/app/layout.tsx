@@ -88,8 +88,8 @@ export const viewport: Viewport = {
   ],
 };
 
-// Minimal FOUC-prevention inline script: sets data-theme on <html> (never reset by React hydration) + syncs meta color-scheme
-const themeInitScript = `try{var s=localStorage.getItem("color-scheme");var r=document.documentElement;if(s==="light"||s==="dark"){r.dataset.theme=s;}else{delete r.dataset.theme;}var m=document.querySelector('meta[name="color-scheme"]');if(m){m.content=(s==="light"||s==="dark")?s:"light dark";}}catch(e){}`;
+// Minimal FOUC-prevention inline script: sets data-theme on <html> and guards it against React hydration removal before paint
+const themeInitScript = `try{var s=localStorage.getItem("color-scheme");var r=document.documentElement;if(s==="light"||s==="dark"){r.dataset.theme=s;if(typeof MutationObserver!=="undefined"){var o=new MutationObserver(function(){try{var c=localStorage.getItem("color-scheme");if((c==="light"||c==="dark")&&r.dataset.theme!==c){r.dataset.theme=c;}}catch(e){}});o.observe(r,{attributes:true,attributeFilter:["data-theme"]});setTimeout(function(){o.disconnect();},4000);}}else{delete r.dataset.theme;}}catch(e){}`;
 
 export default function RootLayout({
   children,
@@ -103,7 +103,6 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <head>
-        <meta name="color-scheme" content="light dark" suppressHydrationWarning />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="min-h-screen antialiased">

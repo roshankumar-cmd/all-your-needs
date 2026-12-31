@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
 
 type ResolvedScheme = "light" | "dark";
 
 const THEME_SYNC_EVENT = "ayn-theme-change";
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 function getSystemScheme(): ResolvedScheme {
   if (typeof window === "undefined") return "light";
@@ -21,21 +23,29 @@ function readStoredScheme(): ResolvedScheme | null {
   }
 }
 
+function applyThemeWithoutTransition(root: HTMLElement, next: ResolvedScheme | null) {
+  const current = root.dataset.theme ?? null;
+  if (current === next) return;
+  root.setAttribute("data-theme-switching", "");
+  if (next) {
+    root.dataset.theme = next;
+  } else {
+    delete root.dataset.theme;
+  }
+  void root.offsetHeight;
+  requestAnimationFrame(() => {
+    root.removeAttribute("data-theme-switching");
+  });
+}
+
 export function ThemeToggle() {
   const [resolved, setResolved] = useState<ResolvedScheme>("light");
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const sync = () => {
       const stored = readStoredScheme();
-      const root = document.documentElement;
-      if (stored) {
-        root.dataset.theme = stored;
-      } else {
-        delete root.dataset.theme;
-      }
-      const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
-      if (meta) meta.content = stored ?? "light dark";
+      applyThemeWithoutTransition(document.documentElement, stored);
       setResolved(stored ?? (mq.matches ? "dark" : "light"));
     };
     sync();
@@ -52,27 +62,18 @@ export function ThemeToggle() {
   const toggle = () => {
     const system = getSystemScheme();
     const target: ResolvedScheme = resolved === "dark" ? "light" : "dark";
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
     const root = document.documentElement;
-    root.setAttribute("data-theme-switching", "");
+    const nextStored: ResolvedScheme | null = target === system ? null : target;
     try {
-      if (target === system) {
+      if (nextStored === null) {
         localStorage.removeItem("color-scheme");
-        delete root.dataset.theme;
-        if (meta) meta.content = "light dark";
       } else {
-        localStorage.setItem("color-scheme", target);
-        root.dataset.theme = target;
-        if (meta) meta.content = target;
+        localStorage.setItem("color-scheme", nextStored);
       }
+      applyThemeWithoutTransition(root, nextStored);
     } catch {
-      root.dataset.theme = target;
-      if (meta) meta.content = target;
+      applyThemeWithoutTransition(root, target);
     }
-    void root.offsetHeight;
-    requestAnimationFrame(() => {
-      root.removeAttribute("data-theme-switching");
-    });
     setResolved(target);
     window.dispatchEvent(new Event(THEME_SYNC_EVENT));
   };
