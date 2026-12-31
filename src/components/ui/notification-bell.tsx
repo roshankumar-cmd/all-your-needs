@@ -97,10 +97,12 @@ export function NotificationBell({
   const [panelPos, setPanelPos] = useState<{
     top: number;
     right: number;
+    width: number;
     arrowRight: number;
   }>({
     top: 68,
-    right: 16,
+    right: 12,
+    width: 312,
     arrowRight: 18,
   });
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -122,14 +124,22 @@ export function NotificationBell({
     const btn = buttonRef.current;
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
-    const right = Math.max(12, Math.round(window.innerWidth - rect.right));
+    const margin = 12;
+    const width = Math.min(312, window.innerWidth - margin * 2);
+    const idealRight = Math.round(window.innerWidth - rect.right);
+    const maxRight = Math.max(margin, window.innerWidth - width - margin);
+    const right = Math.min(Math.max(margin, idealRight), maxRight);
     const btnCenterFromRight = Math.round(
       window.innerWidth - (rect.left + rect.width / 2)
     );
-    const arrowRight = Math.max(14, btnCenterFromRight - right - 5);
+    const arrowRight = Math.min(
+      width - 20,
+      Math.max(14, btnCenterFromRight - right - 6)
+    );
     setPanelPos({
       top: Math.round(rect.bottom + 10),
       right,
+      width,
       arrowRight,
     });
   }, []);
@@ -209,7 +219,7 @@ export function NotificationBell({
               style={{
                 top: `${panelPos.top}px`,
                 right: `${panelPos.right}px`,
-                width: "min(19.5rem, calc(100vw - 1.5rem))",
+                width: `${panelPos.width}px`,
                 maxHeight: `min(21rem, calc(100dvh - ${panelPos.top + 20}px))`,
                 backgroundColor: "var(--surface)",
                 borderColor: "var(--accent-border)",
