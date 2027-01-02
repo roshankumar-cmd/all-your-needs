@@ -42,8 +42,8 @@ export function SplashScreen() {
     }
 
     if (!shouldShow) {
-      delete document.documentElement.dataset.splash;
       window.__aynSplash = 0;
+      delete document.documentElement.dataset.splash;
       setPhase("done");
       return;
     }
@@ -55,8 +55,8 @@ export function SplashScreen() {
     }, remainingHold);
 
     const hideTimer = window.setTimeout(() => {
-      delete document.documentElement.dataset.splash;
       window.__aynSplash = 0;
+      delete document.documentElement.dataset.splash;
       setPhase("done");
     }, remainingHold + EXIT_MS);
 
