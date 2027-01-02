@@ -60,8 +60,9 @@ export function SplashScreen() {
 
   return (
     <div
+      data-fixed-overlay="true"
       aria-hidden="true"
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center transition-opacity duration-[280ms] ease-out ${
+      className={`fixed inset-0 z-[100] flex h-dvh w-screen flex-col items-center justify-center transition-opacity duration-[280ms] ease-out ${
         isExiting ? "pointer-events-none opacity-0" : "opacity-100"
       }`}
       style={{ backgroundColor: "var(--bg)" }}
