@@ -9,32 +9,42 @@ const EXIT_MS = 280;
 const useIsomorphicLayoutEffect =
   typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
+declare global {
+  interface Window {
+    __aynSplash?: number;
+    __aynSplashAt?: number;
+  }
+}
+
 /**
  * One-time per-session Ink Draw logo splash screen.
- * Plays on initial entry (~700ms hold + 280ms dissolve), skipping /admin routes,
- * direct deep links (?item=...), and prefers-reduced-motion.
+ * Shown before first paint via html[data-splash="1"] set by the inline <head> script
+ * (zero flash of the homepage), then dissolved smoothly after ~700ms and unmounted.
  */
 export function SplashScreen() {
-  const [phase, setPhase] = useState<"hidden" | "visible" | "exiting">("hidden");
+  const [phase, setPhase] = useState<"ssr" | "visible" | "exiting" | "done">("ssr");
 
   useIsomorphicLayoutEffect(() => {
+    let shouldShow = false;
+    let remainingHold = HOLD_MS;
+
     try {
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        return;
+      if (window.__aynSplash === 1) {
+        shouldShow = true;
+        window.sessionStorage.setItem(SPLASH_SESSION_KEY, "1");
+        if (typeof window.__aynSplashAt === "number") {
+          const elapsed = Math.max(0, Date.now() - window.__aynSplashAt);
+          remainingHold = Math.max(220, HOLD_MS - elapsed);
+        }
       }
-
-      const path = window.location.pathname;
-      const search = window.location.search;
-      if (path.startsWith("/admin") || search.includes("item=")) {
-        return;
-      }
-
-      if (window.sessionStorage.getItem(SPLASH_SESSION_KEY) === "1") {
-        return;
-      }
-
-      window.sessionStorage.setItem(SPLASH_SESSION_KEY, "1");
     } catch {
+      shouldShow = false;
+    }
+
+    if (!shouldShow) {
+      delete document.documentElement.dataset.splash;
+      window.__aynSplash = 0;
+      setPhase("done");
       return;
     }
 
@@ -42,11 +52,13 @@ export function SplashScreen() {
 
     const exitTimer = window.setTimeout(() => {
       setPhase("exiting");
-    }, HOLD_MS);
+    }, remainingHold);
 
     const hideTimer = window.setTimeout(() => {
-      setPhase("hidden");
-    }, HOLD_MS + EXIT_MS);
+      delete document.documentElement.dataset.splash;
+      window.__aynSplash = 0;
+      setPhase("done");
+    }, remainingHold + EXIT_MS);
 
     return () => {
       window.clearTimeout(exitTimer);
@@ -54,15 +66,17 @@ export function SplashScreen() {
     };
   }, []);
 
-  if (phase === "hidden") return null;
+  if (phase === "done") return null;
 
+  const isActive = phase === "visible" || phase === "exiting";
   const isExiting = phase === "exiting";
 
   return (
     <div
       data-fixed-overlay="true"
+      data-active={isActive ? "true" : undefined}
       aria-hidden="true"
-      className={`fixed inset-0 z-[100] flex h-dvh w-screen flex-col items-center justify-center transition-opacity duration-[280ms] ease-out ${
+      className={`splash-overlay fixed inset-0 z-[100] h-dvh w-screen flex-col items-center justify-center transition-opacity duration-[280ms] ease-out ${
         isExiting ? "pointer-events-none opacity-0" : "opacity-100"
       }`}
       style={{ backgroundColor: "var(--bg)" }}

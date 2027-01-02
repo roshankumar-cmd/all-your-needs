@@ -701,6 +701,15 @@ dialog[open]:not(.nav-drawer):where(:not([data-closing])) {
 /* --------------------------------------------------------------------------
  * Ink Draw Logo Splash Screen (one-time per-session entrance)
  * -------------------------------------------------------------------------- */
+.splash-overlay {
+  display: none;
+}
+
+:root[data-splash="1"] .splash-overlay,
+.splash-overlay[data-active="true"] {
+  display: flex;
+}
+
 @keyframes splash-tile-in {
   from {
     opacity: 0;
