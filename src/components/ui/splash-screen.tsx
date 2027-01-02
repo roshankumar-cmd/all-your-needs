@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 
 const SPLASH_SESSION_KEY = "ayn:splash-seen";
-const HOLD_MS = 700;
+const HOLD_MS = 1000;
 const EXIT_MS = 280;
 
 const useIsomorphicLayoutEffect =
