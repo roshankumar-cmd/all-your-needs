@@ -83,11 +83,15 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
+  colorScheme: "light dark",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f4efe6" },
     { media: "(prefers-color-scheme: dark)", color: "#13110e" },
   ],
 };
+
+// Critical pre-CSS background rules to prevent Chrome's default white canvas flash in dark mode
+const criticalThemeCss = `html{background-color:#f4efe6;color-scheme:light dark}@media(prefers-color-scheme:dark){html:not([data-theme="light"]){background-color:#13110e}}html[data-theme="dark"]{background-color:#13110e;color-scheme:dark}html[data-theme="light"]{background-color:#f4efe6;color-scheme:light}`;
 
 // Minimal FOUC-prevention inline script: sets data-theme (and one-time data-splash) on <html> before first paint
 const themeInitScript = `try{var s=localStorage.getItem("color-scheme");var r=document.documentElement;if(s==="light"||s==="dark"){r.dataset.theme=s;if(typeof MutationObserver!=="undefined"){var o=new MutationObserver(function(){try{var c=localStorage.getItem("color-scheme");if((c==="light"||c==="dark")&&r.dataset.theme!==c){r.dataset.theme=c;}}catch(e){}});o.observe(r,{attributes:true,attributeFilter:["data-theme"]});setTimeout(function(){o.disconnect();},4000);}}else{delete r.dataset.theme;}var p=location.pathname,q=location.search;if(!window.matchMedia("(prefers-reduced-motion: reduce)").matches&&p.indexOf("/admin")!==0&&q.indexOf("item=")===-1&&sessionStorage.getItem("ayn:splash-seen")!=="1"){r.dataset.splash="1";window.__aynSplash=1;window.__aynSplashAt=Date.now();setTimeout(function(){if(window.__aynSplash===1){delete r.dataset.splash;window.__aynSplash=0;}},2400);}}catch(e){}`;
@@ -104,6 +108,7 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <head>
+        <style dangerouslySetInnerHTML={{ __html: criticalThemeCss }} />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="min-h-screen antialiased">
