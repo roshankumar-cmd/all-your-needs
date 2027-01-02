@@ -5,6 +5,7 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 import { AmbientBackdrop } from "@/components/ui/ambient-backdrop";
 import { NavigationProgress } from "@/components/ui/navigation-progress";
 import { PwaRegister } from "@/components/ui/pwa-register";
+import { SplashScreen } from "@/components/ui/splash-screen";
 import "./globals.css";
 
 const newsreader = Newsreader({
@@ -106,6 +107,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="min-h-screen antialiased">
+        <SplashScreen />
         <AmbientBackdrop />
         <NavigationProgress />
         <PwaRegister />
