@@ -282,6 +282,15 @@ export async function getAllNotifications(): Promise<CustomNotification[]> {
   return data as CustomNotification[];
 }
 
+export interface PushSubscriberDevice {
+  id: string;
+  branch_code: string | null;
+  semester_number: number | null;
+  user_agent: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export async function getPushSubscriberCount(): Promise<number> {
   if (!isSupabaseConfigured()) return 0;
 
@@ -292,4 +301,18 @@ export async function getPushSubscriberCount(): Promise<number> {
 
   if (error) return 0;
   return count ?? 0;
+}
+
+export async function getPushSubscribers(): Promise<PushSubscriberDevice[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const supabase = await createServerSupabaseClient();
+  const { data, error } = await supabase
+    .from("push_subscriptions")
+    .select("id, branch_code, semester_number, user_agent, created_at, updated_at")
+    .order("updated_at", { ascending: false })
+    .limit(200);
+
+  if (error || !data) return [];
+  return data as PushSubscriberDevice[];
 }

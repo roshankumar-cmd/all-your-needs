@@ -6,8 +6,10 @@ import {
   ArrowUpRight,
   Bell,
   CheckCircle2,
+  ChevronDown,
   Eye,
   EyeOff,
+  Monitor,
   Pencil,
   Pin,
   Plus,
@@ -25,6 +27,7 @@ import {
   toggleNotificationPinAction,
   updateNotificationAction,
 } from "@/lib/actions/site";
+import type { PushSubscriberDevice } from "@/lib/queries/site";
 import type {
   Branch,
   CustomNotification,
@@ -73,18 +76,67 @@ function formatDate(iso: string): string {
   });
 }
 
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function parseDeviceLabel(ua: string | null): {
+  platform: string;
+  browser: string;
+  isMobile: boolean;
+} {
+  const raw = ua ?? "";
+  let platform = "Unknown device";
+  let isMobile = false;
+  if (/android/i.test(raw)) {
+    platform = "Android";
+    isMobile = true;
+  } else if (/iphone/i.test(raw)) {
+    platform = "iPhone";
+    isMobile = true;
+  } else if (/ipad/i.test(raw)) {
+    platform = "iPad";
+    isMobile = true;
+  } else if (/windows/i.test(raw)) {
+    platform = "Windows";
+  } else if (/mac os x|macintosh/i.test(raw)) {
+    platform = "macOS";
+  } else if (/linux/i.test(raw)) {
+    platform = "Linux";
+  }
+
+  let browser = "Browser";
+  if (/edg\//i.test(raw) || /edga\//i.test(raw)) browser = "Edge";
+  else if (/opr\//i.test(raw) || /opera/i.test(raw)) browser = "Opera";
+  else if (/samsungbrowser/i.test(raw)) browser = "Samsung Internet";
+  else if (/firefox|fxios/i.test(raw)) browser = "Firefox";
+  else if (/chrome|crios/i.test(raw)) browser = "Chrome";
+  else if (/safari/i.test(raw)) browser = "Safari";
+
+  return { platform, browser, isMobile };
+}
+
 export function NotificationsManager({
   initialItems,
   branches,
   semesters,
   webPushConfigured,
   subscriberCount,
+  subscribers = [],
 }: {
   initialItems: CustomNotification[];
   branches: Branch[];
   semesters: Semester[];
   webPushConfigured: boolean;
   subscriberCount: number;
+  subscribers?: PushSubscriberDevice[];
 }) {
   const router = useRouter();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -98,6 +150,7 @@ export function NotificationsManager({
   const [isActive, setIsActive] = useState(true);
   const [expiresOn, setExpiresOn] = useState("");
   const [sendPush, setSendPush] = useState(false);
+  const [showDevices, setShowDevices] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -287,9 +340,9 @@ export function NotificationsManager({
         </p>
       </div>
 
-      {/* Web Push Status Banner */}
+      {/* Web Push Status Banner + Collapsible Subscribed Devices */}
       <div
-        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-2.5 text-xs"
+        className="overflow-hidden rounded-lg border text-xs"
         style={{
           borderColor: webPushConfigured
             ? "color-mix(in srgb, var(--status-success) 30%, transparent)"
@@ -299,26 +352,142 @@ export function NotificationsManager({
             : "var(--surface-muted)",
         }}
       >
-        <div className="flex items-center gap-2">
-          <Smartphone
-            className="h-4 w-4 shrink-0"
-            style={{
-              color: webPushConfigured
-                ? "var(--status-success)"
-                : "var(--fg-muted)",
-            }}
-          />
-          <span className="font-medium">
-            {webPushConfigured
-              ? `Phone Web Push Ready · ${subscriberCount} subscribed ${subscriberCount === 1 ? "device" : "devices"}`
-              : "Phone Web Push not configured yet"}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <Smartphone
+              className="h-4 w-4 shrink-0"
+              style={{
+                color: webPushConfigured
+                  ? "var(--status-success)"
+                  : "var(--fg-muted)",
+              }}
+            />
+            <span className="font-medium">
+              {webPushConfigured
+                ? `Phone Web Push Ready · ${subscriberCount} subscribed ${subscriberCount === 1 ? "device" : "devices"}`
+                : "Phone Web Push not configured yet"}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {webPushConfigured && subscribers.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setShowDevices((prev) => !prev)}
+                aria-expanded={showDevices}
+                className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors hover:opacity-90"
+                style={{
+                  borderColor: "color-mix(in srgb, var(--status-success) 35%, transparent)",
+                  backgroundColor: "var(--surface)",
+                  color: "var(--fg)",
+                }}
+              >
+                <span>{showDevices ? "Hide devices" : "View devices"}</span>
+                <ChevronDown
+                  className="h-3.5 w-3.5 transition-transform duration-200"
+                  style={{
+                    transform: showDevices ? "rotate(180deg)" : "rotate(0deg)",
+                  }}
+                />
+              </button>
+            ) : (
+              <span style={{ color: "var(--fg-muted)" }}>
+                {webPushConfigured
+                  ? "Push only sends when you check the box or click Send Push."
+                  : "Add NEXT_PUBLIC_VAPID_PUBLIC_KEY & VAPID_PRIVATE_KEY in Vercel to enable."}
+              </span>
+            )}
+          </div>
         </div>
-        <span style={{ color: "var(--fg-muted)" }}>
-          {webPushConfigured
-            ? "Push only sends when you check the box or click Send Push."
-            : "Add NEXT_PUBLIC_VAPID_PUBLIC_KEY & VAPID_PRIVATE_KEY in Vercel to enable."}
-        </span>
+
+        {showDevices && subscribers.length > 0 && (() => {
+          const groupCounts = new Map<string, number>();
+          for (const sub of subscribers) {
+            const bLabel = sub.branch_code ? sub.branch_code.toUpperCase() : "Any branch";
+            const sLabel = sub.semester_number ? `Sem ${sub.semester_number}` : "Any sem";
+            const key = `${bLabel} · ${sLabel}`;
+            groupCounts.set(key, (groupCounts.get(key) ?? 0) + 1);
+          }
+          const breakdown = Array.from(groupCounts.entries()).sort((a, b) => b[1] - a[1]);
+
+          return (
+            <div
+              className="space-y-3 border-t p-3.5"
+              style={{
+                borderColor: "var(--border)",
+                backgroundColor: "var(--surface)",
+              }}
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                {breakdown.map(([label, count]) => (
+                  <span
+                    key={label}
+                    className="rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium"
+                    style={{
+                      borderColor: "var(--border)",
+                      backgroundColor: "var(--surface-muted)",
+                      color: "var(--fg)",
+                    }}
+                  >
+                    {label}: {count}
+                  </span>
+                ))}
+              </div>
+
+              <ul className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                {subscribers.map((sub) => {
+                  const dev = parseDeviceLabel(sub.user_agent);
+                  const audience =
+                    sub.branch_code || sub.semester_number
+                      ? `${sub.branch_code ? sub.branch_code.toUpperCase() : "All"}${sub.semester_number ? ` · Sem ${sub.semester_number}` : ""}`
+                      : "All / Unset";
+                  return (
+                    <li
+                      key={sub.id}
+                      title={sub.user_agent ?? undefined}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2"
+                      style={{
+                        borderColor: "var(--border)",
+                        backgroundColor: "var(--bg)",
+                      }}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        {dev.isMobile ? (
+                          <Smartphone
+                            className="h-3.5 w-3.5 shrink-0"
+                            style={{ color: "var(--accent)" }}
+                          />
+                        ) : (
+                          <Monitor
+                            className="h-3.5 w-3.5 shrink-0"
+                            style={{ color: "var(--accent)" }}
+                          />
+                        )}
+                        <span className="font-medium">
+                          {dev.platform} · {dev.browser}
+                        </span>
+                        <span
+                          className="rounded-full px-2 py-0.5 font-mono text-[10.5px]"
+                          style={{
+                            backgroundColor: "var(--accent-soft)",
+                            color: "var(--accent)",
+                          }}
+                        >
+                          {audience}
+                        </span>
+                      </div>
+                      <span
+                        className="font-mono text-[11px]"
+                        style={{ color: "var(--fg-muted)" }}
+                      >
+                        {formatDateTime(sub.updated_at)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          );
+        })()}
       </div>
 
       {feedback && (
